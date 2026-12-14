@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from typing import List, NamedTuple, Optional, Tuple
 
 from .layout import (
@@ -30,6 +31,7 @@ from .layout import (
     RAYS,
     RED,
     ROOK,
+    SQUARE_COUNT,
     iter_bits,
     square,
     square_name,
@@ -39,6 +41,13 @@ START_FEN = (
     "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/"
     "P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1"
 )
+ZOBRIST_SEED = 0x4348455353
+ZOBRIST_RANDOM = random.Random(ZOBRIST_SEED)
+ZOBRIST_PIECE_KEYS = tuple(
+    tuple(ZOBRIST_RANDOM.getrandbits(64) for _ in range(SQUARE_COUNT))
+    for _ in range(PIECE_TYPE_COUNT)
+)
+ZOBRIST_SIDE_KEY = ZOBRIST_RANDOM.getrandbits(64)
 
 
 class Move(NamedTuple):
@@ -51,7 +60,13 @@ class Move(NamedTuple):
 
 
 class Position:
-    __slots__ = ("pieces", "side", "halfmove_clock", "fullmove_number")
+    __slots__ = (
+        "pieces",
+        "side",
+        "halfmove_clock",
+        "fullmove_number",
+        "zobrist_hash",
+    )
 
     def __init__(
         self,
@@ -68,6 +83,14 @@ class Position:
         self.side = side
         self.halfmove_clock = halfmove_clock
         self.fullmove_number = fullmove_number
+        self.zobrist_hash = self._calculate_zobrist_hash()
+
+    def _calculate_zobrist_hash(self) -> int:
+        hash_value = ZOBRIST_SIDE_KEY if self.side == BLACK else 0
+        for piece, mask in enumerate(self.pieces):
+            for square_index in iter_bits(mask):
+                hash_value ^= ZOBRIST_PIECE_KEYS[piece][square_index]
+        return hash_value
 
     @classmethod
     def from_fen(cls, fen: str) -> "Position":
@@ -305,7 +328,10 @@ class Position:
             self.pop(undo)
         return legal
 
-    def push(self, move: Move) -> Tuple[Move, Optional[int], int, int, int]:
+    def push(
+        self,
+        move: Move,
+    ) -> Tuple[Move, Optional[int], int, int, int, int]:
         from_bit = 1 << move.from_square
         to_bit = 1 << move.to_square
         if not self.pieces[move.piece] & from_bit:
@@ -327,9 +353,17 @@ class Position:
             self.side,
             self.halfmove_clock,
             self.fullmove_number,
+            self.zobrist_hash,
         )
         self.pieces[move.piece] &= ~from_bit
         self.pieces[move.piece] |= to_bit
+        self.zobrist_hash ^= (
+            ZOBRIST_PIECE_KEYS[move.piece][move.from_square]
+            ^ ZOBRIST_PIECE_KEYS[move.piece][move.to_square]
+            ^ ZOBRIST_SIDE_KEY
+        )
+        if captured is not None:
+            self.zobrist_hash ^= ZOBRIST_PIECE_KEYS[captured][move.to_square]
 
         if captured is not None or move.piece % PIECES_PER_SIDE == PAWN:
             self.halfmove_clock = 0
@@ -340,8 +374,15 @@ class Position:
         self.side ^= 1
         return undo
 
-    def pop(self, undo: Tuple[Move, Optional[int], int, int, int]) -> None:
-        move, captured, self.side, self.halfmove_clock, self.fullmove_number = undo
+    def pop(self, undo: Tuple[Move, Optional[int], int, int, int, int]) -> None:
+        (
+            move,
+            captured,
+            self.side,
+            self.halfmove_clock,
+            self.fullmove_number,
+            self.zobrist_hash,
+        ) = undo
         from_bit = 1 << move.from_square
         to_bit = 1 << move.to_square
         self.pieces[move.piece] &= ~to_bit

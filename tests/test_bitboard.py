@@ -62,6 +62,28 @@ class BitboardLayoutTests(unittest.TestCase):
         position = Position.from_fen(START_FEN)
         self.assertTrue(all(0 <= mask < (1 << 90) for mask in position.pieces))
 
+    def test_zobrist_hash_tracks_moves_captures_and_side(self):
+        position = Position.from_fen(START_FEN)
+        original_hash = position.zobrist_hash
+        self.assertEqual(
+            original_hash,
+            Position.from_fen(position.fen()).zobrist_hash,
+        )
+
+        for move in position.legal_moves():
+            undo = position.push(move)
+            self.assertEqual(
+                position.zobrist_hash,
+                Position.from_fen(position.fen()).zobrist_hash,
+            )
+            position.pop(undo)
+            self.assertEqual(position.zobrist_hash, original_hash)
+
+    def test_zobrist_hash_includes_side_to_move(self):
+        red = Position.from_fen(START_FEN)
+        black = Position.from_fen(START_FEN.replace(" w ", " b "))
+        self.assertNotEqual(red.zobrist_hash, black.zobrist_hash)
+
 
 if __name__ == "__main__":
     unittest.main()
