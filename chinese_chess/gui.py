@@ -137,11 +137,17 @@ class ChessApp:
         self.engine = engine if engine is not None else EngineClient()
         self.running = True
         button_top = PANEL_BOTTOM - 59
-        self.reset_button = pygame.Rect(PANEL_LEFT, button_top, 170, 42)
-        self.stop_button = pygame.Rect(
-            PANEL_LEFT + 185,
+        self.undo_button = pygame.Rect(PANEL_LEFT, button_top, 112, 42)
+        self.reset_button = pygame.Rect(
+            PANEL_LEFT + 124,
             button_top,
-            170,
+            112,
+            42,
+        )
+        self.stop_button = pygame.Rect(
+            PANEL_LEFT + 248,
+            button_top,
+            112,
             42,
         )
         self.reset_game()
@@ -159,6 +165,48 @@ class ChessApp:
         self.engine_info: Dict[str, object] = {}
         self.search_root_fen = START_FEN
         self.search_side = RED
+        self.status = "红方走棋"
+
+    def undo_move(self) -> None:
+        if not self.history:
+            return
+        self.engine.cancel_search()
+        self.awaiting_engine = False
+        remove_count = (
+            2
+            if self.position.side == RED and len(self.history) >= 2
+            else 1
+        )
+        remaining = self.history[:-remove_count]
+
+        position = Position.from_fen(START_FEN)
+        history = []
+        notation = []
+        for coordinate in remaining:
+            move = next(
+                (
+                    candidate
+                    for candidate in position.legal_moves()
+                    if candidate.coordinate() == coordinate
+                ),
+                None,
+            )
+            if move is None:
+                break
+            notation.append(translate_move(position, coordinate))
+            position.push(move)
+            history.append(coordinate)
+
+        self.position = position
+        self.legal_moves = position.legal_moves()
+        self.history = history
+        self.history_notation = notation
+        self.selected = None
+        self.selected_targets = []
+        self.last_move = None
+        self.engine_info = {}
+        self.search_root_fen = position.fen()
+        self.search_side = position.side
         self.status = "红方走棋"
 
     def handle_square_click(self, row: int, col: int) -> None:
@@ -257,10 +305,15 @@ class ChessApp:
                 self.running = False
             elif event.key == pygame.K_r:
                 self.reset_game()
+            elif event.key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
+                self.undo_move()
             elif event.key == pygame.K_SPACE and self.awaiting_engine:
                 self.status = "正在停止搜索"
                 self.engine.cancel_search()
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self.undo_button.collidepoint(event.pos):
+                self.undo_move()
+                return
             if self.reset_button.collidepoint(event.pos):
                 self.reset_game()
                 return
@@ -585,8 +638,13 @@ class ChessApp:
             ),
             455,
         )
-        self._draw_button(self.reset_button, "重新开局 (R)")
-        self._draw_button(self.stop_button, "停止搜索 (空格)")
+        self._draw_button(
+            self.undo_button,
+            "悔棋",
+            enabled=bool(self.history),
+        )
+        self._draw_button(self.reset_button, "重开 (R)")
+        self._draw_button(self.stop_button, "停止 (空格)")
 
     def _score_display(self) -> Tuple[str, int, Tuple[int, int, int], Tuple[int, int, int]]:
         score = int(self.engine_info.get("score", 0))
@@ -651,21 +709,29 @@ class ChessApp:
         self.screen.blit(label_surface, (PANEL_LEFT, top))
         self.screen.blit(value_surface, (PANEL_LEFT, top + 20))
 
-    def _draw_button(self, rect: pygame.Rect, text: str) -> None:
+    def _draw_button(
+        self,
+        rect: pygame.Rect,
+        text: str,
+        enabled: bool = True,
+    ) -> None:
+        fill = (178, 174, 166) if enabled else (201, 196, 188)
+        border = (139, 135, 128) if enabled else (181, 176, 168)
+        foreground = TEXT if enabled else (139, 135, 128)
         pygame.draw.rect(
             self.screen,
-            (178, 174, 166),
+            fill,
             rect,
             border_radius=8,
         )
         pygame.draw.rect(
             self.screen,
-            (139, 135, 128),
+            border,
             rect,
             2,
             border_radius=8,
         )
-        surface = self.small_font.render(text, True, TEXT)
+        surface = self.small_font.render(text, True, foreground)
         self.screen.blit(surface, surface.get_rect(center=rect.center))
 
     def run(self) -> None:

@@ -18,6 +18,8 @@ from chinese_chess.gui import (
     ChessApp,
 )
 from chinese_chess.layout import BLACK
+from chinese_chess.engine_client import EngineEvent
+from chinese_chess.position import START_FEN
 
 
 class FakeEngine:
@@ -86,6 +88,54 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(app.history, [])
             self.assertEqual(app.position.side_text, "w")
             self.assertFalse(app.awaiting_engine)
+        finally:
+            app.engine.close()
+
+    def test_undo_while_engine_is_thinking_removes_human_move(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            self.assertEqual(app.history, ["e3e4"])
+            self.assertTrue(app.awaiting_engine)
+            app.undo_move()
+            self.assertEqual(app.history, [])
+            self.assertEqual(app.position.fen(), START_FEN)
+            self.assertFalse(app.awaiting_engine)
+            self.assertGreaterEqual(engine.cancelled, 1)
+        finally:
+            app.engine.close()
+
+    def test_undo_after_engine_reply_restores_previous_red_turn(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            app._apply_engine_bestmove(EngineEvent("bestmove", "bestmove b7b0"))
+            self.assertEqual(app.history, ["e3e4", "b7b0"])
+            self.assertEqual(app.position.side_text, "w")
+            app.undo_move()
+            self.assertEqual(app.history, [])
+            self.assertEqual(app.position.fen(), START_FEN)
+            self.assertFalse(app.awaiting_engine)
+        finally:
+            app.engine.close()
+
+    def test_undo_on_later_round_removes_only_current_human_move(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            app._apply_engine_bestmove(EngineEvent("bestmove", "bestmove b7b0"))
+            app.handle_square_click(2, 1)
+            app.handle_square_click(6, 1)
+            self.assertEqual(app.history, ["e3e4", "b7b0", "b2b6"])
+            app.undo_move()
+            self.assertEqual(app.history, ["e3e4", "b7b0"])
+            self.assertEqual(app.position.side_text, "w")
         finally:
             app.engine.close()
 
