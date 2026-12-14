@@ -6,7 +6,7 @@ import time
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
 from .evaluation import PIECE_VALUES, evaluate_for_side
-from .layout import PIECES_PER_SIDE, SQUARE_COUNT
+from .layout import CANNON, HORSE, PIECES_PER_SIDE, ROOK, SQUARE_COUNT
 from .position import Move, Position, START_FEN
 
 MATE_SCORE = 1_000_000
@@ -18,6 +18,8 @@ CAPTURE_BONUS = 1_000_000
 KILLER_BONUS = (900_000, 800_000)
 TT_MOVE_BONUS = 1_500_000
 MAX_QUIESCENCE_PLY = 8
+NULL_MOVE_MIN_DEPTH = 3
+NULL_MOVE_REDUCTION = 2
 TRANSPOSITION_TABLE_SIZE = 1 << 18
 MATE_DISTANCE_THRESHOLD = MATE_SCORE - 1_000
 TT_EXACT = 0
@@ -156,6 +158,14 @@ class _Search:
             and old_entry.depth > depth
         ):
             return
+        if (
+            old_entry is not None
+            and old_entry.key == position.zobrist_hash
+            and old_entry.depth == depth
+            and old_entry.bound == TT_EXACT
+            and bound != TT_EXACT
+        ):
+            return
         self.transposition_table[index] = _TranspositionEntry(
             position.zobrist_hash,
             depth,
@@ -177,6 +187,27 @@ class _Search:
         if score <= -MATE_DISTANCE_THRESHOLD:
             return score + ply
         return score
+
+    def can_null_move(
+        self,
+        position: Position,
+        depth: int,
+        beta: int,
+    ) -> bool:
+        if depth < NULL_MOVE_MIN_DEPTH:
+            return False
+        if abs(beta) >= MATE_DISTANCE_THRESHOLD:
+            return False
+        if position.is_in_check(position.side):
+            return False
+
+        base = position.side * PIECES_PER_SIDE
+        attacking_material = (
+            position.pieces[base + HORSE]
+            | position.pieces[base + ROOK]
+            | position.pieces[base + CANNON]
+        )
+        return bool(attacking_material)
 
     def record_cutoff(self, position: Position, move: Move, depth: int, ply: int) -> None:
         if position.piece_at(move.to_square) is not None:
@@ -283,6 +314,30 @@ class _Search:
         moves = position.legal_moves()
         if not moves:
             return -MATE_SCORE + ply, ()
+
+        if self.can_null_move(position, depth, beta):
+            undo_null = position.push_null()
+            try:
+                child_score, _ = self.negamax(
+                    position,
+                    depth - 1 - NULL_MOVE_REDUCTION,
+                    -beta,
+                    -beta + 1,
+                    ply + 1,
+                )
+            finally:
+                position.pop_null(undo_null)
+            score = -child_score
+            if score >= beta:
+                self.store(
+                    position,
+                    depth,
+                    score,
+                    TT_LOWER,
+                    None,
+                    ply,
+                )
+                return score, ()
 
         moves = self.order_moves(position, moves, ply, root_best, tt_move)
 

@@ -389,3 +389,25 @@ class Position:
         self.pieces[move.piece] |= from_bit
         if captured is not None:
             self.pieces[captured] |= to_bit
+
+    def push_null(self) -> Tuple[int, int, int, int]:
+        undo = (
+            self.side,
+            self.halfmove_clock,
+            self.fullmove_number,
+            self.zobrist_hash,
+        )
+        self.halfmove_clock += 1
+        if self.side == BLACK:
+            self.fullmove_number += 1
+        self.side ^= 1
+        self.zobrist_hash ^= ZOBRIST_SIDE_KEY
+        return undo
+
+    def pop_null(self, undo: Tuple[int, int, int, int]) -> None:
+        (
+            self.side,
+            self.halfmove_clock,
+            self.fullmove_number,
+            self.zobrist_hash,
+        ) = undo

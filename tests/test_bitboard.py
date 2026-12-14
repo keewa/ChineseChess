@@ -84,6 +84,22 @@ class BitboardLayoutTests(unittest.TestCase):
         black = Position.from_fen(START_FEN.replace(" w ", " b "))
         self.assertNotEqual(red.zobrist_hash, black.zobrist_hash)
 
+    def test_null_move_updates_and_restores_position_state(self):
+        position = Position.from_fen(START_FEN)
+        original_fen = position.fen()
+        original_hash = position.zobrist_hash
+
+        undo = position.push_null()
+        self.assertEqual(position.side_text, "b")
+        self.assertEqual(
+            position.zobrist_hash,
+            Position.from_fen(position.fen()).zobrist_hash,
+        )
+
+        position.pop_null(undo)
+        self.assertEqual(position.fen(), original_fen)
+        self.assertEqual(position.zobrist_hash, original_hash)
+
 
 if __name__ == "__main__":
     unittest.main()

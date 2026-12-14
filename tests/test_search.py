@@ -120,6 +120,22 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(second_variation, ())
         self.assertEqual(searcher.nodes, nodes_after_first_search + 1)
 
+    def test_null_move_requires_depth_and_attacking_material(self):
+        searcher = _Search()
+        position = Position.from_fen(START_FEN)
+        self.assertFalse(searcher.can_null_move(position, 2, 0))
+        self.assertTrue(searcher.can_null_move(position, 3, 0))
+
+        pawns_only = Position.from_fen(
+            "4k4/9/9/9/9/4P4/9/9/9/4K4 w - - 0 1"
+        )
+        self.assertFalse(searcher.can_null_move(pawns_only, 3, 0))
+
+        in_check = Position.from_fen(
+            "4rk3/9/9/9/9/9/9/9/9/4K4 w - - 0 1"
+        )
+        self.assertFalse(searcher.can_null_move(in_check, 3, 0))
+
     def test_depth_one_prefers_capturing_a_free_rook(self):
         position = Position.from_fen(
             "5k3/r8/9/9/9/R8/9/9/9/4K4 w - - 0 1"
