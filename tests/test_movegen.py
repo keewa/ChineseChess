@@ -56,6 +56,26 @@ class MoveGenerationTests(unittest.TestCase):
         self.assertEqual(move_names_from(before, "e4"), ["e5"])
         self.assertEqual(move_names_from(after, "e5"), ["d5", "e6", "f5"])
 
+    def test_capture_generation_matches_legal_capture_moves(self):
+        position = Position.from_fen(
+            "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/"
+            "P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1"
+        )
+        expected_pseudo_captures = {
+            move
+            for move in position.pseudo_legal_moves()
+            if position.piece_at(move.to_square) is not None
+        }
+        legal_captures = {
+            move
+            for move in position.legal_moves()
+            if position.piece_at(move.to_square) is not None
+        }
+        pseudo_captures = set(position.pseudo_legal_capture_moves())
+        self.assertEqual(pseudo_captures, expected_pseudo_captures)
+        self.assertTrue(legal_captures)
+        self.assertTrue(legal_captures <= pseudo_captures)
+
 
 if __name__ == "__main__":
     unittest.main()

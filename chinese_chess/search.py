@@ -254,10 +254,6 @@ class _Search:
         if quiescence_ply >= MAX_QUIESCENCE_PLY:
             return evaluate_for_side(position), ()
 
-        moves = position.legal_moves()
-        if not moves:
-            return -MATE_SCORE + ply, ()
-
         best_score = -INFINITY
         best_variation: Tuple[Move, ...] = ()
         if not in_check:
@@ -266,16 +262,22 @@ class _Search:
                 return best_score, ()
             if best_score > alpha:
                 alpha = best_score
-            moves = [
-                move
-                for move in moves
-                if position.piece_at(move.to_square) is not None
-            ]
+            moves = position.pseudo_legal_capture_moves()
+        else:
+            moves = position.pseudo_legal_moves()
 
         moves = self.order_moves(position, moves, ply)
+        legal_move_found = False
+        moving_color = position.side
+        enemy_king_bit = 1 << position.king_square(moving_color ^ 1)
         for move in moves:
+            if enemy_king_bit & (1 << move.to_square):
+                continue
             undo = position.push(move)
             try:
+                if position.is_in_check(moving_color):
+                    continue
+                legal_move_found = True
                 child_score, child_variation = self.quiescence(
                     position,
                     -beta,
@@ -295,6 +297,9 @@ class _Search:
             if alpha >= beta:
                 self.record_cutoff(position, move, 1, ply)
                 break
+
+        if in_check and not legal_move_found:
+            return -MATE_SCORE + ply, ()
 
         return best_score, best_variation
 

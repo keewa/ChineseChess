@@ -36,7 +36,7 @@ PIECE_SPRITE_PADDING = 4
 SELECTED_PIECE_SCALE = 1.22
 DEFAULT_SEARCH_DEPTH = 3
 MIN_SEARCH_DEPTH = 1
-MAX_SEARCH_DEPTH = 4
+MAX_SEARCH_DEPTH = 6
 
 RED_PIECE_TEXT = ("帅", "仕", "相", "马", "车", "炮", "兵")
 BLACK_PIECE_TEXT = ("将", "士", "象", "马", "车", "炮", "卒")

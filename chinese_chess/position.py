@@ -315,6 +315,69 @@ class Position:
 
         return moves
 
+    def pseudo_legal_capture_moves(self) -> List[Move]:
+        enemy = self.color_mask(self.side ^ 1)
+        occupied = self.color_mask(self.side) | enemy
+        moves: List[Move] = []
+        base = self.side * PIECES_PER_SIDE
+
+        for source in iter_bits(self.pieces[base + KING]):
+            targets = KING_TARGETS[self.side][source] & enemy
+            for target in iter_bits(targets):
+                moves.append(Move(source, target, base + KING))
+
+        for source in iter_bits(self.pieces[base + ADVISOR]):
+            targets = ADVISOR_TARGETS[self.side][source] & enemy
+            for target in iter_bits(targets):
+                moves.append(Move(source, target, base + ADVISOR))
+
+        for source in iter_bits(self.pieces[base + ELEPHANT]):
+            for target, eye in ELEPHANT_TARGETS[self.side][source]:
+                if (
+                    enemy & (1 << target)
+                    and not occupied & (1 << eye)
+                ):
+                    moves.append(Move(source, target, base + ELEPHANT))
+
+        for source in iter_bits(self.pieces[base + HORSE]):
+            for target, leg in HORSE_TARGETS[self.side][source]:
+                if (
+                    enemy & (1 << target)
+                    and not occupied & (1 << leg)
+                ):
+                    moves.append(Move(source, target, base + HORSE))
+
+        for source in iter_bits(self.pieces[base + PAWN]):
+            targets = PAWN_TARGETS[self.side][source] & enemy
+            for target in iter_bits(targets):
+                moves.append(Move(source, target, base + PAWN))
+
+        for source in iter_bits(self.pieces[base + ROOK]):
+            for ray in RAYS[source]:
+                for target in ray:
+                    bit = 1 << target
+                    if not occupied & bit:
+                        continue
+                    if enemy & bit:
+                        moves.append(Move(source, target, base + ROOK))
+                    break
+
+        for source in iter_bits(self.pieces[base + CANNON]):
+            for ray in RAYS[source]:
+                screen_found = False
+                for target in ray:
+                    bit = 1 << target
+                    if not screen_found:
+                        if occupied & bit:
+                            screen_found = True
+                        continue
+                    if occupied & bit:
+                        if enemy & bit:
+                            moves.append(Move(source, target, base + CANNON))
+                        break
+
+        return moves
+
     def legal_moves(self) -> List[Move]:
         moving_color = self.side
         enemy_king = 1 << self.king_square(moving_color ^ 1)
