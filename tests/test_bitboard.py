@@ -1,0 +1,67 @@
+import unittest
+
+from chinese_chess.layout import (
+    ADVISOR,
+    BLACK,
+    CANNON,
+    ELEPHANT,
+    HORSE,
+    KING,
+    PAWN,
+    PIECES_PER_SIDE,
+    RED,
+    ROOK,
+    iter_bits,
+    parse_square,
+    square,
+)
+from chinese_chess.position import Position, START_FEN
+
+
+class BitboardLayoutTests(unittest.TestCase):
+    def test_square_numbering_is_row_major_with_red_at_row_zero(self):
+        self.assertEqual(square(0, 0), 0)
+        self.assertEqual(square(8, 0), 8)
+        self.assertEqual(square(0, 9), 81)
+        self.assertEqual(square(8, 9), 89)
+        self.assertEqual(parse_square("a0"), 0)
+        self.assertEqual(parse_square("i9"), 89)
+
+    def test_initial_position_piece_counts(self):
+        position = Position.from_fen(START_FEN)
+        expected = {
+            KING: 1,
+            ADVISOR: 2,
+            ELEPHANT: 2,
+            HORSE: 2,
+            ROOK: 2,
+            CANNON: 2,
+            PAWN: 5,
+        }
+        for color in (RED, BLACK):
+            for piece, count in expected.items():
+                mask = position.pieces[color * PIECES_PER_SIDE + piece]
+                self.assertEqual(len(tuple(iter_bits(mask))), count)
+        self.assertEqual(position.king_square(RED), parse_square("e0"))
+        self.assertEqual(position.king_square(BLACK), parse_square("e9"))
+
+    def test_initial_fen_round_trip(self):
+        self.assertEqual(Position.from_fen(START_FEN).fen(), START_FEN)
+
+    def test_common_horse_and_elephant_fen_letters_are_accepted(self):
+        ucci = Position.from_fen(START_FEN)
+        cpw = Position.from_fen(
+            START_FEN.replace("N", "H")
+            .replace("n", "h")
+            .replace("B", "E")
+            .replace("b", "e")
+        )
+        self.assertEqual(ucci.pieces, cpw.pieces)
+
+    def test_each_bitboard_is_within_90_bits(self):
+        position = Position.from_fen(START_FEN)
+        self.assertTrue(all(0 <= mask < (1 << 90) for mask in position.pieces))
+
+
+if __name__ == "__main__":
+    unittest.main()
