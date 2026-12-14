@@ -1,0 +1,61 @@
+import unittest
+
+from chinese_chess.evaluation import evaluate_for_side
+from chinese_chess.position import Position, START_FEN
+from chinese_chess.search import INFINITY, MATE_SCORE, search
+
+
+def reference_minimax(position, depth, ply=0):
+    if depth == 0:
+        return evaluate_for_side(position)
+    moves = position.legal_moves()
+    if not moves:
+        return -MATE_SCORE + ply
+
+    best = -INFINITY
+    for move in moves:
+        undo = position.push(move)
+        score = -reference_minimax(position, depth - 1, ply + 1)
+        position.pop(undo)
+        best = max(best, score)
+    return best
+
+
+class SearchTests(unittest.TestCase):
+    def test_depth_one_prefers_capturing_a_free_rook(self):
+        position = Position.from_fen(
+            "5k3/r8/9/9/9/R8/9/9/9/4K4 w - - 0 1"
+        )
+        result = search(position, 1)
+        self.assertEqual(result.best_move.coordinate(), "a4a8")
+        self.assertGreater(result.score, 0)
+
+    def test_iterative_deepening_returns_largest_completed_depth(self):
+        position = Position.from_fen(START_FEN)
+        before = position.fen()
+        result = search(position, 2)
+        self.assertEqual(result.depth, 2)
+        self.assertEqual(len(result.iterations), 2)
+        self.assertEqual(result.iterations[-1].depth, 2)
+        self.assertEqual(len(result.principal_variation), 2)
+        self.assertEqual(position.fen(), before)
+        self.assertGreater(result.nodes, 0)
+
+    def test_alpha_beta_matches_full_minimax_at_depth_two(self):
+        search_position = Position.from_fen(START_FEN)
+        reference_position = Position.from_fen(START_FEN)
+        result = search(search_position, 2)
+        expected = reference_minimax(reference_position, 2)
+        self.assertEqual(result.score, expected)
+
+    def test_position_with_no_legal_moves_is_a_loss(self):
+        position = Position.from_fen(
+            "3rkr3/9/9/9/9/9/9/9/9/4K4 w - - 0 1"
+        )
+        result = search(position, 1)
+        self.assertIsNone(result.best_move)
+        self.assertLess(result.score, -MATE_SCORE + 10)
+
+
+if __name__ == "__main__":
+    unittest.main()
