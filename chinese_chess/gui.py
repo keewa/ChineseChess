@@ -8,7 +8,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pygame
 
 from .engine_client import EngineClient, EngineEvent
-from .layout import BOARD_HEIGHT, BOARD_WIDTH, PIECES_PER_SIDE, RED
+from .layout import BLACK, BOARD_HEIGHT, BOARD_WIDTH, PIECES_PER_SIDE, RED
 from .notation import ChineseMove, translate_move, translate_move_sequence
 from .position import Move, Position, START_FEN
 from .search import MATE_SCORE
@@ -30,7 +30,10 @@ WINDOW_WIDTH = PANEL_RIGHT + 30
 WINDOW_HEIGHT = 700
 PANEL_TOP = BOARD_TOP - BOARD_FRAME_MARGIN
 PANEL_BOTTOM = BOARD_BOTTOM + BOARD_FRAME_MARGIN
-PIECE_RADIUS = 24
+PIECE_RADIUS = 25
+PIECE_SUPERSAMPLE = 4
+PIECE_SPRITE_PADDING = 4
+SELECTED_PIECE_SCALE = 1.22
 
 RED_PIECE_TEXT = ("帅", "仕", "相", "马", "车", "炮", "兵")
 BLACK_PIECE_TEXT = ("将", "士", "象", "马", "车", "炮", "卒")
@@ -38,21 +41,24 @@ BLACK_PIECE_TEXT = ("将", "士", "象", "马", "车", "炮", "卒")
 BACKGROUND = (28, 32, 40)
 WOOD = (226, 197, 139)
 WOOD_DARK = (105, 73, 43)
-PANEL = (39, 45, 57)
-TEXT = (235, 238, 244)
-MUTED = (163, 173, 188)
+PANEL = (216, 210, 200)
+PANEL_ELEVATED = (232, 226, 215)
+PANEL_BORDER = (179, 173, 164)
+TEXT = (37, 38, 42)
+MUTED = (92, 88, 82)
 RED_COLOR = (184, 45, 43)
 BLACK_COLOR = (37, 38, 42)
+PANEL_RED_TEXT = (159, 48, 47)
 HINT_GREEN = (76, 133, 89)
 HINT_RED = (206, 40, 44)
 HINT_DOT_RADIUS = 6
 HINT_DOT_ALPHA = 204
 HALO_WHITE = (255, 248, 232)
-SCORE_RED_BG = (84, 38, 40)
-SCORE_RED_TEXT = (248, 139, 133)
-SCORE_BLACK_BG = (54, 58, 68)
-SCORE_BLACK_TEXT = (218, 224, 234)
-SCORE_EVEN_BG = (53, 58, 68)
+SCORE_RED_BG = (240, 220, 216)
+SCORE_RED_TEXT = PANEL_RED_TEXT
+SCORE_BLACK_BG = PANEL_ELEVATED
+SCORE_BLACK_TEXT = TEXT
+SCORE_EVEN_BG = (224, 219, 211)
 APP_ICON_PATH = Path(__file__).resolve().parent.parent / "assets" / "app-icon.png"
 
 
@@ -122,12 +128,12 @@ class ChessApp:
         self.title_font = _font(30, bold=True)
         self.body_font = _font(20)
         self.small_font = _font(16)
-        self.piece_font = _font(34, bold=True)
-        self.selected_piece_font = _font(41, bold=True)
+        self.piece_highres_font = _font(32 * PIECE_SUPERSAMPLE, bold=True)
         self.effect_layer = pygame.Surface(
             (WINDOW_WIDTH, WINDOW_HEIGHT),
             pygame.SRCALPHA,
         )
+        self.piece_sprites = self._build_piece_sprites()
         self.engine = engine if engine is not None else EngineClient()
         self.running = True
         button_top = PANEL_BOTTOM - 59
@@ -440,18 +446,12 @@ class ChessApp:
         for piece, mask in enumerate(self.position.pieces):
             color = piece // PIECES_PER_SIDE
             piece_type = piece % PIECES_PER_SIDE
-            label = (
-                RED_PIECE_TEXT[piece_type]
-                if color == RED
-                else BLACK_PIECE_TEXT[piece_type]
-            )
-            piece_color = RED_COLOR if color == RED else BLACK_COLOR
             for square_index in iter_bits(mask):
                 if square_index == selected_index:
                     continue
                 row, col = divmod(square_index, BOARD_WIDTH)
                 center = _square_center(row, col)
-                self._draw_piece(center, label, piece_color)
+                self._draw_piece(center, color, piece_type)
 
         if self.selected is not None:
             selected_index = self.selected[0] * BOARD_WIDTH + self.selected[1]
@@ -459,48 +459,88 @@ class ChessApp:
             if piece is not None:
                 color = piece // PIECES_PER_SIDE
                 piece_type = piece % PIECES_PER_SIDE
-                label = (
-                    RED_PIECE_TEXT[piece_type]
-                    if color == RED
-                    else BLACK_PIECE_TEXT[piece_type]
-                )
-                piece_color = RED_COLOR if color == RED else BLACK_COLOR
                 center = _square_center(*self.selected)
                 self._draw_piece(
                     (center[0], center[1] - 7),
-                    label,
-                    piece_color,
-                    scale=1.22,
+                    color,
+                    piece_type,
                     selected=True,
                 )
+
+    def _make_piece_sprite(
+        self,
+        label: str,
+        piece_color: Tuple[int, int, int],
+        scale: float,
+    ) -> pygame.Surface:
+        display_radius = round(PIECE_RADIUS * scale)
+        display_size = (display_radius + PIECE_SPRITE_PADDING) * 2
+        render_size = display_size * PIECE_SUPERSAMPLE
+        render_radius = display_radius * PIECE_SUPERSAMPLE
+        center = render_size // 2
+        surface = pygame.Surface((render_size, render_size), pygame.SRCALPHA)
+
+        shadow_offset = round(3 * PIECE_SUPERSAMPLE)
+        pygame.draw.circle(
+            surface,
+            (69, 44, 24, 105),
+            (center + shadow_offset, center + shadow_offset + 2 * PIECE_SUPERSAMPLE),
+            render_radius,
+        )
+        pygame.draw.circle(
+            surface,
+            (248, 234, 202),
+            (center, center),
+            render_radius,
+        )
+        pygame.draw.circle(
+            surface,
+            piece_color,
+            (center, center),
+            render_radius,
+            max(4, round(3.2 * PIECE_SUPERSAMPLE)),
+        )
+        pygame.draw.circle(
+            surface,
+            (205, 174, 119),
+            (center, center),
+            round(render_radius * 0.88),
+            max(2, round(1.4 * PIECE_SUPERSAMPLE)),
+        )
+        text = self.piece_highres_font.render(label, True, piece_color)
+        surface.blit(text, text.get_rect(center=(center, center - PIECE_SUPERSAMPLE)))
+        return pygame.transform.smoothscale(surface, (display_size, display_size))
+
+    def _build_piece_sprites(self) -> Dict[Tuple[int, int, bool], pygame.Surface]:
+        sprites = {}
+        for color in (RED, BLACK):
+            labels = RED_PIECE_TEXT if color == RED else BLACK_PIECE_TEXT
+            piece_color = RED_COLOR if color == RED else BLACK_COLOR
+            for piece_type, label in enumerate(labels):
+                sprites[(color, piece_type, False)] = self._make_piece_sprite(
+                    label,
+                    piece_color,
+                    1.0,
+                )
+                sprites[(color, piece_type, True)] = self._make_piece_sprite(
+                    label,
+                    piece_color,
+                    SELECTED_PIECE_SCALE,
+                )
+        return sprites
 
     def _draw_piece(
         self,
         center: Tuple[int, int],
-        label: str,
-        piece_color: Tuple[int, int, int],
-        scale: float = 1.0,
+        color: int,
+        piece_type: int,
         selected: bool = False,
     ) -> None:
-        radius = round(PIECE_RADIUS * scale)
-        shadow_offset = (4, 6) if selected else (2, 3)
-        pygame.draw.circle(
-            self.screen,
-            (111, 82, 50),
-            (center[0] + shadow_offset[0], center[1] + shadow_offset[1]),
-            radius,
+        sprite = self.piece_sprites[(color, piece_type, selected)]
+        self.screen.blit(
+            sprite,
+            sprite.get_rect(center=center),
         )
-        pygame.draw.circle(self.screen, (247, 232, 195), center, radius)
-        pygame.draw.circle(
-            self.screen,
-            piece_color,
-            center,
-            radius,
-            3,
-        )
-        font = self.selected_piece_font if selected else self.piece_font
-        text = font.render(label, True, piece_color)
-        self.screen.blit(text, text.get_rect(center=center))
 
     def _draw_panel(self) -> None:
         panel_rect = pygame.Rect(
@@ -510,6 +550,13 @@ class ChessApp:
             PANEL_BOTTOM - PANEL_TOP,
         )
         pygame.draw.rect(self.screen, PANEL, panel_rect, border_radius=12)
+        pygame.draw.rect(
+            self.screen,
+            PANEL_BORDER,
+            panel_rect,
+            1,
+            border_radius=12,
+        )
         title = self.title_font.render("搜索信息", True, TEXT)
         self.screen.blit(title, (PANEL_LEFT, 55))
         self._draw_label("状态", self.status, 96)
@@ -588,10 +635,11 @@ class ChessApp:
         )
         x = PANEL_LEFT
         y = top + 24
+        right_limit = PANEL_RIGHT - 16
         for move in moves:
-            color = RED_COLOR if move.side == RED else TEXT
+            color = PANEL_RED_TEXT if move.side == RED else TEXT
             surface = self.body_font.render(move.text, True, color)
-            if x > PANEL_LEFT and x + surface.get_width() > PANEL_RIGHT:
+            if x > PANEL_LEFT and x + surface.get_width() > right_limit:
                 x = PANEL_LEFT
                 y += 29
             self.screen.blit(surface, (x, y))
@@ -604,8 +652,19 @@ class ChessApp:
         self.screen.blit(value_surface, (PANEL_LEFT, top + 20))
 
     def _draw_button(self, rect: pygame.Rect, text: str) -> None:
-        pygame.draw.rect(self.screen, (59, 68, 84), rect, border_radius=8)
-        pygame.draw.rect(self.screen, (86, 98, 118), rect, 2, border_radius=8)
+        pygame.draw.rect(
+            self.screen,
+            (178, 174, 166),
+            rect,
+            border_radius=8,
+        )
+        pygame.draw.rect(
+            self.screen,
+            (139, 135, 128),
+            rect,
+            2,
+            border_radius=8,
+        )
         surface = self.small_font.render(text, True, TEXT)
         self.screen.blit(surface, surface.get_rect(center=rect.center))
 

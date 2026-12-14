@@ -46,6 +46,14 @@ class GuiTests(unittest.TestCase):
         self.assertTrue(APP_ICON_PATH.exists())
         self.assertTrue((APP_ICON_PATH.parent / "app-icon.ico").exists())
 
+    def test_all_piece_styles_are_pre_rendered(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            self.assertEqual(len(app.piece_sprites), 28)
+        finally:
+            app.engine.close()
+
     def test_board_frame_and_panel_do_not_overlap(self):
         board_frame_right = BOARD_RIGHT + BOARD_FRAME_MARGIN
         panel_left = PANEL_LEFT - PANEL_MARGIN
