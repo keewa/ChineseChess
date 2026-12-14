@@ -66,6 +66,8 @@ class Position:
         "halfmove_clock",
         "fullmove_number",
         "zobrist_hash",
+        "color_masks",
+        "all_occupied",
     )
 
     def __init__(
@@ -83,7 +85,18 @@ class Position:
         self.side = side
         self.halfmove_clock = halfmove_clock
         self.fullmove_number = fullmove_number
+        self.color_masks = [
+            self._calculate_color_mask(color) for color in (RED, BLACK)
+        ]
+        self.all_occupied = self.color_masks[RED] | self.color_masks[BLACK]
         self.zobrist_hash = self._calculate_zobrist_hash()
+
+    def _calculate_color_mask(self, color: int) -> int:
+        start = color * PIECES_PER_SIDE
+        mask = 0
+        for piece in self.pieces[start : start + PIECES_PER_SIDE]:
+            mask |= piece
+        return mask
 
     def _calculate_zobrist_hash(self) -> int:
         hash_value = ZOBRIST_SIDE_KEY if self.side == BLACK else 0
@@ -176,14 +189,10 @@ class Position:
         )
 
     def color_mask(self, color: int) -> int:
-        start = color * PIECES_PER_SIDE
-        mask = 0
-        for piece in self.pieces[start : start + PIECES_PER_SIDE]:
-            mask |= piece
-        return mask
+        return self.color_masks[color]
 
     def occupied_mask(self) -> int:
-        return self.color_mask(RED) | self.color_mask(BLACK)
+        return self.all_occupied
 
     def piece_at(self, index: int) -> Optional[int]:
         bit = 1 << index
@@ -420,6 +429,13 @@ class Position:
         )
         self.pieces[move.piece] &= ~from_bit
         self.pieces[move.piece] |= to_bit
+        moving_color = self.side
+        self.color_masks[moving_color] = (
+            self.color_masks[moving_color] & ~from_bit
+        ) | to_bit
+        self.all_occupied = (self.all_occupied & ~from_bit) | to_bit
+        if captured is not None:
+            self.color_masks[self.side ^ 1] &= ~to_bit
         self.zobrist_hash ^= (
             ZOBRIST_PIECE_KEYS[move.piece][move.from_square]
             ^ ZOBRIST_PIECE_KEYS[move.piece][move.to_square]
@@ -450,8 +466,14 @@ class Position:
         to_bit = 1 << move.to_square
         self.pieces[move.piece] &= ~to_bit
         self.pieces[move.piece] |= from_bit
+        self.color_masks[self.side] = (
+            self.color_masks[self.side] & ~to_bit
+        ) | from_bit
+        self.all_occupied = (self.all_occupied & ~to_bit) | from_bit
         if captured is not None:
             self.pieces[captured] |= to_bit
+            self.color_masks[self.side ^ 1] |= to_bit
+            self.all_occupied |= to_bit
 
     def push_null(self) -> Tuple[int, int, int, int]:
         undo = (

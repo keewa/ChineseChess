@@ -100,6 +100,23 @@ class BitboardLayoutTests(unittest.TestCase):
         self.assertEqual(position.fen(), original_fen)
         self.assertEqual(position.zobrist_hash, original_hash)
 
+    def test_occupancy_masks_track_moves_captures_and_undos(self):
+        position = Position.from_fen(START_FEN)
+        expected_red = position._calculate_color_mask(RED)
+        expected_black = position._calculate_color_mask(BLACK)
+
+        for move in position.legal_moves():
+            undo = position.push(move)
+            self.assertEqual(position.color_mask(RED), position._calculate_color_mask(RED))
+            self.assertEqual(position.color_mask(BLACK), position._calculate_color_mask(BLACK))
+            self.assertEqual(
+                position.occupied_mask(),
+                position.color_mask(RED) | position.color_mask(BLACK),
+            )
+            position.pop(undo)
+            self.assertEqual(position.color_mask(RED), expected_red)
+            self.assertEqual(position.color_mask(BLACK), expected_black)
+
 
 if __name__ == "__main__":
     unittest.main()
