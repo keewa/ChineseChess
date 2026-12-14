@@ -34,6 +34,9 @@ PIECE_RADIUS = 25
 PIECE_SUPERSAMPLE = 4
 PIECE_SPRITE_PADDING = 4
 SELECTED_PIECE_SCALE = 1.22
+DEFAULT_SEARCH_DEPTH = 3
+MIN_SEARCH_DEPTH = 1
+MAX_SEARCH_DEPTH = 4
 
 RED_PIECE_TEXT = ("帅", "仕", "相", "马", "车", "炮", "兵")
 BLACK_PIECE_TEXT = ("将", "士", "象", "马", "车", "炮", "卒")
@@ -136,6 +139,27 @@ class ChessApp:
         self.piece_sprites = self._build_piece_sprites()
         self.engine = engine if engine is not None else EngineClient()
         self.running = True
+        self.search_depth = DEFAULT_SEARCH_DEPTH
+        depth_control_top = 52
+        depth_control_height = 32
+        self.depth_plus_button = pygame.Rect(
+            PANEL_RIGHT - 36,
+            depth_control_top,
+            28,
+            depth_control_height,
+        )
+        self.depth_value_box = pygame.Rect(
+            self.depth_plus_button.left - 42,
+            depth_control_top,
+            38,
+            depth_control_height,
+        )
+        self.depth_minus_button = pygame.Rect(
+            self.depth_value_box.left - 32,
+            depth_control_top,
+            28,
+            depth_control_height,
+        )
         button_top = PANEL_BOTTOM - 59
         self.undo_button = pygame.Rect(PANEL_LEFT, button_top, 112, 42)
         self.reset_button = pygame.Rect(
@@ -249,7 +273,7 @@ class ChessApp:
         self.engine_info = {}
         self.search_root_fen = self.position.fen()
         self.search_side = self.position.side
-        self.engine.start_search(self.history, depth=3)
+        self.engine.start_search(self.history, depth=self.search_depth)
 
     def process_engine_events(self) -> None:
         for event in self.engine.poll_events():
@@ -320,6 +344,12 @@ class ChessApp:
             if self.stop_button.collidepoint(event.pos) and self.awaiting_engine:
                 self.status = "正在停止搜索"
                 self.engine.cancel_search()
+                return
+            if self.depth_minus_button.collidepoint(event.pos):
+                self.search_depth = max(MIN_SEARCH_DEPTH, self.search_depth - 1)
+                return
+            if self.depth_plus_button.collidepoint(event.pos):
+                self.search_depth = min(MAX_SEARCH_DEPTH, self.search_depth + 1)
                 return
             square = _screen_to_square(*event.pos)
             if square is not None:
@@ -612,6 +642,7 @@ class ChessApp:
         )
         title = self.title_font.render("搜索信息", True, TEXT)
         self.screen.blit(title, (PANEL_LEFT, 55))
+        self._draw_depth_control()
         self._draw_label("状态", self.status, 96)
         if self.engine_info:
             self._draw_score(146)
@@ -733,6 +764,36 @@ class ChessApp:
         )
         surface = self.small_font.render(text, True, foreground)
         self.screen.blit(surface, surface.get_rect(center=rect.center))
+
+    def _draw_depth_control(self) -> None:
+        label = self.small_font.render("深度", True, MUTED)
+        self.screen.blit(
+            label,
+            (
+                self.depth_minus_button.left - label.get_width() - 9,
+                self.depth_minus_button.centery - label.get_height() // 2,
+            ),
+        )
+        self._draw_button(self.depth_minus_button, "−")
+        pygame.draw.rect(
+            self.screen,
+            PANEL_ELEVATED,
+            self.depth_value_box,
+            border_radius=8,
+        )
+        pygame.draw.rect(
+            self.screen,
+            PANEL_BORDER,
+            self.depth_value_box,
+            1,
+            border_radius=8,
+        )
+        value = self.body_font.render(str(self.search_depth), True, TEXT)
+        self.screen.blit(
+            value,
+            value.get_rect(center=self.depth_value_box.center),
+        )
+        self._draw_button(self.depth_plus_button, "+")
 
     def run(self) -> None:
         try:

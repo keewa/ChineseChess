@@ -4,12 +4,16 @@ import unittest
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
+import pygame
+
 from chinese_chess.gui import (
     APP_ICON_PATH,
     BOARD_BOTTOM,
     BOARD_FRAME_MARGIN,
     BOARD_RIGHT,
     BOARD_TOP,
+    MAX_SEARCH_DEPTH,
+    MIN_SEARCH_DEPTH,
     PANEL_BOTTOM,
     PANEL_GAP,
     PANEL_LEFT,
@@ -88,6 +92,38 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(app.history, [])
             self.assertEqual(app.position.side_text, "w")
             self.assertFalse(app.awaiting_engine)
+        finally:
+            app.engine.close()
+
+    def test_depth_control_clamps_and_search_uses_selected_depth(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            for _ in range(5):
+                app.handle_event(
+                    pygame.event.Event(
+                        pygame.MOUSEBUTTONDOWN,
+                        button=1,
+                        pos=app.depth_plus_button.center,
+                    )
+                )
+            self.assertEqual(app.search_depth, MAX_SEARCH_DEPTH)
+
+            app.reset_game()
+            self.assertEqual(app.search_depth, MAX_SEARCH_DEPTH)
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            self.assertEqual(engine.started[-1][1], MAX_SEARCH_DEPTH)
+
+            for _ in range(5):
+                app.handle_event(
+                    pygame.event.Event(
+                        pygame.MOUSEBUTTONDOWN,
+                        button=1,
+                        pos=app.depth_minus_button.center,
+                    )
+                )
+            self.assertEqual(app.search_depth, MIN_SEARCH_DEPTH)
         finally:
             app.engine.close()
 
