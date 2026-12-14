@@ -16,7 +16,13 @@ MAX_HISTORY_SCORE = 10_000
 ROOT_MOVE_BONUS = 2_000_000
 CAPTURE_BONUS = 1_000_000
 KILLER_BONUS = (900_000, 800_000)
+TT_MOVE_BONUS = 1_500_000
 MAX_QUIESCENCE_PLY = 8
+TRANSPOSITION_TABLE_SIZE = 1 << 18
+MATE_DISTANCE_THRESHOLD = MATE_SCORE - 1_000
+TT_EXACT = 0
+TT_LOWER = 1
+TT_UPPER = 2
 
 
 class IterationInfo(NamedTuple):
@@ -39,6 +45,14 @@ class _SearchStopped(Exception):
     pass
 
 
+class _TranspositionEntry(NamedTuple):
+    key: int
+    depth: int
+    score: int
+    bound: int
+    best_move: Optional[Move]
+
+
 class _Search:
     def __init__(
         self,
@@ -52,6 +66,9 @@ class _Search:
             [0] * SQUARE_COUNT for _ in range(PIECES_PER_SIDE * 2)
         ]
         self.killers: List[List[Optional[Move]]] = []
+        self.transposition_table: List[Optional[_TranspositionEntry]] = [
+            None
+        ] * TRANSPOSITION_TABLE_SIZE
 
     def should_stop(self) -> bool:
         if self.deadline is not None and time.perf_counter() >= self.deadline:
@@ -69,9 +86,12 @@ class _Search:
         move: Move,
         ply: int,
         root_best: Optional[Move],
+        tt_move: Optional[Move],
     ) -> int:
         if move == root_best:
             return ROOT_MOVE_BONUS
+        if move == tt_move:
+            return TT_MOVE_BONUS
 
         captured = position.piece_at(move.to_square)
         if captured is not None:
@@ -92,12 +112,71 @@ class _Search:
         moves: List[Move],
         ply: int,
         root_best: Optional[Move] = None,
+        tt_move: Optional[Move] = None,
     ) -> List[Move]:
         return sorted(
             moves,
-            key=lambda move: self._move_score(position, move, ply, root_best),
+            key=lambda move: self._move_score(
+                position,
+                move,
+                ply,
+                root_best,
+                tt_move,
+            ),
             reverse=True,
         )
+
+    def probe(self, position: Position) -> Optional[_TranspositionEntry]:
+        index = position.zobrist_hash % TRANSPOSITION_TABLE_SIZE
+        entry = self.transposition_table[index]
+        if entry is None or entry.key != position.zobrist_hash:
+            return None
+        return entry
+
+    def store(
+        self,
+        position: Position,
+        depth: int,
+        score: int,
+        bound: int,
+        best_move: Optional[Move],
+        ply: int,
+    ) -> None:
+        index = position.zobrist_hash % TRANSPOSITION_TABLE_SIZE
+        old_entry = self.transposition_table[index]
+        if (
+            old_entry is not None
+            and old_entry.key != position.zobrist_hash
+            and old_entry.depth > depth
+        ):
+            return
+        if (
+            old_entry is not None
+            and old_entry.key == position.zobrist_hash
+            and old_entry.depth > depth
+        ):
+            return
+        self.transposition_table[index] = _TranspositionEntry(
+            position.zobrist_hash,
+            depth,
+            self._score_to_table(score, ply),
+            bound,
+            best_move,
+        )
+
+    def _score_to_table(self, score: int, ply: int) -> int:
+        if score >= MATE_DISTANCE_THRESHOLD:
+            return score + ply
+        if score <= -MATE_DISTANCE_THRESHOLD:
+            return score - ply
+        return score
+
+    def _score_from_table(self, score: int, ply: int) -> int:
+        if score >= MATE_DISTANCE_THRESHOLD:
+            return score - ply
+        if score <= -MATE_DISTANCE_THRESHOLD:
+            return score + ply
+        return score
 
     def record_cutoff(self, position: Position, move: Move, depth: int, ply: int) -> None:
         if position.piece_at(move.to_square) is not None:
@@ -189,11 +268,23 @@ class _Search:
         if depth == 0:
             return self.quiescence(position, alpha, beta, ply)
 
+        original_alpha = alpha
+        entry = self.probe(position)
+        tt_move = entry.best_move if entry is not None else None
+        if entry is not None and entry.depth >= depth:
+            score = self._score_from_table(entry.score, ply)
+            if entry.bound == TT_EXACT:
+                return score, ()
+            if entry.bound == TT_LOWER and score >= beta:
+                return score, ()
+            if entry.bound == TT_UPPER and score <= alpha:
+                return score, ()
+
         moves = position.legal_moves()
         if not moves:
             return -MATE_SCORE + ply, ()
 
-        moves = self.order_moves(position, moves, ply, root_best)
+        moves = self.order_moves(position, moves, ply, root_best, tt_move)
 
         best_score = -INFINITY
         best_variation: Tuple[Move, ...] = ()
@@ -220,6 +311,21 @@ class _Search:
                 self.record_cutoff(position, move, depth, ply)
                 break
 
+        if best_score >= beta:
+            bound = TT_LOWER
+        elif best_score <= original_alpha:
+            bound = TT_UPPER
+        else:
+            bound = TT_EXACT
+        best_move = best_variation[0] if best_variation else None
+        self.store(
+            position,
+            depth,
+            best_score,
+            bound,
+            best_move,
+            ply,
+        )
         return best_score, best_variation
 
 

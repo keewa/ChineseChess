@@ -96,6 +96,30 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(ordered[1], killer_move)
         self.assertEqual(ordered[2], history_move)
 
+    def test_transposition_table_reuses_an_exact_result(self):
+        position = Position.from_fen(START_FEN)
+        searcher = _Search()
+        first_score, _ = searcher.negamax(
+            position,
+            2,
+            -INFINITY,
+            INFINITY,
+            0,
+        )
+        nodes_after_first_search = searcher.nodes
+
+        second_score, second_variation = searcher.negamax(
+            position,
+            2,
+            -INFINITY,
+            INFINITY,
+            0,
+        )
+
+        self.assertEqual(second_score, first_score)
+        self.assertEqual(second_variation, ())
+        self.assertEqual(searcher.nodes, nodes_after_first_search + 1)
+
     def test_depth_one_prefers_capturing_a_free_rook(self):
         position = Position.from_fen(
             "5k3/r8/9/9/9/R8/9/9/9/4K4 w - - 0 1"
