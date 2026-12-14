@@ -209,6 +209,20 @@ class _Search:
         )
         return bool(attacking_material)
 
+    def has_legal_move(self, position: Position, moves: Sequence[Move]) -> bool:
+        moving_color = position.side
+        enemy_king_bit = 1 << position.king_square(moving_color ^ 1)
+        for move in moves:
+            if enemy_king_bit & (1 << move.to_square):
+                continue
+            undo = position.push(move)
+            try:
+                if not position.is_in_check(moving_color):
+                    return True
+            finally:
+                position.pop(undo)
+        return False
+
     def record_cutoff(self, position: Position, move: Move, depth: int, ply: int) -> None:
         if position.piece_at(move.to_square) is not None:
             return
@@ -311,11 +325,13 @@ class _Search:
             if entry.bound == TT_UPPER and score <= alpha:
                 return score, ()
 
-        moves = position.legal_moves()
+        moves = position.pseudo_legal_moves()
         if not moves:
             return -MATE_SCORE + ply, ()
 
         if self.can_null_move(position, depth, beta):
+            if not self.has_legal_move(position, moves):
+                return -MATE_SCORE + ply, ()
             undo_null = position.push_null()
             try:
                 child_score, _ = self.negamax(
@@ -343,9 +359,17 @@ class _Search:
 
         best_score = -INFINITY
         best_variation: Tuple[Move, ...] = ()
+        legal_move_found = False
+        moving_color = position.side
+        enemy_king_bit = 1 << position.king_square(moving_color ^ 1)
         for move in moves:
+            if enemy_king_bit & (1 << move.to_square):
+                continue
             undo = position.push(move)
             try:
+                if position.is_in_check(moving_color):
+                    continue
+                legal_move_found = True
                 child_score, child_variation = self.negamax(
                     position,
                     depth - 1,
@@ -365,6 +389,9 @@ class _Search:
             if alpha >= beta:
                 self.record_cutoff(position, move, depth, ply)
                 break
+
+        if not legal_move_found:
+            return -MATE_SCORE + ply, ()
 
         if best_score >= beta:
             bound = TT_LOWER
