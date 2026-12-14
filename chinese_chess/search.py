@@ -5,12 +5,17 @@ import sys
 import time
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
-from .evaluation import evaluate_for_side
+from .evaluation import PIECE_VALUES, evaluate_for_side
+from .layout import PIECES_PER_SIDE, SQUARE_COUNT
 from .position import Move, Position, START_FEN
 
 MATE_SCORE = 1_000_000
 INFINITY = 2_000_000
 STOP_CHECK_INTERVAL = 256
+MAX_HISTORY_SCORE = 10_000
+ROOT_MOVE_BONUS = 2_000_000
+CAPTURE_BONUS = 1_000_000
+KILLER_BONUS = (900_000, 800_000)
 
 
 class IterationInfo(NamedTuple):
@@ -42,11 +47,71 @@ class _Search:
         self.nodes = 0
         self.deadline = deadline
         self.stop_requested = stop_requested
+        self.history = [
+            [0] * SQUARE_COUNT for _ in range(PIECES_PER_SIDE * 2)
+        ]
+        self.killers: List[List[Optional[Move]]] = []
 
     def should_stop(self) -> bool:
         if self.deadline is not None and time.perf_counter() >= self.deadline:
             return True
         return bool(self.stop_requested and self.stop_requested())
+
+    def _killer_moves(self, ply: int) -> List[Optional[Move]]:
+        while len(self.killers) <= ply:
+            self.killers.append([None, None])
+        return self.killers[ply]
+
+    def _move_score(
+        self,
+        position: Position,
+        move: Move,
+        ply: int,
+        root_best: Optional[Move],
+    ) -> int:
+        if move == root_best:
+            return ROOT_MOVE_BONUS
+
+        captured = position.piece_at(move.to_square)
+        if captured is not None:
+            victim_value = PIECE_VALUES[captured % PIECES_PER_SIDE]
+            attacker_value = PIECE_VALUES[move.piece % PIECES_PER_SIDE]
+            return CAPTURE_BONUS + victim_value * 10 - attacker_value
+
+        killers = self._killer_moves(ply)
+        if move == killers[0]:
+            return KILLER_BONUS[0]
+        if move == killers[1]:
+            return KILLER_BONUS[1]
+        return self.history[move.piece][move.to_square]
+
+    def order_moves(
+        self,
+        position: Position,
+        moves: List[Move],
+        ply: int,
+        root_best: Optional[Move] = None,
+    ) -> List[Move]:
+        return sorted(
+            moves,
+            key=lambda move: self._move_score(position, move, ply, root_best),
+            reverse=True,
+        )
+
+    def record_cutoff(self, position: Position, move: Move, depth: int, ply: int) -> None:
+        if position.piece_at(move.to_square) is not None:
+            return
+
+        killers = self._killer_moves(ply)
+        if move != killers[0]:
+            killers[1] = killers[0]
+            killers[0] = move
+
+        history = self.history[move.piece]
+        history[move.to_square] = min(
+            history[move.to_square] + depth * depth,
+            MAX_HISTORY_SCORE,
+        )
 
     def negamax(
         self,
@@ -67,9 +132,7 @@ class _Search:
         if not moves:
             return -MATE_SCORE + ply, ()
 
-        if root_best in moves:
-            moves.remove(root_best)
-            moves.insert(0, root_best)
+        moves = self.order_moves(position, moves, ply, root_best)
 
         best_score = -INFINITY
         best_variation: Tuple[Move, ...] = ()
@@ -93,6 +156,7 @@ class _Search:
             if score > alpha:
                 alpha = score
             if alpha >= beta:
+                self.record_cutoff(position, move, depth, ply)
                 break
 
         return best_score, best_variation

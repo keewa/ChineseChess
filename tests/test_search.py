@@ -3,7 +3,7 @@ from time import perf_counter
 
 from chinese_chess.evaluation import evaluate_for_side
 from chinese_chess.position import Position, START_FEN
-from chinese_chess.search import INFINITY, MATE_SCORE, search
+from chinese_chess.search import INFINITY, MATE_SCORE, _Search, search
 
 
 def reference_minimax(position, depth, ply=0):
@@ -23,6 +23,26 @@ def reference_minimax(position, depth, ply=0):
 
 
 class SearchTests(unittest.TestCase):
+    def test_move_order_uses_root_killer_and_history_scores(self):
+        position = Position.from_fen(START_FEN)
+        moves = [
+            move
+            for move in position.legal_moves()
+            if position.piece_at(move.to_square) is None
+        ]
+        searcher = _Search()
+        root_move = moves[1]
+        killer_move = moves[2]
+        history_move = moves[3]
+        searcher.killers = [[killer_move, None]]
+        searcher.history[history_move.piece][history_move.to_square] = 5_000
+
+        ordered = searcher.order_moves(position, moves, 0, root_move)
+
+        self.assertEqual(ordered[0], root_move)
+        self.assertEqual(ordered[1], killer_move)
+        self.assertEqual(ordered[2], history_move)
+
     def test_depth_one_prefers_capturing_a_free_rook(self):
         position = Position.from_fen(
             "5k3/r8/9/9/9/R8/9/9/9/4K4 w - - 0 1"
