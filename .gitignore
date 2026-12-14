@@ -1,0 +1,47 @@
+# Python 字节码与缓存
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 测试、检查与覆盖率产物
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# 构建与打包产物
+build/
+dist/
+*.egg-info/
+node_modules/
+
+# 本地环境与敏感配置
+.env
+.env.*
+!.env.example
+
+# 编辑器与操作系统本地文件
+.claude/
+.agents/
+.idea/
+.vscode/
+.workbuddy/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# 临时文件与日志
+artifacts/
+*.log
+*.tmp
+*.bak
+~$*
