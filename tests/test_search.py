@@ -3,12 +3,56 @@ from time import perf_counter
 
 from chinese_chess.evaluation import evaluate_for_side
 from chinese_chess.position import Position, START_FEN
-from chinese_chess.search import INFINITY, MATE_SCORE, _Search, search
+from chinese_chess.search import (
+    INFINITY,
+    MATE_SCORE,
+    MAX_QUIESCENCE_PLY,
+    _Search,
+    search,
+)
 
 
-def reference_minimax(position, depth, ply=0):
-    if depth == 0:
+def reference_quiescence(position, alpha, beta, ply, quiescence_ply=0):
+    in_check = position.is_in_check(position.side)
+    if quiescence_ply >= MAX_QUIESCENCE_PLY:
         return evaluate_for_side(position)
+
+    moves = position.legal_moves()
+    if not moves:
+        return -MATE_SCORE + ply
+
+    best = -INFINITY
+    if not in_check:
+        best = evaluate_for_side(position)
+        if best >= beta:
+            return best
+        alpha = max(alpha, best)
+        moves = [
+            move
+            for move in moves
+            if position.piece_at(move.to_square) is not None
+        ]
+
+    for move in moves:
+        undo = position.push(move)
+        score = -reference_quiescence(
+            position,
+            -beta,
+            -alpha,
+            ply + 1,
+            quiescence_ply + 1,
+        )
+        position.pop(undo)
+        best = max(best, score)
+        alpha = max(alpha, score)
+        if alpha >= beta:
+            break
+    return best
+
+
+def reference_minimax(position, depth, alpha=-INFINITY, beta=INFINITY, ply=0):
+    if depth == 0:
+        return reference_quiescence(position, alpha, beta, ply)
     moves = position.legal_moves()
     if not moves:
         return -MATE_SCORE + ply
@@ -16,9 +60,18 @@ def reference_minimax(position, depth, ply=0):
     best = -INFINITY
     for move in moves:
         undo = position.push(move)
-        score = -reference_minimax(position, depth - 1, ply + 1)
+        score = -reference_minimax(
+            position,
+            depth - 1,
+            -beta,
+            -alpha,
+            ply + 1,
+        )
         position.pop(undo)
         best = max(best, score)
+        alpha = max(alpha, score)
+        if alpha >= beta:
+            break
     return best
 
 
@@ -62,12 +115,22 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(position.fen(), before)
         self.assertGreater(result.nodes, 0)
 
-    def test_alpha_beta_matches_full_minimax_at_depth_two(self):
+    def test_alpha_beta_matches_full_minimax_with_quiescence_at_depth_two(self):
         search_position = Position.from_fen(START_FEN)
         reference_position = Position.from_fen(START_FEN)
         result = search(search_position, 2)
         expected = reference_minimax(reference_position, 2)
         self.assertEqual(result.score, expected)
+        self.assertEqual(len(result.principal_variation), 2)
+
+    def test_quiescence_continues_a_capture_sequence(self):
+        position = Position.from_fen(
+            "4k4/r8/4p4/9/r8/P8/9/4R4/9/4K4 w - - 0 1"
+        )
+        result = search(position, 1)
+        self.assertGreaterEqual(len(result.principal_variation), 2)
+        self.assertEqual(result.principal_variation[0].coordinate(), "a4a5")
+        self.assertEqual(result.principal_variation[1].coordinate(), "a8a5")
 
     def test_position_with_no_legal_moves_is_a_loss(self):
         position = Position.from_fen(

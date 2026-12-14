@@ -16,6 +16,7 @@ MAX_HISTORY_SCORE = 10_000
 ROOT_MOVE_BONUS = 2_000_000
 CAPTURE_BONUS = 1_000_000
 KILLER_BONUS = (900_000, 800_000)
+MAX_QUIESCENCE_PLY = 8
 
 
 class IterationInfo(NamedTuple):
@@ -113,6 +114,66 @@ class _Search:
             MAX_HISTORY_SCORE,
         )
 
+    def quiescence(
+        self,
+        position: Position,
+        alpha: int,
+        beta: int,
+        ply: int,
+        quiescence_ply: int = 0,
+    ) -> Tuple[int, Tuple[Move, ...]]:
+        self.nodes += 1
+        if self.nodes % STOP_CHECK_INTERVAL == 0 and self.should_stop():
+            raise _SearchStopped
+
+        in_check = position.is_in_check(position.side)
+        if quiescence_ply >= MAX_QUIESCENCE_PLY:
+            return evaluate_for_side(position), ()
+
+        moves = position.legal_moves()
+        if not moves:
+            return -MATE_SCORE + ply, ()
+
+        best_score = -INFINITY
+        best_variation: Tuple[Move, ...] = ()
+        if not in_check:
+            best_score = evaluate_for_side(position)
+            if best_score >= beta:
+                return best_score, ()
+            if best_score > alpha:
+                alpha = best_score
+            moves = [
+                move
+                for move in moves
+                if position.piece_at(move.to_square) is not None
+            ]
+
+        moves = self.order_moves(position, moves, ply)
+        for move in moves:
+            undo = position.push(move)
+            try:
+                child_score, child_variation = self.quiescence(
+                    position,
+                    -beta,
+                    -alpha,
+                    ply + 1,
+                    quiescence_ply + 1,
+                )
+            finally:
+                position.pop(undo)
+
+            score = -child_score
+            if score > best_score:
+                best_score = score
+                best_variation = (move,) + child_variation
+            if score > alpha:
+                alpha = score
+            if alpha >= beta:
+                self.record_cutoff(position, move, 1, ply)
+                break
+
+        return best_score, best_variation
+
     def negamax(
         self,
         position: Position,
@@ -126,7 +187,7 @@ class _Search:
         if self.nodes % STOP_CHECK_INTERVAL == 0 and self.should_stop():
             raise _SearchStopped
         if depth == 0:
-            return evaluate_for_side(position), ()
+            return self.quiescence(position, alpha, beta, ply)
 
         moves = position.legal_moves()
         if not moves:
