@@ -374,18 +374,41 @@ class _Search:
             try:
                 if position.is_in_check(moving_color):
                     continue
+                first_legal_move = not legal_move_found
                 legal_move_found = True
-                child_score, child_variation = self.negamax(
-                    position,
-                    depth - 1,
-                    -beta,
-                    -alpha,
-                    ply + 1,
-                )
+                if first_legal_move:
+                    child_score, child_variation = self.negamax(
+                        position,
+                        depth - 1,
+                        -beta,
+                        -alpha,
+                        ply + 1,
+                    )
+                else:
+                    child_score, child_variation = self.negamax(
+                        position,
+                        depth - 1,
+                        -alpha - 1,
+                        -alpha,
+                        ply + 1,
+                    )
             finally:
                 position.pop(undo)
 
             score = -child_score
+            if not first_legal_move and alpha < score < beta:
+                undo = position.push(move)
+                try:
+                    child_score, child_variation = self.negamax(
+                        position,
+                        depth - 1,
+                        -beta,
+                        -alpha,
+                        ply + 1,
+                    )
+                finally:
+                    position.pop(undo)
+                score = -child_score
             if score > best_score:
                 best_score = score
                 best_variation = (move,) + child_variation
