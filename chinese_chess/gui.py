@@ -13,6 +13,8 @@ from .notation import ChineseMove, translate_move, translate_move_sequence
 from .position import Move, Position, START_FEN
 from .search import MATE_SCORE
 from .layout import iter_bits
+from .sound import SoundBank
+from .sound_wood import SoundBank as WoodSoundBank
 
 CELL_SIZE = 60
 BOARD_LEFT = 55
@@ -25,11 +27,20 @@ PANEL_GAP = 16
 PANEL_LEFT = (
     BOARD_RIGHT + BOARD_FRAME_MARGIN + PANEL_GAP + PANEL_MARGIN
 )
-PANEL_RIGHT = PANEL_LEFT + 375
+PANEL_RIGHT = PANEL_LEFT + 440
 WINDOW_WIDTH = PANEL_RIGHT + 30
 WINDOW_HEIGHT = 700
 PANEL_TOP = BOARD_TOP - BOARD_FRAME_MARGIN
 PANEL_BOTTOM = BOARD_BOTTOM + BOARD_FRAME_MARGIN
+CONTROL_RIGHT = PANEL_RIGHT - 16
+CONTROL_TOP = 53
+CONTROL_HEIGHT = 34
+HEADER_CENTER = CONTROL_TOP + CONTROL_HEIGHT // 2
+SOUND_BUTTON_WIDTH = 64
+SOUND_BUTTON_GAP = 8
+DEPTH_BUTTON_WIDTH = 30
+DEPTH_VALUE_WIDTH = 40
+DEPTH_CONTROL_GAP = 6
 PIECE_RADIUS = 25
 PIECE_SUPERSAMPLE = 4
 PIECE_SPRITE_PADDING = 4
@@ -120,6 +131,8 @@ class ChessApp:
         self,
         engine: Optional[EngineClient] = None,
         show_window: bool = True,
+        sound: Optional[SoundBank] = None,
+        sound_style: str = "classic",
     ) -> None:
         pygame.init()
         if APP_ICON_PATH.exists():
@@ -128,7 +141,7 @@ class ChessApp:
         flags = 0 if show_window else pygame.HIDDEN
         self.screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT), flags)
         self.clock = pygame.time.Clock()
-        self.title_font = _font(30, bold=True)
+        self.title_font = _font(26, bold=True)
         self.body_font = _font(20)
         self.small_font = _font(16)
         self.piece_highres_font = _font(32 * PIECE_SUPERSAMPLE, bold=True)
@@ -138,27 +151,49 @@ class ChessApp:
         )
         self.piece_sprites = self._build_piece_sprites()
         self.engine = engine if engine is not None else EngineClient()
+        self.sound_styles = {
+            "classic": sound if sound is not None else SoundBank(),
+            "wood": sound if sound is not None else WoodSoundBank(),
+        }
+        self.sound_style = sound_style if sound_style in self.sound_styles else "classic"
+        self.sound = self.sound_styles[self.sound_style]
         self.running = True
         self.search_depth = DEFAULT_SEARCH_DEPTH
-        depth_control_top = 52
-        depth_control_height = 32
+
         self.depth_plus_button = pygame.Rect(
-            PANEL_RIGHT - 36,
-            depth_control_top,
-            28,
-            depth_control_height,
+            CONTROL_RIGHT - DEPTH_BUTTON_WIDTH,
+            CONTROL_TOP,
+            DEPTH_BUTTON_WIDTH,
+            CONTROL_HEIGHT,
         )
         self.depth_value_box = pygame.Rect(
-            self.depth_plus_button.left - 42,
-            depth_control_top,
-            38,
-            depth_control_height,
+            self.depth_plus_button.left - DEPTH_CONTROL_GAP - DEPTH_VALUE_WIDTH,
+            CONTROL_TOP,
+            DEPTH_VALUE_WIDTH,
+            CONTROL_HEIGHT,
         )
         self.depth_minus_button = pygame.Rect(
-            self.depth_value_box.left - 32,
-            depth_control_top,
-            28,
-            depth_control_height,
+            self.depth_value_box.left - DEPTH_CONTROL_GAP - DEPTH_BUTTON_WIDTH,
+            CONTROL_TOP,
+            DEPTH_BUTTON_WIDTH,
+            CONTROL_HEIGHT,
+        )
+        depth_label_width = self.small_font.size("深度")[0]
+        self.depth_label_pos = (
+            self.depth_minus_button.left - 10 - depth_label_width,
+            HEADER_CENTER - self.small_font.get_height() // 2,
+        )
+        self.sound_wood_button = pygame.Rect(
+            self.depth_label_pos[0] - 16 - SOUND_BUTTON_WIDTH,
+            CONTROL_TOP,
+            SOUND_BUTTON_WIDTH,
+            CONTROL_HEIGHT,
+        )
+        self.sound_classic_button = pygame.Rect(
+            self.sound_wood_button.left - SOUND_BUTTON_GAP - SOUND_BUTTON_WIDTH,
+            CONTROL_TOP,
+            SOUND_BUTTON_WIDTH,
+            CONTROL_HEIGHT,
         )
         button_top = PANEL_BOTTOM - 59
         self.undo_button = pygame.Rect(PANEL_LEFT, button_top, 112, 42)
@@ -255,6 +290,7 @@ class ChessApp:
             self.selected_targets = []
 
     def _play_human_move(self, move: Move) -> None:
+        captured = self.position.piece_at(move.to_square) is not None
         notation = translate_move(self.position, move.coordinate())
         self.position.push(move)
         self.history.append(move.coordinate())
@@ -265,9 +301,11 @@ class ChessApp:
         self.legal_moves = self.position.legal_moves()
 
         if not self.legal_moves:
+            self.sound.play("win")
             self.awaiting_engine = False
             self.status = "黑方无合法着法，红胜"
             return
+        self.sound.play("capture" if captured else "move")
         self.awaiting_engine = True
         self.status = "引擎思考中"
         self.engine_info = {}
@@ -295,6 +333,7 @@ class ChessApp:
             return
         parts = event.line.split()
         if len(parts) < 2 or parts[1] == "none":
+            self.sound.play("win")
             self.awaiting_engine = False
             self.status = "红方无合法着法，黑胜"
             return
@@ -309,6 +348,7 @@ class ChessApp:
             self.status = "引擎返回了非法着法：{}".format(coordinate)
             return
 
+        captured = self.position.piece_at(move.to_square) is not None
         notation = translate_move(self.position, coordinate)
         self.position.push(move)
         self.history.append(coordinate)
@@ -317,9 +357,18 @@ class ChessApp:
         self.legal_moves = self.position.legal_moves()
         self.awaiting_engine = False
         if self.legal_moves:
+            self.sound.play("capture" if captured else "move")
             self.status = "红方走棋"
         else:
+            self.sound.play("win")
             self.status = "红方无合法着法，黑胜"
+
+    def _set_sound_style(self, style: str) -> None:
+        if style not in self.sound_styles:
+            return
+        self.sound_style = style
+        self.sound = self.sound_styles[style]
+        self.sound.play("move")
 
     def handle_event(self, event: pygame.event.Event) -> None:
         if event.type == pygame.QUIT:
@@ -350,6 +399,12 @@ class ChessApp:
                 return
             if self.depth_plus_button.collidepoint(event.pos):
                 self.search_depth = min(MAX_SEARCH_DEPTH, self.search_depth + 1)
+                return
+            if self.sound_classic_button.collidepoint(event.pos):
+                self._set_sound_style("classic")
+                return
+            if self.sound_wood_button.collidepoint(event.pos):
+                self._set_sound_style("wood")
                 return
             square = _screen_to_square(*event.pos)
             if square is not None:
@@ -641,7 +696,11 @@ class ChessApp:
             border_radius=12,
         )
         title = self.title_font.render("搜索信息", True, TEXT)
-        self.screen.blit(title, (PANEL_LEFT, 55))
+        self.screen.blit(
+            title,
+            title.get_rect(midleft=(PANEL_LEFT, HEADER_CENTER)),
+        )
+        self._draw_sound_control()
         self._draw_depth_control()
         self._draw_label("状态", self.status, 96)
         if self.engine_info:
@@ -745,10 +804,14 @@ class ChessApp:
         rect: pygame.Rect,
         text: str,
         enabled: bool = True,
+        selected: bool = False,
     ) -> None:
-        fill = (178, 174, 166) if enabled else (201, 196, 188)
-        border = (139, 135, 128) if enabled else (181, 176, 168)
-        foreground = TEXT if enabled else (139, 135, 128)
+        if selected:
+            fill, border, foreground = HINT_GREEN, (52, 96, 61), (255, 255, 255)
+        else:
+            fill = (178, 174, 166) if enabled else (201, 196, 188)
+            border = (139, 135, 128) if enabled else (181, 176, 168)
+            foreground = TEXT if enabled else (139, 135, 128)
         pygame.draw.rect(
             self.screen,
             fill,
@@ -767,13 +830,7 @@ class ChessApp:
 
     def _draw_depth_control(self) -> None:
         label = self.small_font.render("深度", True, MUTED)
-        self.screen.blit(
-            label,
-            (
-                self.depth_minus_button.left - label.get_width() - 9,
-                self.depth_minus_button.centery - label.get_height() // 2,
-            ),
-        )
+        self.screen.blit(label, self.depth_label_pos)
         self._draw_button(self.depth_minus_button, "−")
         pygame.draw.rect(
             self.screen,
@@ -795,6 +852,18 @@ class ChessApp:
         )
         self._draw_button(self.depth_plus_button, "+")
 
+    def _draw_sound_control(self) -> None:
+        self._draw_button(
+            self.sound_classic_button,
+            "原版",
+            selected=self.sound_style == "classic",
+        )
+        self._draw_button(
+            self.sound_wood_button,
+            "木质",
+            selected=self.sound_style == "wood",
+        )
+
     def run(self) -> None:
         try:
             while self.running:
@@ -812,9 +881,18 @@ class ChessApp:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Chinese chess pygame interface")
     parser.add_argument("--headless", action="store_true", help="create a hidden window")
+    parser.add_argument(
+        "--sound",
+        choices=("classic", "wood"),
+        default="classic",
+        help="sound style: classic chime or wooden click",
+    )
     args = parser.parse_args(argv)
     try:
-        ChessApp(show_window=not args.headless).run()
+        ChessApp(
+            show_window=not args.headless,
+            sound_style=args.sound,
+        ).run()
     except Exception as exc:
         print("gui error: {}".format(exc), file=sys.stderr)
         return 1
