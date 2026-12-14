@@ -1,4 +1,5 @@
 import unittest
+from time import perf_counter
 
 from chinese_chess.evaluation import evaluate_for_side
 from chinese_chess.position import Position, START_FEN
@@ -55,6 +56,32 @@ class SearchTests(unittest.TestCase):
         result = search(position, 1)
         self.assertIsNone(result.best_move)
         self.assertLess(result.score, -MATE_SCORE + 10)
+
+    def test_expired_deadline_returns_a_legal_fallback(self):
+        position = Position.from_fen(START_FEN)
+        result = search(
+            position,
+            64,
+            deadline=perf_counter() - 1,
+        )
+        self.assertEqual(result.depth, 0)
+        self.assertIsNotNone(result.best_move)
+        self.assertIn(result.best_move, position.legal_moves())
+
+    def test_stop_callback_aborts_the_search(self):
+        checks = [0]
+
+        def stop_requested():
+            checks[0] += 1
+            return checks[0] >= 2
+
+        result = search(
+            Position.from_fen(START_FEN),
+            64,
+            stop_requested=stop_requested,
+        )
+        self.assertLess(result.depth, 64)
+        self.assertIsNotNone(result.best_move)
 
 
 if __name__ == "__main__":

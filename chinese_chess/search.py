@@ -3,14 +3,14 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from typing import List, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
 from .evaluation import evaluate_for_side
-from .layout import RED
 from .position import Move, Position, START_FEN
 
 MATE_SCORE = 1_000_000
 INFINITY = 2_000_000
+STOP_CHECK_INTERVAL = 256
 
 
 class IterationInfo(NamedTuple):
@@ -29,9 +29,24 @@ class SearchResult(NamedTuple):
     iterations: Tuple[IterationInfo, ...]
 
 
+class _SearchStopped(Exception):
+    pass
+
+
 class _Search:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        deadline: Optional[float] = None,
+        stop_requested: Optional[Callable[[], bool]] = None,
+    ) -> None:
         self.nodes = 0
+        self.deadline = deadline
+        self.stop_requested = stop_requested
+
+    def should_stop(self) -> bool:
+        if self.deadline is not None and time.perf_counter() >= self.deadline:
+            return True
+        return bool(self.stop_requested and self.stop_requested())
 
     def negamax(
         self,
@@ -43,6 +58,8 @@ class _Search:
         root_best: Optional[Move] = None,
     ) -> Tuple[int, Tuple[Move, ...]]:
         self.nodes += 1
+        if self.nodes % STOP_CHECK_INTERVAL == 0 and self.should_stop():
+            raise _SearchStopped
         if depth == 0:
             return evaluate_for_side(position), ()
 
@@ -58,14 +75,16 @@ class _Search:
         best_variation: Tuple[Move, ...] = ()
         for move in moves:
             undo = position.push(move)
-            child_score, child_variation = self.negamax(
-                position,
-                depth - 1,
-                -beta,
-                -alpha,
-                ply + 1,
-            )
-            position.pop(undo)
+            try:
+                child_score, child_variation = self.negamax(
+                    position,
+                    depth - 1,
+                    -beta,
+                    -alpha,
+                    ply + 1,
+                )
+            finally:
+                position.pop(undo)
 
             score = -child_score
             if score > best_score:
@@ -79,41 +98,60 @@ class _Search:
         return best_score, best_variation
 
 
-def search(position: Position, max_depth: int = 3) -> SearchResult:
+def search(
+    position: Position,
+    max_depth: int = 3,
+    deadline: Optional[float] = None,
+    stop_requested: Optional[Callable[[], bool]] = None,
+    on_iteration: Optional[Callable[[IterationInfo], None]] = None,
+) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
 
-    searcher = _Search()
+    root_moves = position.legal_moves()
+    if not root_moves:
+        return SearchResult(None, -MATE_SCORE, 0, 0, (), ())
+
+    searcher = _Search(deadline, stop_requested)
     iterations: List[IterationInfo] = []
     previous_best: Optional[Move] = None
-    last_score = 0
-    last_variation: Tuple[Move, ...] = ()
+    fallback = root_moves[0]
+    last_score = evaluate_for_side(position)
+    last_variation: Tuple[Move, ...] = (fallback,)
 
     for depth in range(1, max_depth + 1):
+        if searcher.should_stop():
+            break
         nodes_before = searcher.nodes
-        last_score, last_variation = searcher.negamax(
-            position,
-            depth,
-            -INFINITY,
-            INFINITY,
-            0,
-            previous_best,
-        )
+        try:
+            score, variation = searcher.negamax(
+                position,
+                depth,
+                -INFINITY,
+                INFINITY,
+                0,
+                previous_best,
+            )
+        except _SearchStopped:
+            break
+        last_score = score
+        last_variation = variation
         if last_variation:
             previous_best = last_variation[0]
-        iterations.append(
-            IterationInfo(
-                depth,
-                last_score,
-                searcher.nodes - nodes_before,
-                last_variation,
-            )
+        info = IterationInfo(
+            depth,
+            last_score,
+            searcher.nodes - nodes_before,
+            last_variation,
         )
+        iterations.append(info)
+        if on_iteration is not None:
+            on_iteration(info)
 
     return SearchResult(
         last_variation[0] if last_variation else None,
         last_score,
-        max_depth,
+        len(iterations),
         searcher.nodes,
         last_variation,
         tuple(iterations),

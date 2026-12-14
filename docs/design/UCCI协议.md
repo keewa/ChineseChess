@@ -1,0 +1,76 @@
+# UCCI 协议子集
+
+## 进程
+
+引擎通过标准输入接收命令，通过标准输出逐行反馈，每条反馈立即刷新。命令行入口：
+
+```powershell
+py -m chinese_chess.ucci
+```
+
+输入和输出使用 UTF-8。搜索在独立线程中运行，命令读取线程可以继续接收 `stop` 和 `quit`。
+
+## 握手
+
+兼容命令：
+
+```text
+ucci
+isready
+```
+
+`ucci` 返回名称、作者、毫秒制选项和 `ucciok`；`isready` 返回 `readyok`。
+
+## 设置局面
+
+支持初始局面：
+
+```text
+position startpos [moves b0c2 b9c7 ...]
+```
+
+也支持完整 FEN：
+
+```text
+position fen <FEN> [moves ...]
+```
+
+`ucinewgame` 将内置局面重置为初始局面。
+
+## 搜索
+
+固定深度：
+
+```text
+go depth 4
+```
+
+按 UCCI 时钟限时：
+
+```text
+go time 300000 increment 0
+```
+
+默认启用毫秒制。引擎把剩余时间的一小部分作为本轮思考预算，不会耗尽全部剩余时钟。`go time` 与 `go depth` 同时出现时，两种限制都会生效。`go infinite` 用于持续搜索，直到收到 `stop`。
+
+搜索期间会持续输出：
+
+```text
+info depth <深度> score <分数> nodes <累计节点> time <毫秒> pv <主变化>
+```
+
+分数以轮到走棋的一方为正。搜索结束后输出：
+
+```text
+bestmove <起点终点>
+```
+
+无合法着法时输出 `nobestmove`。
+
+## 中止与退出
+
+- `stop` 中止当前搜索并输出当前最佳着法。
+- 空闲状态收到 `stop` 时输出 `nobestmove`。
+- `quit` 会中止搜索、等待搜索线程结束，再输出 `bye` 并退出。
+
+当前子集不包含开局库、后台思考、禁止着法、置换表配置或完整比赛时钟策略。

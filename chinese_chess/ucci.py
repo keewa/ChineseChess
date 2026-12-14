@@ -1,0 +1,218 @@
+from __future__ import annotations
+
+import sys
+import threading
+import time
+from typing import IO, List, Optional, Sequence, Tuple
+
+from .position import Move, Position, START_FEN
+from .search import IterationInfo, SearchResult, search
+
+
+class UcciEngine:
+    def __init__(self, input_stream: IO[str], output_stream: IO[str]) -> None:
+        self.input = input_stream
+        self.output = output_stream
+        self.position = Position.from_fen(START_FEN)
+        self.use_milliseconds = True
+        self.stop_event = threading.Event()
+        self.search_thread: Optional[threading.Thread] = None
+        self.search_started = 0.0
+        self.output_lock = threading.Lock()
+        self.quitting = False
+
+    def write(self, line: str) -> None:
+        with self.output_lock:
+            print(line, file=self.output, flush=True)
+
+    def run(self) -> None:
+        while not self.quitting:
+            line = self.input.readline()
+            if not line:
+                break
+            self.handle(line.strip())
+        self.stop_search()
+        self.wait_for_search()
+
+    def handle(self, line: str) -> None:
+        if not line:
+            return
+        parts = line.split()
+        command = parts[0].lower()
+
+        if command == "ucci":
+            self.write("id name ChineseChess")
+            self.write("id author keewa")
+            self.write("option usemillisec type check default true")
+            self.write("ucciok")
+        elif command == "isready":
+            self.write("readyok")
+        elif command == "ucinewgame":
+            if self.search_thread and self.search_thread.is_alive():
+                self.stop_search()
+                self.wait_for_search()
+            self.position = Position.from_fen(START_FEN)
+        elif command == "position":
+            if self.search_thread and self.search_thread.is_alive():
+                return
+            self.set_position(parts[1:])
+        elif command == "go":
+            if self.search_thread and self.search_thread.is_alive():
+                return
+            self.start_search(parts[1:])
+        elif command == "stop":
+            if self.search_thread and self.search_thread.is_alive():
+                self.stop_search()
+            else:
+                self.write("nobestmove")
+        elif command == "setoption":
+            self.set_option(parts[1:])
+        elif command == "quit":
+            self.stop_search()
+            self.wait_for_search()
+            self.write("bye")
+            self.quitting = True
+
+    def set_option(self, args: Sequence[str]) -> None:
+        if self.search_thread and self.search_thread.is_alive():
+            return
+        if len(args) == 2 and args[0].lower() == "usemillisec":
+            value = args[1].lower()
+            if value in ("true", "false"):
+                self.use_milliseconds = value == "true"
+            else:
+                self.write("info string error: usemillisec must be true or false")
+
+    def set_position(self, args: Sequence[str]) -> None:
+        if not args:
+            self.write("info string error: missing position")
+            return
+
+        moves: Sequence[str] = ()
+        if "moves" in args:
+            moves_index = args.index("moves")
+            position_args = args[:moves_index]
+            moves = args[moves_index + 1 :]
+        else:
+            position_args = args
+
+        if position_args[0].lower() == "startpos":
+            fen = START_FEN
+        elif position_args[0].lower() == "fen" and len(position_args) == 7:
+            fen = " ".join(position_args[1:])
+        else:
+            self.write("info string error: invalid position")
+            return
+
+        try:
+            position = Position.from_fen(fen)
+            for coordinate in moves:
+                move = self.find_legal_move(position, coordinate)
+                position.push(move)
+        except ValueError as exc:
+            self.write("info string error: {}".format(exc))
+            return
+        self.position = position
+
+    def find_legal_move(self, position: Position, coordinate: str) -> Move:
+        for move in position.legal_moves():
+            if move.coordinate() == coordinate:
+                return move
+        raise ValueError("illegal move: {}".format(coordinate))
+
+    def search_limits(self, args: Sequence[str]) -> Tuple[int, Optional[float]]:
+        max_depth = 3
+        budget_ms: Optional[float] = None
+        time_ms: Optional[float] = None
+        increment_ms = 0.0
+        index = 0
+        while index < len(args):
+            token = args[index].lower()
+            if token == "depth" and index + 1 < len(args):
+                max_depth = int(args[index + 1])
+                index += 2
+            elif token == "time" and index + 1 < len(args):
+                time_ms = float(args[index + 1])
+                index += 2
+            elif token == "increment" and index + 1 < len(args):
+                increment_ms = float(args[index + 1])
+                index += 2
+            elif token == "infinite":
+                max_depth = 64
+                index += 1
+            else:
+                index += 1
+
+        if max_depth < 1:
+            raise ValueError("search depth must be at least 1")
+
+        if time_ms is not None:
+            if not self.use_milliseconds:
+                time_ms *= 1000
+                increment_ms *= 1000
+            remaining = max(1.0, time_ms)
+            budget_ms = max(1.0, min(remaining / 20 + increment_ms / 2, remaining / 2))
+
+        deadline = None
+        if budget_ms is not None:
+            deadline = time.perf_counter() + budget_ms / 1000
+        return max_depth, deadline
+
+    def start_search(self, args: Sequence[str]) -> None:
+        try:
+            max_depth, deadline = self.search_limits(args)
+        except (TypeError, ValueError) as exc:
+            self.write("info string error: {}".format(exc))
+            return
+
+        snapshot = Position.from_fen(self.position.fen())
+        self.stop_event.clear()
+        self.search_started = time.perf_counter()
+
+        def on_iteration(info: IterationInfo) -> None:
+            elapsed_ms = int((time.perf_counter() - self.search_started) * 1000)
+            variation = " ".join(move.coordinate() for move in info.principal_variation)
+            self.write(
+                "info depth {} score {} nodes {} time {} pv {}".format(
+                    info.depth,
+                    info.score,
+                    info.nodes,
+                    elapsed_ms,
+                    variation,
+                )
+            )
+
+        def worker() -> None:
+            result = search(
+                snapshot,
+                max_depth,
+                deadline=deadline,
+                stop_requested=self.stop_event.is_set,
+                on_iteration=on_iteration,
+            )
+            self.write_bestmove(result)
+
+        self.search_thread = threading.Thread(target=worker, daemon=True)
+        self.search_thread.start()
+
+    def write_bestmove(self, result: SearchResult) -> None:
+        if result.best_move is None:
+            self.write("nobestmove")
+        else:
+            self.write("bestmove {}".format(result.best_move.coordinate()))
+
+    def stop_search(self) -> None:
+        self.stop_event.set()
+
+    def wait_for_search(self) -> None:
+        if self.search_thread and self.search_thread.is_alive():
+            self.search_thread.join()
+
+
+def main() -> int:
+    UcciEngine(sys.stdin, sys.stdout).run()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
