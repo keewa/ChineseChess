@@ -1,0 +1,73 @@
+import unittest
+
+from chinese_chess.layout import BLACK, RED
+from chinese_chess.nnue import NNUEModel
+from chinese_chess.nnue.diagnostics import diagnose_feature_coverage
+from chinese_chess.nnue.features import active_features
+from chinese_chess.position import Position, START_FEN
+from chinese_chess.training_data import TrainingSample
+
+
+def sample(position, opening, outcome=1, score=100):
+    return TrainingSample(
+        position,
+        outcome,
+        score,
+        4,
+        100,
+        0,
+        1,
+        2,
+        opening,
+        opening + "-game",
+    )
+
+
+class FeatureDiagnosticTests(unittest.TestCase):
+    def test_statistics_use_the_shared_perspective_feature_module(self):
+        position = Position.from_fen(START_FEN)
+        report = diagnose_feature_coverage(
+            [sample(position, "train-opening")],
+            [],
+        )
+
+        self.assertEqual(report["feature_count"], 1260)
+        self.assertEqual(
+            report["by_perspective"]["red"]["train_activations"],
+            len(active_features(position, RED)),
+        )
+        self.assertEqual(
+            report["by_perspective"]["black"]["train_activations"],
+            len(active_features(position, BLACK)),
+        )
+        self.assertEqual(report["train_frequency"]["maximum"], 2)
+
+    def test_unseen_validation_features_and_loss_cohorts_are_reported(self):
+        train_position = Position.from_fen(START_FEN)
+        validation_position = Position.from_fen(
+            "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/"
+            "P1P1P1P1P/1C2R2C1/9/RNBAKABN1 w - - 0 1"
+        )
+        report = diagnose_feature_coverage(
+            [sample(train_position, "train-opening")],
+            [sample(validation_position, "validation-opening")],
+            NNUEModel.random(5),
+        )
+
+        self.assertGreater(report["validation_unseen_features"], 0)
+        self.assertGreater(report["validation_unseen_activations"], 0)
+        cohorts = report["validation_loss_by_unseen_feature_share"]
+        self.assertEqual(
+            sum(item["samples"] for item in cohorts.values()),
+            1,
+        )
+        populated = [
+            item for item in cohorts.values() if item["samples"]
+        ][0]
+        self.assertIsNotNone(populated["total_loss"])
+        self.assertIsNotNone(populated["outcome_loss"])
+        self.assertTrue(report["model_evaluated"])
+
+
+if __name__ == "__main__":
+    unittest.main()
