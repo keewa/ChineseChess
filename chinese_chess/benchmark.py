@@ -144,6 +144,13 @@ def _positive_int(value: str) -> int:
     return parsed
 
 
+def _nonnegative_int(value: str) -> int:
+    parsed = int(value)
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("must be at least 0")
+    return parsed
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Chinese chess search benchmark")
     parser.add_argument(
@@ -162,6 +169,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=1,
         help="run each case this many times",
     )
+    parser.add_argument(
+        "--warmup",
+        type=_nonnegative_int,
+        default=0,
+        help="run each case this many times before measuring",
+    )
     return parser
 
 
@@ -177,6 +190,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
     )
     for case in cases:
+        for _ in range(args.warmup):
+            measure_case(case, args.seconds)
         runs: List[BenchmarkRun] = [
             measure_case(case, args.seconds) for _ in range(args.repeat)
         ]
