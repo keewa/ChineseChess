@@ -9,10 +9,16 @@ class RuleCaseContractTests(unittest.TestCase):
         for case in RULE_CASES:
             with self.subTest(case=case.name):
                 history = RuleHistory.from_fen(case.fen, case.moves)
-                self.assertGreaterEqual(
-                    len(history.occurrences()),
-                    case.repetition_limit,
-                )
+                if case.expected_reason == "natural_limit_draw":
+                    self.assertEqual(
+                        history.plies_since_capture,
+                        120,
+                    )
+                else:
+                    self.assertGreaterEqual(
+                        len(history.occurrences()),
+                        case.repetition_limit,
+                    )
                 self.assertNotEqual(case.source, "")
 
     def test_sourced_cases_receive_the_simplified_decision(self):

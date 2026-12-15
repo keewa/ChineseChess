@@ -17,6 +17,24 @@ ORANGE_SOURCE = (
     "https://github.com/danieltan1517/orange-xiangqi/blob/"
     "e30960b4924710dc0fb332bb4cb5955cc04cc1f3/tests.jai"
 )
+SYNTHETIC_SOURCE = "synthetic"
+
+NEUTRAL_CYCLE = ("h0g2", "h9g7", "g2h0", "g7h9")
+NATURAL_LIMIT_FEN = (
+    "2c1kab2/4a4/4b4/9/9/9/P1p5P/2r1N1cC1/4A4/3ACK3 w - - 0 1"
+)
+NATURAL_LIMIT_MOVES = (
+    "e2d4",
+    "c2c1",
+    "h2h1",
+    "g2g1",
+)
+NATURAL_LIMIT_CYCLE = (
+    "e1d2",
+    "g1g0",
+    "d2e1",
+    "g0g1",
+)
 
 RULE_CASES = (
     RuleCase(
@@ -118,5 +136,28 @@ RULE_CASES = (
         "repetition_draw",
         None,
         ORANGE_SOURCE,
+    ),
+    RuleCase(
+        "synthetic_neutral_repetition",
+        (
+            "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/"
+            "P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1"
+        ),
+        NEUTRAL_CYCLE * 2,
+        3,
+        "repetition_draw",
+        None,
+        SYNTHETIC_SOURCE,
+    ),
+    RuleCase(
+        "synthetic_natural_limit",
+        NATURAL_LIMIT_FEN,
+        NATURAL_LIMIT_MOVES
+        + NATURAL_LIMIT_CYCLE
+        * ((120 - len(NATURAL_LIMIT_MOVES)) // len(NATURAL_LIMIT_CYCLE)),
+        999,
+        "natural_limit_draw",
+        None,
+        SYNTHETIC_SOURCE,
     ),
 )
