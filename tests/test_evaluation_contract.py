@@ -1,0 +1,81 @@
+import unittest
+
+from chinese_chess.benchmark import BENCHMARK_CASES
+from chinese_chess.evaluation import (
+    BASELINE_EVALUATOR,
+    evaluate_for_side,
+)
+from chinese_chess.position import Position
+from chinese_chess.search import search
+
+
+class RecordingContext:
+    def __init__(self):
+        self.depth = 0
+        self.maximum_depth = 0
+        self.pushes = 0
+        self.pops = 0
+        self.scores = 0
+
+    def score_for_side(self, position):
+        self.scores += 1
+        return evaluate_for_side(position)
+
+    def push(self, move, captured):
+        self.depth += 1
+        self.pushes += 1
+        self.maximum_depth = max(self.maximum_depth, self.depth)
+
+    def pop(self):
+        self.depth -= 1
+        self.pops += 1
+        if self.depth < 0:
+            raise AssertionError("evaluation state was popped below its root")
+
+
+class RecordingEvaluator:
+    identifier = "recording_material"
+    stateful = True
+
+    def __init__(self):
+        self.contexts = []
+
+    def new_context(self, position):
+        context = RecordingContext()
+        self.contexts.append(context)
+        return context
+
+
+class EvaluationContractTests(unittest.TestCase):
+    def test_baseline_context_matches_the_existing_evaluation(self):
+        position = Position.from_fen(BENCHMARK_CASES[1].fen)
+        context = BASELINE_EVALUATOR.new_context(position)
+
+        self.assertEqual(
+            context.score_for_side(position),
+            evaluate_for_side(position),
+        )
+        self.assertEqual(BASELINE_EVALUATOR.identifier, "material_position_v1")
+
+    def test_search_result_is_identical_with_a_stateful_evaluator(self):
+        for case in BENCHMARK_CASES:
+            with self.subTest(case=case.name):
+                baseline = search(Position.from_fen(case.fen), case.depth)
+                evaluator = RecordingEvaluator()
+                recorded = search(
+                    Position.from_fen(case.fen),
+                    case.depth,
+                    evaluator=evaluator,
+                )
+
+                self.assertEqual(recorded, baseline)
+                self.assertEqual(len(evaluator.contexts), 1)
+                context = evaluator.contexts[0]
+                self.assertEqual(context.depth, 0)
+                self.assertEqual(context.pushes, context.pops)
+                self.assertGreater(context.maximum_depth, 0)
+                self.assertGreater(context.scores, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

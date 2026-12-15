@@ -5,7 +5,13 @@ import sys
 import time
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
-from .evaluation import PIECE_VALUES, evaluate_for_side
+from .evaluation import (
+    BASELINE_EVALUATOR,
+    PIECE_VALUES,
+    EvaluationContext,
+    Evaluator,
+    evaluate_for_side,
+)
 from .layout import CANNON, HORSE, PIECES_PER_SIDE, ROOK, SQUARE_COUNT
 from .position import Move, Position, START_FEN
 from .rules import (
@@ -69,12 +75,19 @@ class _Search:
         stop_requested: Optional[Callable[[], bool]] = None,
         rule_history: Optional[RuleHistory] = None,
         node_limit: Optional[int] = None,
+        evaluator: Evaluator = BASELINE_EVALUATOR,
+        position: Optional[Position] = None,
     ) -> None:
         self.nodes = 0
         self.deadline = deadline
         self.stop_requested = stop_requested
         self.rule_history = rule_history
         self.node_limit = node_limit
+        self.evaluator = evaluator
+        self.updates_evaluation = evaluator.stateful
+        self.evaluation: Optional[EvaluationContext] = (
+            evaluator.new_context(position) if position is not None else None
+        )
         self.history = [
             [0] * SQUARE_COUNT for _ in range(PIECES_PER_SIDE * 2)
         ]
@@ -82,6 +95,16 @@ class _Search:
         self.transposition_table: List[Optional[_TranspositionEntry]] = [
             None
         ] * TRANSPOSITION_TABLE_SIZE
+
+    def _prepare_evaluation(self, position: Position) -> None:
+        if self.evaluation is None:
+            self.evaluation = self.evaluator.new_context(position)
+
+    def _score(self, position: Position) -> int:
+        if not self.updates_evaluation:
+            return evaluate_for_side(position)
+        assert self.evaluation is not None
+        return self.evaluation.score_for_side(position)
 
     def _table_key(self, position: Position) -> int:
         return position.zobrist_hash
@@ -305,15 +328,16 @@ class _Search:
     ) -> Tuple[int, Tuple[Move, ...]]:
         self.nodes += 1
         self.check_stop()
+        self._prepare_evaluation(position)
 
         in_check = position.is_in_check(position.side)
         if quiescence_ply >= MAX_QUIESCENCE_PLY:
-            return evaluate_for_side(position), ()
+            return self._score(position), ()
 
         best_score = -INFINITY
         best_variation: Tuple[Move, ...] = ()
         if not in_check:
-            best_score = evaluate_for_side(position)
+            best_score = self._score(position)
             if best_score >= beta:
                 return best_score, ()
             if best_score > alpha:
@@ -330,6 +354,13 @@ class _Search:
             if enemy_king_bit & (1 << move.to_square):
                 continue
             undo = position.push(move)
+            if self.updates_evaluation:
+                assert self.evaluation is not None
+                try:
+                    self.evaluation.push(move, undo[1])
+                except BaseException:
+                    position.pop(undo)
+                    raise
             try:
                 if position.is_in_check(moving_color):
                     continue
@@ -342,7 +373,14 @@ class _Search:
                     quiescence_ply + 1,
                 )
             finally:
-                position.pop(undo)
+                if self.updates_evaluation:
+                    assert self.evaluation is not None
+                    try:
+                        self.evaluation.pop()
+                    finally:
+                        position.pop(undo)
+                else:
+                    position.pop(undo)
 
             score = -child_score
             if score > best_score:
@@ -370,6 +408,7 @@ class _Search:
     ) -> Tuple[int, Tuple[Move, ...]]:
         self.nodes += 1
         self.check_stop()
+        self._prepare_evaluation(position)
         rule_result = self._rule_result(position, ply)
         if rule_result is not None:
             return rule_result
@@ -434,6 +473,13 @@ class _Search:
             if enemy_king_bit & (1 << move.to_square):
                 continue
             undo = position.push(move)
+            if self.updates_evaluation:
+                assert self.evaluation is not None
+                try:
+                    self.evaluation.push(move, undo[1])
+                except BaseException:
+                    position.pop(undo)
+                    raise
             if self.rule_history is not None:
                 self.rule_history.record_move(
                     position,
@@ -465,11 +511,25 @@ class _Search:
             finally:
                 if self.rule_history is not None:
                     self.rule_history.pop()
-                position.pop(undo)
+                if self.updates_evaluation:
+                    assert self.evaluation is not None
+                    try:
+                        self.evaluation.pop()
+                    finally:
+                        position.pop(undo)
+                else:
+                    position.pop(undo)
 
             score = -child_score
             if not first_legal_move and alpha < score < beta:
                 undo = position.push(move)
+                if self.updates_evaluation:
+                    assert self.evaluation is not None
+                    try:
+                        self.evaluation.push(move, undo[1])
+                    except BaseException:
+                        position.pop(undo)
+                        raise
                 if self.rule_history is not None:
                     self.rule_history.record_move(
                         position,
@@ -488,7 +548,14 @@ class _Search:
                 finally:
                     if self.rule_history is not None:
                         self.rule_history.pop()
-                    position.pop(undo)
+                    if self.updates_evaluation:
+                        assert self.evaluation is not None
+                        try:
+                            self.evaluation.pop()
+                        finally:
+                            position.pop(undo)
+                    else:
+                        position.pop(undo)
                 score = -child_score
             if score > best_score:
                 best_score = score
@@ -528,6 +595,7 @@ def search(
     on_iteration: Optional[Callable[[IterationInfo], None]] = None,
     rule_history: Optional[RuleHistory] = None,
     node_limit: Optional[int] = None,
+    evaluator: Evaluator = BASELINE_EVALUATOR,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -549,11 +617,13 @@ def search(
         stop_requested,
         search_history,
         node_limit,
+        evaluator,
+        position,
     )
     iterations: List[IterationInfo] = []
     previous_best: Optional[Move] = None
     fallback = root_moves[0]
-    last_score = evaluate_for_side(position)
+    last_score = searcher._score(position)
     last_variation: Tuple[Move, ...] = (fallback,)
 
     for depth in range(1, max_depth + 1):
