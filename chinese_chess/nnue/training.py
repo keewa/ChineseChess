@@ -3,21 +3,30 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
+import tempfile
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
 from ..layout import RED
 from ..search import MATE_DISTANCE_THRESHOLD
-from ..training_data import TrainingDataReader, TrainingSample
+from ..training_data import TrainingDataReader, TrainingSample, sha256_file
 from .features import (
     PERSPECTIVES,
     active_features,
     full_accumulators,
 )
-from .model import FEATURE_WIDTH, PARAMETER_NAMES, NNUEModel, save_model
+from .model import (
+    FEATURE_VERSION,
+    FEATURE_WIDTH,
+    MODEL_FORMAT_VERSION,
+    PARAMETER_NAMES,
+    NNUEModel,
+    save_model,
+)
 
 OUTCOME_SCALE_CP = 400.0
 SCORE_SCALE_CP = 400.0
@@ -27,12 +36,19 @@ SCORE_LOSS_WEIGHT = 0.5
 DEFAULT_EPOCHS = 20
 DEFAULT_BATCH_SIZE = 32
 DEFAULT_LEARNING_RATE = 0.001
+CHECKPOINT_VERSION = 1
 
 
 class SplitSamples(NamedTuple):
     train: Tuple[TrainingSample, ...]
     validation: Tuple[TrainingSample, ...]
     test: Tuple[TrainingSample, ...]
+
+
+class DatasetFingerprint(NamedTuple):
+    sha256: str
+    bytes: int
+    records: int
 
 
 def _zero_gradients(model: NNUEModel) -> Dict[str, np.ndarray]:
@@ -225,6 +241,32 @@ class AdamOptimizer:
                 parameter.astype(np.float64) - update
             ).astype(np.float32)
 
+    def state_arrays(self) -> Dict[str, np.ndarray]:
+        arrays = {}
+        for name in PARAMETER_NAMES:
+            arrays["adam_first." + name] = self.first_moment[name]
+            arrays["adam_second." + name] = self.second_moment[name]
+        return arrays
+
+    def load_state(
+        self,
+        step_number: int,
+        first_moment: Dict[str, np.ndarray],
+        second_moment: Dict[str, np.ndarray],
+    ) -> None:
+        self.step_number = step_number
+        for name in PARAMETER_NAMES:
+            self.first_moment[name] = np.array(
+                first_moment[name],
+                dtype=np.float64,
+                copy=True,
+            )
+            self.second_moment[name] = np.array(
+                second_moment[name],
+                dtype=np.float64,
+                copy=True,
+            )
+
 
 def evaluate_samples(
     model: NNUEModel,
@@ -282,23 +324,66 @@ def evaluate_samples(
     }
 
 
-def train_model(
-    model: NNUEModel,
+class TrainingSession:
+    def __init__(
+        self,
+        model: NNUEModel,
+        optimizer: AdamOptimizer,
+        random: np.random.Generator,
+        history: Sequence[dict] = (),
+        completed_epoch: int = 0,
+        best_validation_loss: Optional[float] = None,
+        best_epoch: Optional[int] = None,
+        best_model_parameters: Optional[Dict[str, np.ndarray]] = None,
+    ) -> None:
+        self.model = model
+        self.optimizer = optimizer
+        self.random = random
+        self.history = list(history)
+        self.completed_epoch = completed_epoch
+        self.best_validation_loss = best_validation_loss
+        self.best_epoch = best_epoch
+        self.best_model_parameters = (
+            {
+                name: value.copy()
+                for name, value in best_model_parameters.items()
+            }
+            if best_model_parameters is not None
+            else None
+        )
+
+    @classmethod
+    def new(
+        cls,
+        model: NNUEModel,
+        learning_rate: float = DEFAULT_LEARNING_RATE,
+        seed: int = 0,
+    ) -> "TrainingSession":
+        return cls(
+            model,
+            AdamOptimizer(model, learning_rate),
+            np.random.default_rng(seed),
+        )
+
+
+def run_training_session(
+    session: TrainingSession,
     train_samples: Sequence[TrainingSample],
     validation_samples: Sequence[TrainingSample] = (),
-    epochs: int = DEFAULT_EPOCHS,
+    target_epochs: int = DEFAULT_EPOCHS,
     batch_size: int = DEFAULT_BATCH_SIZE,
-    learning_rate: float = DEFAULT_LEARNING_RATE,
-    seed: int = 0,
+    on_epoch: Optional[Callable[[TrainingSession], None]] = None,
 ) -> List[dict]:
     if not train_samples:
         raise ValueError("training split is empty")
-    if epochs < 1 or batch_size < 1 or learning_rate <= 0.0:
-        raise ValueError("invalid training parameters")
-    random = np.random.default_rng(seed)
-    optimizer = AdamOptimizer(model, learning_rate)
-    history = []
-    for epoch in range(1, epochs + 1):
+    if target_epochs < session.completed_epoch:
+        raise ValueError("target epoch precedes the completed checkpoint")
+    if batch_size < 1:
+        raise ValueError("invalid training batch size")
+    for epoch in range(session.completed_epoch + 1, target_epochs + 1):
+        model = session.model
+        random = session.random
+        optimizer = session.optimizer
         order = random.permutation(len(train_samples))
         total_loss = 0.0
         for start in range(0, len(order), batch_size):
@@ -318,13 +403,284 @@ def train_model(
         record = {
             "epoch": epoch,
             "train_loss": total_loss / len(order),
+            "train_post_epoch": evaluate_samples(
+                model,
+                train_samples,
+            ),
             "validation": evaluate_samples(
                 model,
                 validation_samples,
             ),
         }
-        history.append(record)
-    return history
+        session.history.append(record)
+        validation_loss = record["validation"]["total_loss"]
+        if (
+            validation_loss is not None
+            and (
+                session.best_validation_loss is None
+                or validation_loss < session.best_validation_loss
+            )
+        ):
+            session.best_validation_loss = validation_loss
+            session.best_epoch = epoch
+            session.best_model_parameters = {
+                name: getattr(model, name).copy()
+                for name in PARAMETER_NAMES
+            }
+        session.completed_epoch = epoch
+        if on_epoch is not None:
+            on_epoch(session)
+    return session.history
+
+
+def train_model(
+    model: NNUEModel,
+    train_samples: Sequence[TrainingSample],
+    validation_samples: Sequence[TrainingSample] = (),
+    epochs: int = DEFAULT_EPOCHS,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    learning_rate: float = DEFAULT_LEARNING_RATE,
+    seed: int = 0,
+) -> List[dict]:
+    if epochs < 1 or learning_rate <= 0.0:
+        raise ValueError("invalid training parameters")
+    session = TrainingSession.new(model, learning_rate, seed)
+    return run_training_session(
+        session,
+        train_samples,
+        validation_samples,
+        epochs,
+        batch_size,
+    )
+
+
+class TrainingCheckpoint(NamedTuple):
+    session: TrainingSession
+    target_epochs: int
+    batch_size: int
+    learning_rate: float
+    seed: int
+    datasets: Tuple[DatasetFingerprint, ...]
+
+
+def dataset_fingerprints(paths: Sequence[Path]) -> Tuple[DatasetFingerprint, ...]:
+    fingerprints = []
+    for path in paths:
+        size = Path(path).stat().st_size
+        reader = TrainingDataReader(path)
+        fingerprints.append(
+            DatasetFingerprint(
+                sha256_file(path),
+                size,
+                reader.record_count,
+            )
+        )
+    return tuple(fingerprints)
+
+
+def validate_dataset_fingerprints(
+    expected: Sequence[DatasetFingerprint],
+    actual: Sequence[DatasetFingerprint],
+) -> None:
+    if len(expected) != len(actual):
+        raise ValueError(
+            "training dataset count mismatch: expected {}, got {}".format(
+                len(expected),
+                len(actual),
+            )
+        )
+    for index, (wanted, found) in enumerate(zip(expected, actual)):
+        if wanted != found:
+            raise ValueError(
+                (
+                    "training dataset {} mismatch: "
+                    "expected sha256={} bytes={} records={}, "
+                    "got sha256={} bytes={} records={}"
+                ).format(
+                    index,
+                    wanted.sha256,
+                    wanted.bytes,
+                    wanted.records,
+                    found.sha256,
+                    found.bytes,
+                    found.records,
+                )
+            )
+
+
+def save_checkpoint(
+    path: Path,
+    checkpoint: TrainingCheckpoint,
+) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    session = checkpoint.session
+    current_model = NNUEModel(**session.model.parameters())
+    arrays: Dict[str, np.ndarray] = {
+        "metadata": np.frombuffer(
+            b"placeholder",
+            dtype=np.uint8,
+        )
+    }
+    for name in PARAMETER_NAMES:
+        arrays["model." + name] = np.asarray(
+            getattr(session.model, name),
+            dtype="<f4",
+        )
+    arrays.update(
+        {
+            name: np.asarray(value, dtype="<f8")
+            for name, value in session.optimizer.state_arrays().items()
+        }
+    )
+    if session.best_model_parameters is not None:
+        for name in PARAMETER_NAMES:
+            arrays["best." + name] = np.asarray(
+                session.best_model_parameters[name],
+                dtype="<f4",
+            )
+    metadata = {
+        "checkpoint_version": CHECKPOINT_VERSION,
+        "model_format_version": MODEL_FORMAT_VERSION,
+        "feature_version": FEATURE_VERSION,
+        "completed_epoch": session.completed_epoch,
+        "target_epochs": checkpoint.target_epochs,
+        "batch_size": checkpoint.batch_size,
+        "learning_rate": checkpoint.learning_rate,
+        "seed": checkpoint.seed,
+        "optimizer_step": session.optimizer.step_number,
+        "rng_state": session.random.bit_generator.state,
+        "history": session.history,
+        "best_validation_loss": session.best_validation_loss,
+        "best_epoch": session.best_epoch,
+        "model_fingerprint": current_model.fingerprint,
+        "datasets": [
+            {
+                "sha256": item.sha256,
+                "bytes": item.bytes,
+                "records": item.records,
+            }
+            for item in checkpoint.datasets
+        ],
+        "has_best_model": session.best_model_parameters is not None,
+    }
+    metadata_bytes = json.dumps(
+        metadata,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    arrays["metadata"] = np.frombuffer(metadata_bytes, dtype=np.uint8)
+
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=path.parent,
+        prefix=".{}.".format(path.name),
+        suffix=".tmp",
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            np.savez(stream, **arrays)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+
+def load_checkpoint(path: Path) -> TrainingCheckpoint:
+    with np.load(path, allow_pickle=False) as archive:
+        if "metadata" not in archive.files:
+            raise ValueError("checkpoint is missing metadata")
+        try:
+            metadata = json.loads(
+                archive["metadata"].astype(np.uint8).tobytes().decode("utf-8")
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("invalid checkpoint metadata") from exc
+        if metadata.get("checkpoint_version") != CHECKPOINT_VERSION:
+            raise ValueError("unsupported checkpoint version")
+        if metadata.get("model_format_version") != MODEL_FORMAT_VERSION:
+            raise ValueError("checkpoint model format does not match")
+        if metadata.get("feature_version") != FEATURE_VERSION:
+            raise ValueError("checkpoint feature version does not match")
+        model_arrays = {}
+        for name in PARAMETER_NAMES:
+            key = "model." + name
+            if key not in archive.files:
+                raise ValueError("checkpoint is missing {}".format(key))
+            model_arrays[name] = np.array(
+                archive[key],
+                dtype=np.float32,
+                copy=True,
+            )
+        model = NNUEModel(**model_arrays)
+        learning_rate = float(metadata["learning_rate"])
+        optimizer = AdamOptimizer(model, learning_rate)
+        first_moment = {}
+        second_moment = {}
+        for name in PARAMETER_NAMES:
+            first_key = "adam_first." + name
+            second_key = "adam_second." + name
+            if first_key not in archive.files or second_key not in archive.files:
+                raise ValueError("checkpoint is missing optimizer state")
+            first_moment[name] = archive[first_key]
+            second_moment[name] = archive[second_key]
+        optimizer.load_state(
+            int(metadata["optimizer_step"]),
+            first_moment,
+            second_moment,
+        )
+        has_best_model = bool(metadata["has_best_model"])
+        best_parameters = None
+        if has_best_model:
+            best_parameters = {}
+            for name in PARAMETER_NAMES:
+                key = "best." + name
+                if key not in archive.files:
+                    raise ValueError("checkpoint is missing best model")
+                best_parameters[name] = np.array(
+                    archive[key],
+                    dtype=np.float32,
+                    copy=True,
+                )
+    random = np.random.default_rng()
+    random.bit_generator.state = metadata["rng_state"]
+    session = TrainingSession(
+        model,
+        optimizer,
+        random,
+        metadata["history"],
+        int(metadata["completed_epoch"]),
+        (
+            float(metadata["best_validation_loss"])
+            if metadata["best_validation_loss"] is not None
+            else None
+        ),
+        (
+            int(metadata["best_epoch"])
+            if metadata["best_epoch"] is not None
+            else None
+        ),
+        best_parameters,
+    )
+    datasets = tuple(
+        DatasetFingerprint(
+            item["sha256"],
+            int(item["bytes"]),
+            int(item["records"]),
+        )
+        for item in metadata["datasets"]
+    )
+    return TrainingCheckpoint(
+        session,
+        int(metadata["target_epochs"]),
+        int(metadata["batch_size"]),
+        learning_rate,
+        int(metadata["seed"]),
+        datasets,
+    )
 
 
 def _positive_int(value: str) -> int:
@@ -345,18 +701,18 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Train a small NNUE model")
     parser.add_argument("--data", type=Path, action="append", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--epochs", type=_positive_int, default=DEFAULT_EPOCHS)
+    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--resume", type=Path)
+    parser.add_argument("--epochs", type=_positive_int)
     parser.add_argument(
         "--batch-size",
         type=_positive_int,
-        default=DEFAULT_BATCH_SIZE,
     )
     parser.add_argument(
         "--learning-rate",
         type=_positive_float,
-        default=DEFAULT_LEARNING_RATE,
     )
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int)
     return parser
 
 
@@ -364,18 +720,94 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         splits = load_split_datasets(args.data)
-        model = NNUEModel.random(args.seed)
-        history = train_model(
-            model,
+        datasets = dataset_fingerprints(args.data)
+        checkpoint_path = (
+            args.checkpoint
+            if args.checkpoint is not None
+            else args.resume
+        )
+        if args.resume is not None:
+            loaded = load_checkpoint(args.resume)
+            validate_dataset_fingerprints(loaded.datasets, datasets)
+            seed = loaded.seed
+            batch_size = loaded.batch_size
+            learning_rate = loaded.learning_rate
+            target_epochs = (
+                args.epochs
+                if args.epochs is not None
+                else loaded.target_epochs
+            )
+            if args.seed is not None and args.seed != seed:
+                raise ValueError(
+                    "resume seed mismatch: expected {}, got {}".format(
+                        seed,
+                        args.seed,
+                    )
+                )
+            if (
+                args.batch_size is not None
+                and args.batch_size != batch_size
+            ):
+                raise ValueError(
+                    "resume batch size mismatch: expected {}, got {}".format(
+                        batch_size,
+                        args.batch_size,
+                    )
+                )
+            if (
+                args.learning_rate is not None
+                and args.learning_rate != learning_rate
+            ):
+                raise ValueError(
+                    (
+                        "resume learning rate mismatch: "
+                        "expected {}, got {}"
+                    ).format(learning_rate, args.learning_rate)
+                )
+            session = loaded.session
+        else:
+            seed = args.seed if args.seed is not None else 0
+            batch_size = (
+                args.batch_size
+                if args.batch_size is not None
+                else DEFAULT_BATCH_SIZE
+            )
+            learning_rate = (
+                args.learning_rate
+                if args.learning_rate is not None
+                else DEFAULT_LEARNING_RATE
+            )
+            target_epochs = (
+                args.epochs
+                if args.epochs is not None
+                else DEFAULT_EPOCHS
+            )
+            session = TrainingSession.new(
+                NNUEModel.random(seed),
+                learning_rate,
+                seed,
+            )
+
+        checkpoint = TrainingCheckpoint(
+            session,
+            target_epochs,
+            batch_size,
+            learning_rate,
+            seed,
+            datasets,
+        )
+
+        history = run_training_session(
+            session,
             splits.train,
             splits.validation,
-            args.epochs,
-            args.batch_size,
-            args.learning_rate,
-            args.seed,
+            target_epochs,
+            batch_size,
         )
-        final_model = NNUEModel(**model.parameters())
+        final_model = NNUEModel(**session.model.parameters())
         save_model(args.output, final_model)
+        if checkpoint_path is not None:
+            save_checkpoint(checkpoint_path, checkpoint)
     except (OSError, RuntimeError, ValueError) as exc:
         print("error: {}".format(exc), file=sys.stderr)
         return 2
@@ -385,8 +817,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "train_samples": len(splits.train),
                 "validation_samples": len(splits.validation),
                 "test_samples_not_used": len(splits.test),
+                "completed_epoch": session.completed_epoch,
+                "best_validation_loss": session.best_validation_loss,
+                "best_epoch": session.best_epoch,
                 "epochs": history,
                 "output": str(args.output),
+                "checkpoint": (
+                    str(checkpoint_path)
+                    if checkpoint_path is not None
+                    else None
+                ),
             },
             ensure_ascii=False,
             indent=2,

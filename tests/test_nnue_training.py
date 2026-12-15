@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -9,12 +10,19 @@ from chinese_chess.nnue import NNUEEvaluator, NNUEModel, load_model, save_model
 from chinese_chess.nnue.evaluator import NNUE_SCORE_LIMIT
 from chinese_chess.nnue.features import active_features, full_accumulators
 from chinese_chess.nnue.training import (
+    TrainingCheckpoint,
+    TrainingSession,
     _zero_gradients,
     accumulate_sample_gradients,
+    dataset_fingerprints,
     evaluate_samples,
+    load_checkpoint,
     load_split_datasets,
     loss_and_output_gradient,
+    run_training_session,
+    save_checkpoint,
     train_model,
+    validate_dataset_fingerprints,
 )
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.training_data import (
@@ -156,6 +164,163 @@ class NNUETrainingTests(unittest.TestCase):
                 TrainingDataReader(path).metadata["samples"],
                 1,
             )
+
+    def test_resumed_training_matches_uninterrupted_training(self):
+        samples = [
+            training_sample(300, 1),
+            training_sample(-200, -1),
+            training_sample(150, 1),
+            training_sample(-400, -1),
+        ]
+        continuous = TrainingSession.new(
+            NNUEModel.random(13),
+            learning_rate=0.002,
+            seed=5,
+        )
+        run_training_session(
+            continuous,
+            samples,
+            samples,
+            target_epochs=4,
+            batch_size=2,
+        )
+
+        interrupted = TrainingSession.new(
+            NNUEModel.random(13),
+            learning_rate=0.002,
+            seed=5,
+        )
+        run_training_session(
+            interrupted,
+            samples,
+            samples,
+            target_epochs=2,
+            batch_size=2,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "training.checkpoint.npz"
+            save_checkpoint(
+                path,
+                TrainingCheckpoint(
+                    interrupted,
+                    4,
+                    2,
+                    0.002,
+                    5,
+                    (),
+                ),
+            )
+            loaded = load_checkpoint(path)
+        run_training_session(
+            loaded.session,
+            samples,
+            samples,
+            target_epochs=4,
+            batch_size=2,
+        )
+
+        for name in continuous.model.parameters():
+            np.testing.assert_allclose(
+                getattr(loaded.session.model, name),
+                getattr(continuous.model, name),
+                rtol=0.0,
+                atol=1e-6,
+            )
+            np.testing.assert_allclose(
+                loaded.session.optimizer.first_moment[name],
+                continuous.optimizer.first_moment[name],
+                rtol=0.0,
+                atol=1e-9,
+            )
+            np.testing.assert_allclose(
+                loaded.session.optimizer.second_moment[name],
+                continuous.optimizer.second_moment[name],
+                rtol=0.0,
+                atol=1e-9,
+            )
+        self.assertEqual(
+            loaded.session.optimizer.step_number,
+            continuous.optimizer.step_number,
+        )
+        self.assertEqual(
+            loaded.session.completed_epoch,
+            continuous.completed_epoch,
+        )
+        self.assertEqual(
+            loaded.session.random.bit_generator.state,
+            continuous.random.bit_generator.state,
+        )
+        self.assertEqual(
+            loaded.session.best_epoch,
+            continuous.best_epoch,
+        )
+        self.assertEqual(
+            loaded.session.best_validation_loss,
+            min(
+                record["validation"]["total_loss"]
+                for record in continuous.history
+            ),
+        )
+        for loaded_epoch, continuous_epoch in zip(
+            loaded.session.history,
+            continuous.history,
+        ):
+            self.assertAlmostEqual(
+                loaded_epoch["validation"]["total_loss"],
+                continuous_epoch["validation"]["total_loss"],
+                delta=1e-6,
+            )
+
+    def test_checkpoint_is_atomic_on_replace_failure(self):
+        session = TrainingSession.new(NNUEModel.random(2))
+        checkpoint = TrainingCheckpoint(
+            session,
+            3,
+            32,
+            0.001,
+            0,
+            (),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "training.npz"
+            save_checkpoint(path, checkpoint)
+            previous = path.read_bytes()
+            with patch(
+                "chinese_chess.nnue.training.os.replace",
+                side_effect=OSError("simulated failure"),
+            ):
+                with self.assertRaisesRegex(OSError, "simulated"):
+                    save_checkpoint(path, checkpoint)
+
+            self.assertEqual(path.read_bytes(), previous)
+            self.assertEqual(
+                list(Path(directory).glob(".training.npz.*.tmp")),
+                [],
+            )
+
+    def test_dataset_hash_mismatch_reports_expected_and_actual(self):
+        sample = training_sample()
+        metadata = {"opening_splits": {"opening-a": "train"}}
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / "first.bin"
+            second = Path(directory) / "second.bin"
+            write_training_data(first, [sample], metadata)
+            write_training_data(second, [sample], metadata)
+            expected = dataset_fingerprints([first])
+            moved = dataset_fingerprints([second])
+            validate_dataset_fingerprints(expected, moved)
+
+            write_training_data(
+                second,
+                [sample._replace(search_score=600)],
+                metadata,
+            )
+            actual = dataset_fingerprints([second])
+            with self.assertRaisesRegex(
+                ValueError,
+                "expected sha256=.*got sha256=",
+            ):
+                validate_dataset_fingerprints(expected, actual)
 
 
 if __name__ == "__main__":
