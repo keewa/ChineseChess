@@ -26,6 +26,7 @@ from chinese_chess.training_data import (
     TrainingDataError,
     TrainingDataReader,
     TrainingSample,
+    deduplicate_samples,
     read_training_data,
     write_training_data,
 )
@@ -172,6 +173,39 @@ class TrainingDataTests(unittest.TestCase):
         self.assertEqual(samples[0].opening_id, "opening-一")
         self.assertEqual(samples[0].game_id, "game-一")
 
+    def test_duplicate_positions_are_removed_by_board_and_side(self):
+        position = Position.from_fen(START_FEN)
+        first = TrainingSample(
+            position,
+            1,
+            12,
+            3,
+            100,
+            0,
+            1,
+            2,
+            "opening",
+            "game-a",
+        )
+        duplicate = first._replace(
+            sequence_index=7,
+            game_id="game-b",
+        )
+        changed_clock = first._replace(
+            position=Position(
+                list(position.pieces),
+                position.side,
+                halfmove_clock=9,
+            ),
+        )
+
+        unique = list(
+            deduplicate_samples([first, duplicate, changed_clock])
+        )
+
+        self.assertEqual(len(unique), 1)
+        self.assertEqual(unique[0].game_id, "game-a")
+
     def test_selfplay_cli_writes_an_opt_in_training_file(self):
         record = checked_mate_record()
         self.assertIsNone(_build_parser().parse_args([]).dump_training_data)
@@ -192,6 +226,8 @@ class TrainingDataTests(unittest.TestCase):
                         "1",
                         "--depth",
                         "5",
+                        "--mode",
+                        "training",
                         "--dump-training-data",
                         str(path),
                     ]
@@ -208,6 +244,10 @@ class TrainingDataTests(unittest.TestCase):
             self.assertEqual(
                 dataset.metadata["evaluator"],
                 "material_position_v1",
+            )
+            self.assertIn(
+                "central_cannon_exchange",
+                dataset.metadata["opening_splits"],
             )
             self.assertIn('"training_samples": 1', output.getvalue())
 

@@ -129,14 +129,7 @@ def write_training_data(
 ) -> int:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    metadata_bytes = json.dumps(
-        metadata,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    if len(metadata_bytes) > (1 << 32) - 1:
-        raise TrainingDataError("metadata is too large")
+    metadata = dict(metadata)
 
     descriptor, temporary_name = tempfile.mkstemp(
         dir=path.parent,
@@ -209,6 +202,15 @@ def write_training_data(
                 digest.update(record)
                 record_count += 1
 
+            metadata["samples"] = record_count
+            metadata_bytes = json.dumps(
+                metadata,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            if len(metadata_bytes) > (1 << 32) - 1:
+                raise TrainingDataError("metadata is too large")
             string_bytes = _encode_strings(strings)
             stream.write(metadata_bytes)
             stream.write(string_bytes)
@@ -363,3 +365,19 @@ def read_training_data(
     if verify:
         reader.verify_integrity()
     return TrainingDataset(reader.metadata, tuple(reader))
+
+
+def position_key(sample: TrainingSample) -> Tuple[Tuple[int, ...], int]:
+    return tuple(sample.position.pieces), sample.position.side
+
+
+def deduplicate_samples(
+    samples: Iterable[TrainingSample],
+) -> Iterator[TrainingSample]:
+    seen = set()
+    for sample in samples:
+        key = position_key(sample)
+        if key in seen:
+            continue
+        seen.add(key)
+        yield sample

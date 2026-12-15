@@ -2,9 +2,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from chinese_chess.openings import Opening
 from chinese_chess.selfplay import (
+    BUILTIN_OPENINGS,
     EngineConfig,
     _build_parser,
+    build_game_schedule,
+    partition_openings,
     play_games_parallel,
 )
 from chinese_chess.training_data import read_training_data
@@ -77,6 +81,46 @@ class ParallelSelfPlayTests(unittest.TestCase):
                 red_config=external,
                 workers=2,
             )
+
+    def test_training_schedule_does_not_create_swapped_games(self):
+        schedule = build_game_schedule(
+            4,
+            BUILTIN_OPENINGS,
+            paired=False,
+        )
+
+        self.assertEqual(len(schedule), 4)
+        self.assertEqual(
+            {scheduled.setup.variant for scheduled in schedule},
+            {"standard"},
+        )
+        self.assertEqual(
+            {scheduled.setup.opening for scheduled in schedule},
+            {opening.name for opening in BUILTIN_OPENINGS},
+        )
+
+    def test_opening_partition_is_deterministic_and_covers_all_groups(self):
+        openings = [
+            Opening(
+                "opening_{:03d}".format(index),
+                ("h2e2",),
+                "start",
+                "synthetic",
+                "",
+                "test",
+            )
+            for index in range(100)
+        ]
+
+        first = partition_openings(openings)
+        second = partition_openings(openings)
+
+        self.assertEqual(first, second)
+        self.assertEqual(
+            set(first.values()),
+            {"train", "validation", "test"},
+        )
+        self.assertEqual(len(first), 100)
 
 
 if __name__ == "__main__":

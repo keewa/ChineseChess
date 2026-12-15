@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import multiprocessing
 import os
@@ -40,6 +41,7 @@ from .training_data import (
     OUTCOME_WIN,
     TrainingSample,
     TrainingDataReader,
+    deduplicate_samples,
     write_training_data,
 )
 
@@ -111,6 +113,8 @@ BUILTIN_OPENINGS = (
     Opening("central_pawn", ("c3c4", "c6c5")),
 )
 TRAINING_SEARCH_PROFILE = "baseline_search_v1"
+TRAIN_SPLIT_PERCENT = 70
+VALIDATION_SPLIT_PERCENT = 85
 
 
 class GameRecord:
@@ -349,6 +353,7 @@ def build_game_schedule(
     openings: Sequence[Opening] = BUILTIN_OPENINGS,
     red_config: EngineConfig = DEFAULT_ENGINE,
     black_config: EngineConfig = DEFAULT_ENGINE,
+    paired: bool = True,
 ) -> Tuple[_ScheduledGame, ...]:
     if games < 1:
         raise ValueError("games must be at least 1")
@@ -360,10 +365,19 @@ def build_game_schedule(
     while len(schedule) < games:
         for opening in openings:
             current_position = opening_position(opening)
-            for variant, scheduled_position, game_red, game_black in (
-                ("standard", current_position, red_config, black_config),
-                ("swapped", current_position, black_config, red_config),
-            ):
+            variants = [
+                ("standard", current_position, red_config, black_config)
+            ]
+            if paired:
+                variants.append(
+                    (
+                        "swapped",
+                        current_position,
+                        black_config,
+                        red_config,
+                    )
+                )
+            for variant, scheduled_position, game_red, game_black in variants:
                 setup = GameSetup(
                     "r{}-{}-{}".format(
                         round_number,
@@ -756,6 +770,7 @@ def play_games(
     black_config: EngineConfig = DEFAULT_ENGINE,
     openings: Sequence[Opening] = BUILTIN_OPENINGS,
     node_limit: Optional[int] = None,
+    paired: bool = True,
 ) -> Tuple[GameRecord, ...]:
     configs = {red_config, black_config}
     players = {config: create_player(config) for config in configs}
@@ -775,6 +790,7 @@ def play_games(
                 openings,
                 red_config=red_config,
                 black_config=black_config,
+                paired=paired,
             )
         )
     finally:
@@ -849,15 +865,11 @@ def _play_worker_chunk(
             records,
             sample_count,
         )
-        written_count = write_training_data(
+        write_training_data(
             path,
-            training_samples(records),
+            deduplicate_samples(training_samples(records)),
             metadata,
         )
-        if written_count != sample_count:
-            raise RuntimeError(
-                "training sample count changed during export"
-            )
         training_path = str(path)
     return _ChunkResult(chunk_index, tuple(records), training_path)
 
@@ -873,7 +885,7 @@ def _merge_training_shards(
 
     return write_training_data(
         destination,
-        merged_samples(),
+        deduplicate_samples(merged_samples()),
         metadata,
     )
 
@@ -888,6 +900,8 @@ def play_games_parallel(
     node_limit: Optional[int] = None,
     workers: int = 1,
     training_output: Optional[Path] = None,
+    paired_schedule: bool = True,
+    opening_splits: Optional[dict] = None,
 ) -> Tuple[GameRecord, ...]:
     if workers < 1:
         raise ValueError("workers must be at least 1")
@@ -907,6 +921,7 @@ def play_games_parallel(
             black_config,
             openings,
             node_limit,
+            paired_schedule,
         )
         if training_output is not None:
             sample_count = training_sample_count(records)
@@ -918,16 +933,13 @@ def play_games_parallel(
                 black_config.identifier,
                 records,
                 sample_count,
+                opening_splits,
             )
-            written_count = write_training_data(
+            write_training_data(
                 training_output,
-                training_samples(records),
+                deduplicate_samples(training_samples(records)),
                 metadata,
             )
-            if written_count != sample_count:
-                raise RuntimeError(
-                    "training sample count changed during export"
-                )
         return records
 
     schedule = build_game_schedule(
@@ -935,6 +947,7 @@ def play_games_parallel(
         openings,
         red_config=red_config,
         black_config=black_config,
+        paired=paired_schedule,
     )
     target_chunks = min(len(schedule), workers * 4)
     chunk_size = (
@@ -993,16 +1006,13 @@ def play_games_parallel(
                 black_config.identifier,
                 records,
                 sample_count,
+                opening_splits,
             )
-            written_count = _merge_training_shards(
+            _merge_training_shards(
                 shard_paths,
                 training_output,
                 metadata,
             )
-            if written_count != sample_count:
-                raise RuntimeError(
-                    "merged training count does not match games"
-                )
         return records
     finally:
         if training_context is not None:
@@ -1111,13 +1121,19 @@ def build_report(
     depth: int,
     max_plies: int,
     node_limit: Optional[int] = None,
+    mode: str = "comparison",
+    opening_splits: Optional[dict] = None,
 ) -> dict:
+    settings = {
+        "mode": mode,
+        "depth": depth,
+        "max_plies": max_plies,
+        "nodes_per_move": node_limit,
+    }
+    if opening_splits is not None:
+        settings["opening_splits"] = dict(sorted(opening_splits.items()))
     return {
-        "settings": {
-            "depth": depth,
-            "max_plies": max_plies,
-            "nodes_per_move": node_limit,
-        },
+        "settings": settings,
         "summary": summarize(records),
         "games": [record.as_dict() for record in records],
     }
@@ -1129,11 +1145,20 @@ def write_report(
     depth: int,
     max_plies: int,
     node_limit: Optional[int] = None,
+    mode: str = "comparison",
+    opening_splits: Optional[dict] = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as stream:
         json.dump(
-            build_report(records, depth, max_plies, node_limit),
+            build_report(
+                records,
+                depth,
+                max_plies,
+                node_limit,
+                mode,
+                opening_splits,
+            ),
             stream,
             ensure_ascii=False,
             indent=2,
@@ -1224,12 +1249,13 @@ def training_metadata(
     black_engine: str,
     records: Sequence[GameRecord],
     sample_count: int,
+    opening_splits: Optional[dict] = None,
 ) -> dict:
     eligible_games = sum(
         _training_eligible(record)
         for record in records
     )
-    return {
+    metadata = {
         "search_profile": TRAINING_SEARCH_PROFILE,
         "evaluator": BASELINE_EVALUATOR.identifier,
         "ruleset": RULESET_SIMPLIFIED,
@@ -1250,6 +1276,33 @@ def training_metadata(
         "excluded_games": len(records) - eligible_games,
         "samples": sample_count,
     }
+    if opening_splits is not None:
+        metadata["opening_splits"] = dict(sorted(opening_splits.items()))
+    return metadata
+
+
+def partition_openings(
+    openings: Sequence[Opening],
+    seed: int = 20261215,
+) -> Dict[str, str]:
+    splits = {}
+    for opening in openings:
+        digest = hashlib.sha256(
+            "{}:{}:{}".format(
+                seed,
+                opening.source,
+                opening.name,
+            ).encode("utf-8")
+        ).digest()
+        bucket = int.from_bytes(digest[:4], "little") % 100
+        if bucket < TRAIN_SPLIT_PERCENT:
+            split = "train"
+        elif bucket < VALIDATION_SPLIT_PERCENT:
+            split = "validation"
+        else:
+            split = "test"
+        splits[opening.name] = split
+    return splits
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -1290,6 +1343,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=1,
         help="parallel built-in self-play processes",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("comparison", "training"),
+        default="comparison",
+        help="paired comparison games or unpaired training-data games",
     )
     parser.add_argument(
         "--summarize",
@@ -1354,6 +1413,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         if (
             args.dump_training_data is not None
+            and args.mode != "training"
+        ):
+            raise ValueError(
+                "--dump-training-data requires --mode training"
+            )
+        if (
+            args.dump_training_data is not None
             or args.workers > 1
         ) and (
             red_config.command is not None
@@ -1363,6 +1429,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "parallel self-play and training export currently require "
                 "built-in engines"
             )
+        opening_splits = (
+            partition_openings(openings)
+            if args.mode == "training"
+            else None
+        )
         records = play_games_parallel(
             args.games,
             args.depth,
@@ -1373,6 +1444,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.nodes_per_move,
             args.workers,
             args.dump_training_data,
+            paired_schedule=args.mode == "comparison",
+            opening_splits=opening_splits,
         )
         if args.output is not None:
             write_report(
@@ -1381,9 +1454,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.depth,
                 args.max_plies,
                 args.nodes_per_move,
+                args.mode,
+                opening_splits,
             )
         sample_count = (
-            training_sample_count(records)
+            TrainingDataReader(args.dump_training_data).metadata["samples"]
             if args.dump_training_data is not None
             else None
         )
