@@ -8,6 +8,12 @@ from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 from .evaluation import PIECE_VALUES, evaluate_for_side
 from .layout import CANNON, HORSE, PIECES_PER_SIDE, ROOK, SQUARE_COUNT
 from .position import Move, Position, START_FEN
+from .rules import (
+    SEARCH_REPETITION_LIMIT,
+    PositionKey,
+    RuleHistory,
+    judge_simplified_rules,
+)
 
 MATE_SCORE = 1_000_000
 INFINITY = 2_000_000
@@ -60,10 +66,12 @@ class _Search:
         self,
         deadline: Optional[float] = None,
         stop_requested: Optional[Callable[[], bool]] = None,
+        rule_history: Optional[RuleHistory] = None,
     ) -> None:
         self.nodes = 0
         self.deadline = deadline
         self.stop_requested = stop_requested
+        self.rule_history = rule_history
         self.history = [
             [0] * SQUARE_COUNT for _ in range(PIECES_PER_SIDE * 2)
         ]
@@ -71,6 +79,17 @@ class _Search:
         self.transposition_table: List[Optional[_TranspositionEntry]] = [
             None
         ] * TRANSPOSITION_TABLE_SIZE
+
+    def _table_key(self, position: Position) -> int:
+        if self.rule_history is None:
+            return position.zobrist_hash
+        return hash(
+            (
+                position.zobrist_hash,
+                self.rule_history.context_hash,
+                self.rule_history.plies_since_capture,
+            )
+        )
 
     def should_stop(self) -> bool:
         if self.deadline is not None and time.perf_counter() >= self.deadline:
@@ -129,9 +148,10 @@ class _Search:
         )
 
     def probe(self, position: Position) -> Optional[_TranspositionEntry]:
-        index = position.zobrist_hash % TRANSPOSITION_TABLE_SIZE
+        key = self._table_key(position)
+        index = key % TRANSPOSITION_TABLE_SIZE
         entry = self.transposition_table[index]
-        if entry is None or entry.key != position.zobrist_hash:
+        if entry is None or entry.key != key:
             return None
         return entry
 
@@ -144,30 +164,31 @@ class _Search:
         best_move: Optional[Move],
         ply: int,
     ) -> None:
-        index = position.zobrist_hash % TRANSPOSITION_TABLE_SIZE
+        key = self._table_key(position)
+        index = key % TRANSPOSITION_TABLE_SIZE
         old_entry = self.transposition_table[index]
         if (
             old_entry is not None
-            and old_entry.key != position.zobrist_hash
+            and old_entry.key != key
             and old_entry.depth > depth
         ):
             return
         if (
             old_entry is not None
-            and old_entry.key == position.zobrist_hash
+            and old_entry.key == key
             and old_entry.depth > depth
         ):
             return
         if (
             old_entry is not None
-            and old_entry.key == position.zobrist_hash
+            and old_entry.key == key
             and old_entry.depth == depth
             and old_entry.bound == TT_EXACT
             and bound != TT_EXACT
         ):
             return
         self.transposition_table[index] = _TranspositionEntry(
-            position.zobrist_hash,
+            key,
             depth,
             self._score_to_table(score, ply),
             bound,
@@ -208,6 +229,26 @@ class _Search:
             | position.pieces[base + CANNON]
         )
         return bool(attacking_material)
+
+    def _rule_result(
+        self,
+        position: Position,
+        ply: int,
+    ) -> Optional[Tuple[int, Tuple[Move, ...]]]:
+        if ply == 0 or self.rule_history is None:
+            return None
+        decision = judge_simplified_rules(
+            position,
+            self.rule_history,
+            SEARCH_REPETITION_LIMIT,
+        )
+        if decision is None:
+            return None
+        if decision.loser is None:
+            return 0, ()
+        if decision.loser == position.side:
+            return -MATE_SCORE + ply, ()
+        return MATE_SCORE - ply, ()
 
     def has_legal_move(self, position: Position, moves: Sequence[Move]) -> bool:
         moving_color = position.side
@@ -315,6 +356,9 @@ class _Search:
         self.nodes += 1
         if self.nodes % STOP_CHECK_INTERVAL == 0 and self.should_stop():
             raise _SearchStopped
+        rule_result = self._rule_result(position, ply)
+        if rule_result is not None:
+            return rule_result
         if depth == 0:
             return self.quiescence(position, alpha, beta, ply)
 
@@ -337,7 +381,10 @@ class _Search:
         if self.can_null_move(position, depth, beta):
             if not self.has_legal_move(position, moves):
                 return -MATE_SCORE + ply, ()
+            null_mover = position.side
             undo_null = position.push_null()
+            if self.rule_history is not None:
+                self.rule_history.record_null(position, null_mover)
             try:
                 child_score, _ = self.negamax(
                     position,
@@ -347,6 +394,8 @@ class _Search:
                     ply + 1,
                 )
             finally:
+                if self.rule_history is not None:
+                    self.rule_history.pop()
                 position.pop_null(undo_null)
             score = -child_score
             if score >= beta:
@@ -371,6 +420,13 @@ class _Search:
             if enemy_king_bit & (1 << move.to_square):
                 continue
             undo = position.push(move)
+            if self.rule_history is not None:
+                self.rule_history.record_move(
+                    position,
+                    move,
+                    undo[1],
+                    compute_check=False,
+                )
             try:
                 if position.is_in_check(moving_color):
                     continue
@@ -393,11 +449,20 @@ class _Search:
                         ply + 1,
                     )
             finally:
+                if self.rule_history is not None:
+                    self.rule_history.pop()
                 position.pop(undo)
 
             score = -child_score
             if not first_legal_move and alpha < score < beta:
                 undo = position.push(move)
+                if self.rule_history is not None:
+                    self.rule_history.record_move(
+                        position,
+                        move,
+                        undo[1],
+                        compute_check=False,
+                    )
                 try:
                     child_score, child_variation = self.negamax(
                         position,
@@ -407,6 +472,8 @@ class _Search:
                         ply + 1,
                     )
                 finally:
+                    if self.rule_history is not None:
+                        self.rule_history.pop()
                     position.pop(undo)
                 score = -child_score
             if score > best_score:
@@ -445,6 +512,7 @@ def search(
     deadline: Optional[float] = None,
     stop_requested: Optional[Callable[[], bool]] = None,
     on_iteration: Optional[Callable[[IterationInfo], None]] = None,
+    rule_history: Optional[RuleHistory] = None,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -453,7 +521,13 @@ def search(
     if not root_moves:
         return SearchResult(None, -MATE_SCORE, 0, 0, (), ())
 
-    searcher = _Search(deadline, stop_requested)
+    if rule_history is None:
+        search_history = RuleHistory(position)
+    else:
+        search_history = rule_history.copy()
+        if search_history.current_key != PositionKey.from_position(position):
+            raise ValueError("search position does not match rule history")
+    searcher = _Search(deadline, stop_requested, search_history)
     iterations: List[IterationInfo] = []
     previous_best: Optional[Move] = None
     fallback = root_moves[0]

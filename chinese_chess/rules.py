@@ -16,12 +16,29 @@ MUTUAL_CHECK_DRAW = "mutual_check_draw"
 LONG_CHECK_LOSS = "long_check_loss"
 NATURAL_LIMIT_DRAW = "natural_limit_draw"
 NO_LEGAL_MOVES = "no_legal_moves"
+_CONTEXT_MASK = (1 << 64) - 1
+
+
+def _mix_context(current: int, key: PositionKey) -> int:
+    value = (
+        current
+        ^ key.zobrist_hash
+        ^ ((key.side + 1) * 0x9E3779B97F4A7C15)
+    ) & _CONTEXT_MASK
+    value ^= value >> 30
+    value = (value * 0xBF58476D1CE4E5B9) & _CONTEXT_MASK
+    value ^= value >> 27
+    value = (value * 0x94D049BB133111EB) & _CONTEXT_MASK
+    return value ^ (value >> 31)
 
 
 class PositionKey(NamedTuple):
     zobrist_hash: int
     side: int
     pieces: Tuple[int, ...]
+
+    def __hash__(self) -> int:
+        return self.zobrist_hash
 
     @classmethod
     def from_position(cls, position: Position) -> "PositionKey":
@@ -37,7 +54,7 @@ class HistoryEntry(NamedTuple):
     mover: Optional[int]
     key: PositionKey
     captured_piece: Optional[int]
-    gave_check: bool
+    gave_check: Optional[bool]
     halfmove_clock: int
     fullmove_number: int
 
@@ -76,6 +93,8 @@ class RuleHistory:
         self._entries: List[HistoryEntry] = []
         self._active_counts: Dict[PositionKey, int] = {self.root_key: 1}
         self._active_start = 0
+        self._context_hash = _mix_context(0, self.root_key)
+        self._context_before: List[int] = []
         self._capture_age = 0
         self._capture_age_before: List[int] = []
         self._null_restore: List[
@@ -120,6 +139,10 @@ class RuleHistory:
     def plies_since_capture(self) -> int:
         return self._capture_age
 
+    @property
+    def context_hash(self) -> int:
+        return self._context_hash
+
     def __len__(self) -> int:
         return len(self._entries)
 
@@ -128,11 +151,14 @@ class RuleHistory:
         position_after: Position,
         move: Move,
         captured_piece: Optional[int],
+        compute_check: bool = True,
     ) -> None:
         mover = move.piece // PIECES_PER_SIDE
         if position_after.side == mover:
             raise ValueError("position must be recorded after the move")
         key = PositionKey.from_position(position_after)
+        self._context_before.append(self._context_hash)
+        self._context_hash = _mix_context(self._context_hash, key)
         self._capture_age_before.append(self._capture_age)
         if captured_piece is None:
             self._capture_age += 1
@@ -140,13 +166,16 @@ class RuleHistory:
             self._capture_age = 0
         self._active_counts[key] = self._active_counts.get(key, 0) + 1
         self._null_restore.append(None)
+        gave_check = None
+        if compute_check:
+            gave_check = position_after.is_in_check(position_after.side)
         self._entries.append(
             HistoryEntry(
                 move,
                 mover,
                 key,
                 captured_piece,
-                position_after.is_in_check(position_after.side),
+                gave_check,
                 position_after.halfmove_clock,
                 position_after.fullmove_number,
             )
@@ -155,6 +184,8 @@ class RuleHistory:
     def record_null(self, position_after: Position, mover: int) -> None:
         if position_after.side == mover:
             raise ValueError("null position must be recorded after the turn")
+        self._context_before.append(self._context_hash)
+        self._context_hash = 0
         self._capture_age_before.append(self._capture_age)
         self._null_restore.append((self._active_start, self._active_counts.copy()))
         self._active_start = len(self._entries) + 1
@@ -173,6 +204,7 @@ class RuleHistory:
 
     def pop(self) -> HistoryEntry:
         entry = self._entries.pop()
+        previous_context_hash = self._context_before.pop()
         previous_capture_age = self._capture_age_before.pop()
         restore = self._null_restore.pop()
         if entry.move is None:
@@ -185,6 +217,7 @@ class RuleHistory:
                 self._active_counts[entry.key] = count
             else:
                 del self._active_counts[entry.key]
+        self._context_hash = previous_context_hash
         self._capture_age = previous_capture_age
         return entry
 
@@ -218,6 +251,27 @@ class RuleHistory:
                 position.push(entry.move)
         return position
 
+    def resolved_entries(self) -> Tuple[HistoryEntry, ...]:
+        if all(
+            entry.move is None or entry.gave_check is not None
+            for entry in self._entries
+        ):
+            return self.entries
+        position = Position.from_fen(self.root_fen)
+        resolved: List[HistoryEntry] = []
+        for entry in self._entries:
+            if entry.move is None:
+                position.push_null()
+                resolved.append(entry)
+            else:
+                position.push(entry.move)
+                resolved.append(
+                    entry._replace(
+                        gave_check=position.is_in_check(position.side)
+                    )
+                )
+        return tuple(resolved)
+
     def copy(self) -> "RuleHistory":
         duplicate = RuleHistory.__new__(RuleHistory)
         duplicate.root_fen = self.root_fen
@@ -225,9 +279,14 @@ class RuleHistory:
         duplicate._entries = list(self._entries)
         duplicate._active_counts = dict(self._active_counts)
         duplicate._active_start = self._active_start
+        duplicate._context_hash = self._context_hash
+        duplicate._context_before = list(self._context_before)
         duplicate._capture_age = self._capture_age
         duplicate._capture_age_before = list(self._capture_age_before)
-        duplicate._null_restore = list(self._null_restore)
+        duplicate._null_restore = [
+            None if restore is None else (restore[0], dict(restore[1]))
+            for restore in self._null_restore
+        ]
         return duplicate
 
 
@@ -247,7 +306,7 @@ def judge_simplified_rules(
     if repeated:
         occurrences = history.occurrences()
         previous_ply = occurrences[-2]
-        cycle = history.entries[previous_ply:]
+        cycle = history.resolved_entries()[previous_ply:]
         loser, mutual = _check_cycle_loser(cycle)
         if mutual:
             return RuleDecision(MUTUAL_CHECK_DRAW, None)
