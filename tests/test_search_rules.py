@@ -1,6 +1,7 @@
 import time
 import unittest
 
+from chinese_chess.position import START_FEN
 from chinese_chess.rules import RULE_CRITICAL_PLIES, RuleHistory
 from chinese_chess.search import MATE_SCORE, TT_EXACT, _Search, search
 from rule_cases import RULE_CASES
@@ -63,6 +64,29 @@ class SearchRuleIntegrationTests(unittest.TestCase):
                 history.current_key,
             ),
             before,
+        )
+
+    def test_root_history_counts_on_the_first_repetition_in_search(self):
+        history = RuleHistory.from_fen(
+            START_FEN,
+            ("h0g2", "h9g7", "g2h0"),
+        )
+        position = history.rebuild_position()
+        move = next(
+            move
+            for move in position.legal_moves()
+            if move.coordinate() == "g7h9"
+        )
+        captured = position.piece_at(move.to_square)
+        position.push(move)
+        history.record_move(position, move, captured)
+        searcher = _Search(rule_history=history)
+
+        self.assertTrue(history.current_key == history.root_key)
+        self.assertEqual(history.occurrence_count(), 2)
+        self.assertEqual(
+            searcher._rule_result(position, len(history)),
+            (0, ()),
         )
 
     def test_transposition_key_uses_the_position_only(self):

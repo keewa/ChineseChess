@@ -261,6 +261,12 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(len(app.rule_history), 8)
             self.assertIn("set: simplified_anti_repetition_v1", app.diagnostic_report())
 
+            history_before_clicks = list(app.history)
+            app.handle_square_click(0, 7)
+            app.handle_square_click(2, 6)
+            self.assertEqual(app.history, history_before_clicks)
+            self.assertFalse(app.awaiting_engine)
+
             app.undo_move()
             self.assertFalse(app.game_over)
             self.assertIsNone(app.rule_decision)
