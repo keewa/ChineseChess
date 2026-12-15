@@ -68,11 +68,13 @@ class _Search:
         deadline: Optional[float] = None,
         stop_requested: Optional[Callable[[], bool]] = None,
         rule_history: Optional[RuleHistory] = None,
+        node_limit: Optional[int] = None,
     ) -> None:
         self.nodes = 0
         self.deadline = deadline
         self.stop_requested = stop_requested
         self.rule_history = rule_history
+        self.node_limit = node_limit
         self.history = [
             [0] * SQUARE_COUNT for _ in range(PIECES_PER_SIDE * 2)
         ]
@@ -91,9 +93,18 @@ class _Search:
         )
 
     def should_stop(self) -> bool:
+        if self.node_limit is not None and self.nodes >= self.node_limit:
+            return True
         if self.deadline is not None and time.perf_counter() >= self.deadline:
             return True
         return bool(self.stop_requested and self.stop_requested())
+
+    def check_stop(self) -> None:
+        if (
+            self.node_limit is not None
+            or self.nodes % STOP_CHECK_INTERVAL == 0
+        ) and self.should_stop():
+            raise _SearchStopped
 
     def _killer_moves(self, ply: int) -> List[Optional[Move]]:
         while len(self.killers) <= ply:
@@ -293,8 +304,7 @@ class _Search:
         quiescence_ply: int = 0,
     ) -> Tuple[int, Tuple[Move, ...]]:
         self.nodes += 1
-        if self.nodes % STOP_CHECK_INTERVAL == 0 and self.should_stop():
-            raise _SearchStopped
+        self.check_stop()
 
         in_check = position.is_in_check(position.side)
         if quiescence_ply >= MAX_QUIESCENCE_PLY:
@@ -359,8 +369,7 @@ class _Search:
         root_best: Optional[Move] = None,
     ) -> Tuple[int, Tuple[Move, ...]]:
         self.nodes += 1
-        if self.nodes % STOP_CHECK_INTERVAL == 0 and self.should_stop():
-            raise _SearchStopped
+        self.check_stop()
         rule_result = self._rule_result(position, ply)
         if rule_result is not None:
             return rule_result
@@ -518,9 +527,12 @@ def search(
     stop_requested: Optional[Callable[[], bool]] = None,
     on_iteration: Optional[Callable[[IterationInfo], None]] = None,
     rule_history: Optional[RuleHistory] = None,
+    node_limit: Optional[int] = None,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
+    if node_limit is not None and node_limit < 1:
+        raise ValueError("node limit must be at least 1")
 
     root_moves = position.legal_moves()
     if not root_moves:
@@ -532,7 +544,12 @@ def search(
         search_history = rule_history.copy()
         if search_history.current_key != PositionKey.from_position(position):
             raise ValueError("search position does not match rule history")
-    searcher = _Search(deadline, stop_requested, search_history)
+    searcher = _Search(
+        deadline,
+        stop_requested,
+        search_history,
+        node_limit,
+    )
     iterations: List[IterationInfo] = []
     previous_best: Optional[Move] = None
     fallback = root_moves[0]

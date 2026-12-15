@@ -91,8 +91,10 @@ class UcciProcessTests(unittest.TestCase):
             stop_requested=None,
             on_iteration=None,
             rule_history=None,
+            node_limit=None,
         ):
             self.assertEqual(len(rule_history), 1)
+            self.assertIsNone(node_limit)
             on_iteration(IterationInfo(1, 5, 100, ()))
             on_iteration(IterationInfo(2, 8, 50, ()))
             return SearchResult(None, 8, 2, 150, (), ())
@@ -104,6 +106,29 @@ class UcciProcessTests(unittest.TestCase):
         lines = output.getvalue().splitlines()
         self.assertIn("info depth 1 score 5 nodes 100", lines[0])
         self.assertIn("info depth 2 score 8 nodes 150", lines[1])
+
+    def test_node_limit_is_passed_to_search(self):
+        output = io.StringIO()
+        engine = UcciEngine(io.StringIO(), output)
+        engine.set_position(["startpos"])
+
+        def fake_search(
+            position,
+            max_depth,
+            deadline=None,
+            stop_requested=None,
+            on_iteration=None,
+            rule_history=None,
+            node_limit=None,
+        ):
+            self.assertEqual(node_limit, 200)
+            return SearchResult(None, 0, 1, 200, (), ())
+
+        with patch("chinese_chess.ucci.search", side_effect=fake_search):
+            engine.start_search(["depth", "8", "nodes", "200"])
+            engine.wait_for_search()
+
+        self.assertIn("nobestmove", output.getvalue())
 
     def test_new_game_resets_the_position(self):
         engine = UcciEngine(io.StringIO(), io.StringIO())

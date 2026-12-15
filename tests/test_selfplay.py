@@ -30,6 +30,7 @@ def fake_cycle_search(
     position,
     depth,
     rule_history=None,
+    node_limit=None,
     **kwargs,
 ):
     coordinates = ("h0g2", "h9g7", "g2h0", "g7h9")
@@ -43,7 +44,7 @@ def fake_cycle_search(
 
 
 class FirstLegalPlayer(Player):
-    def choose(self, position, history, depth):
+    def choose(self, position, history, depth, node_limit=None):
         move = position.legal_moves()[0]
         return MoveDecision(
             move,
@@ -205,6 +206,15 @@ class SelfPlayTests(unittest.TestCase):
         self.assertEqual(first.moves, second.moves)
         self.assertEqual(first.reason, second.reason)
 
+    def test_node_limit_is_forwarded_to_the_search(self):
+        with patch(
+            "chinese_chess.selfplay.search",
+            side_effect=fake_cycle_search,
+        ) as mocked_search:
+            play_game(depth=1, max_plies=2, node_limit=25)
+
+        self.assertEqual(mocked_search.call_args.kwargs["node_limit"], 25)
+
     def test_report_contains_per_move_and_termination_evidence(self):
         record = GameRecord(
             ("h0g2",),
@@ -223,8 +233,10 @@ class SelfPlayTests(unittest.TestCase):
             black_engine="b",
         )
 
-        game = build_report((record,), 3, 300)["games"][0]
+        report = build_report((record,), 3, 300, 500)
+        game = report["games"][0]
 
+        self.assertEqual(report["settings"]["nodes_per_move"], 500)
         self.assertEqual(game["termination_reason"], UNRESOLVED)
         self.assertEqual(game["engines"], {"red": "a", "black": "b"})
         self.assertEqual(game["move_records"][0]["nodes"], 100)

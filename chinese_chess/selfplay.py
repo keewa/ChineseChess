@@ -302,6 +302,7 @@ class Player:
         position: Position,
         history: RuleHistory,
         depth: int,
+        node_limit: Optional[int] = None,
     ) -> MoveDecision:
         raise NotImplementedError
 
@@ -315,9 +316,15 @@ class _SearchPlayer(Player):
         position: Position,
         history: RuleHistory,
         depth: int,
+        node_limit: Optional[int] = None,
     ) -> MoveDecision:
         started = time.perf_counter()
-        result = search(position, depth, rule_history=history)
+        result = search(
+            position,
+            depth,
+            rule_history=history,
+            node_limit=node_limit,
+        )
         if result.best_move is None:
             return MoveDecision(None, None)
         record = MoveRecord(
@@ -395,6 +402,7 @@ class _UcciPlayer(Player):
         position: Position,
         history: RuleHistory,
         depth: int,
+        node_limit: Optional[int] = None,
     ) -> MoveDecision:
         self._start()
         self._send("ucinewgame")
@@ -403,7 +411,10 @@ class _UcciPlayer(Player):
         if moves:
             command += " moves " + " ".join(moves)
         self._send(command)
-        self._send("go depth {}".format(depth))
+        command = "go depth {}".format(depth)
+        if node_limit is not None:
+            command += " nodes {}".format(node_limit)
+        self._send(command)
 
         last_info = {}
         while True:
@@ -525,11 +536,14 @@ def play_game(
     setup: GameSetup = DEFAULT_SETUP,
     red_player: Optional[Player] = None,
     black_player: Optional[Player] = None,
+    node_limit: Optional[int] = None,
 ) -> GameRecord:
     if depth < 1:
         raise ValueError("depth must be at least 1")
     if max_plies < 1:
         raise ValueError("max plies must be at least 1")
+    if node_limit is not None and node_limit < 1:
+        raise ValueError("node limit must be at least 1")
 
     created_red = red_player is None
     created_black = black_player is None
@@ -558,7 +572,12 @@ def play_game(
                     move_records=move_records,
                 )
             player = red_player if position.side == RED else black_player
-            decision = player.choose(position, history, depth)
+            decision = player.choose(
+                position,
+                history,
+                depth,
+                node_limit,
+            )
             if decision.move is None or decision.record is None:
                 return _record_decision(
                     position,
@@ -627,6 +646,7 @@ def play_games(
     red_config: EngineConfig = DEFAULT_ENGINE,
     black_config: EngineConfig = DEFAULT_ENGINE,
     openings: Sequence[Opening] = BUILTIN_OPENINGS,
+    node_limit: Optional[int] = None,
 ) -> Tuple[GameRecord, ...]:
     configs = {red_config, black_config}
     players = {config: create_player(config) for config in configs}
@@ -639,6 +659,7 @@ def play_games(
                 scheduled.setup,
                 players[scheduled.red_config],
                 players[scheduled.black_config],
+                node_limit,
             )
             for scheduled in build_game_schedule(
                 games,
@@ -682,11 +703,13 @@ def build_report(
     records: Sequence[GameRecord],
     depth: int,
     max_plies: int,
+    node_limit: Optional[int] = None,
 ) -> dict:
     return {
         "settings": {
             "depth": depth,
             "max_plies": max_plies,
+            "nodes_per_move": node_limit,
         },
         "summary": summarize(records),
         "games": [record.as_dict() for record in records],
@@ -698,11 +721,12 @@ def write_report(
     records: Sequence[GameRecord],
     depth: int,
     max_plies: int,
+    node_limit: Optional[int] = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as stream:
         json.dump(
-            build_report(records, depth, max_plies),
+            build_report(records, depth, max_plies, node_limit),
             stream,
             ensure_ascii=False,
             indent=2,
@@ -720,6 +744,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Chinese chess self-play")
     parser.add_argument("--games", type=int, default=1)
     parser.add_argument("--depth", type=int, default=3)
+    parser.add_argument("--nodes-per-move", type=int)
     parser.add_argument("--max-plies", type=int, default=300)
     parser.add_argument(
         "--openings-file",
@@ -789,6 +814,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             red_config,
             black_config,
             openings,
+            args.nodes_per_move,
         )
         if args.output is not None:
             write_report(
@@ -796,6 +822,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 records,
                 args.depth,
                 args.max_plies,
+                args.nodes_per_move,
             )
     except (OSError, RuntimeError, ValueError) as exc:
         print("error: {}".format(exc), file=sys.stderr)

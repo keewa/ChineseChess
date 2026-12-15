@@ -127,12 +127,16 @@ class UcciEngine:
                 return move
         raise ValueError("illegal move: {}".format(coordinate))
 
-    def search_limits(self, args: Sequence[str]) -> Tuple[int, Optional[float]]:
+    def search_limits(
+        self,
+        args: Sequence[str],
+    ) -> Tuple[int, Optional[float], Optional[int]]:
         max_depth = 3
         budget_ms: Optional[float] = None
         exact_budget_ms: Optional[float] = None
         time_ms: Optional[float] = None
         increment_ms = 0.0
+        node_limit: Optional[int] = None
         index = 0
         while index < len(args):
             token = args[index].lower()
@@ -148,6 +152,9 @@ class UcciEngine:
             elif token == "increment" and index + 1 < len(args):
                 increment_ms = float(args[index + 1])
                 index += 2
+            elif token == "nodes" and index + 1 < len(args):
+                node_limit = int(args[index + 1])
+                index += 2
             elif token == "infinite":
                 max_depth = 64
                 index += 1
@@ -156,6 +163,8 @@ class UcciEngine:
 
         if max_depth < 1:
             raise ValueError("search depth must be at least 1")
+        if node_limit is not None and node_limit < 1:
+            raise ValueError("node limit must be at least 1")
 
         if exact_budget_ms is not None:
             budget_ms = max(1.0, exact_budget_ms)
@@ -169,11 +178,11 @@ class UcciEngine:
         deadline = None
         if budget_ms is not None:
             deadline = time.perf_counter() + budget_ms / 1000
-        return max_depth, deadline
+        return max_depth, deadline, node_limit
 
     def start_search(self, args: Sequence[str]) -> None:
         try:
-            max_depth, deadline = self.search_limits(args)
+            max_depth, deadline, node_limit = self.search_limits(args)
         except (TypeError, ValueError) as exc:
             self.write("info string error: {}".format(exc))
             return
@@ -207,6 +216,7 @@ class UcciEngine:
                 stop_requested=self.stop_event.is_set,
                 on_iteration=on_iteration,
                 rule_history=history_snapshot,
+                node_limit=node_limit,
             )
             self.write_bestmove(result)
 

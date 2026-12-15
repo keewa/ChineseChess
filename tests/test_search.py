@@ -120,6 +120,17 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(second_variation, ())
         self.assertEqual(searcher.nodes, nodes_after_first_search + 1)
 
+    def test_node_limit_is_deterministic(self):
+        position = Position.from_fen(START_FEN)
+
+        first = search(position, 64, node_limit=500)
+        second = search(position, 64, node_limit=500)
+
+        self.assertEqual(first.nodes, 500)
+        self.assertEqual(first.best_move, second.best_move)
+        self.assertEqual(first.score, second.score)
+        self.assertEqual(first.depth, second.depth)
+
     def test_null_move_requires_depth_and_attacking_material(self):
         searcher = _Search()
         position = Position.from_fen(START_FEN)
