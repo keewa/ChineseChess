@@ -37,12 +37,16 @@ class Opening(NamedTuple):
     moves: Tuple[str, ...]
     fen: str = START_FEN
     source: str = "builtin"
+    reference: str = ""
+    family: str = ""
 
 
 class GameSetup(NamedTuple):
     game_id: str
     opening: str
     opening_source: str
+    opening_reference: str
+    opening_family: str
     variant: str
     opening_moves: Tuple[str, ...]
 
@@ -84,6 +88,8 @@ DEFAULT_SETUP = GameSetup(
     "default",
     "startpos",
     "manual",
+    "",
+    "",
     "standard",
     (),
 )
@@ -114,6 +120,8 @@ class GameRecord:
         "game_id",
         "opening",
         "opening_source",
+        "opening_reference",
+        "opening_family",
         "variant",
         "start_fen",
         "opening_moves",
@@ -134,6 +142,8 @@ class GameRecord:
         game_id: str = "manual",
         opening: str = "manual",
         opening_source: str = "manual",
+        opening_reference: str = "",
+        opening_family: str = "",
         variant: str = "standard",
         start_fen: str = "",
         opening_moves: Sequence[str] = (),
@@ -151,6 +161,8 @@ class GameRecord:
         self.game_id = game_id
         self.opening = opening
         self.opening_source = opening_source
+        self.opening_reference = opening_reference
+        self.opening_family = opening_family
         self.variant = variant
         self.start_fen = start_fen
         self.opening_moves = tuple(opening_moves)
@@ -164,6 +176,8 @@ class GameRecord:
             "game_id": self.game_id,
             "opening": self.opening,
             "opening_source": self.opening_source,
+            "opening_reference": self.opening_reference,
+            "opening_family": self.opening_family,
             "variant": self.variant,
             "start_fen": self.start_fen,
             "opening_moves": list(self.opening_moves),
@@ -232,6 +246,8 @@ def load_openings(path: Path) -> Tuple[Opening, ...]:
         fen = item.get("fen", START_FEN)
         moves = item.get("moves", ())
         source = item.get("source", "file")
+        reference = item.get("reference", "")
+        family = item.get("family", "")
         if not isinstance(name, str) or not name:
             raise ValueError("each opening requires a non-empty name")
         if name in names:
@@ -240,11 +256,22 @@ def load_openings(path: Path) -> Tuple[Opening, ...]:
             raise ValueError("opening FEN must be a string")
         if not isinstance(source, str) or not source:
             raise ValueError("opening source must be a non-empty string")
+        if not isinstance(reference, str):
+            raise ValueError("opening reference must be a string")
+        if not isinstance(family, str):
+            raise ValueError("opening family must be a string")
         if not isinstance(moves, list) or not all(
             isinstance(move, str) for move in moves
         ):
             raise ValueError("opening moves must be a list of strings")
-        opening = Opening(name, tuple(moves), fen, source)
+        opening = Opening(
+            name,
+            tuple(moves),
+            fen,
+            source,
+            reference,
+            family,
+        )
         _opening_position(opening)
         openings.append(opening)
         names.add(name)
@@ -336,6 +363,11 @@ def generate_synthetic_openings(
                 history.entries_to_coordinates(),
                 START_FEN,
                 SYNTHETIC_SOURCE,
+                "seed={}; target_plies={}".format(
+                    seed,
+                    target_plies,
+                ),
+                SYNTHETIC_SOURCE,
             )
         )
         seen_positions.add(fen)
@@ -348,6 +380,33 @@ def generate_synthetic_openings(
             )
         )
     return tuple(openings)
+
+
+def select_openings(
+    openings_file: Optional[Path],
+    synthetic_count: Optional[int],
+    synthetic_seed: int,
+) -> Tuple[Opening, ...]:
+    if openings_file is None and synthetic_count is None:
+        return BUILTIN_OPENINGS
+    real = []
+    synthetic = []
+    if openings_file is not None:
+        real.extend(load_openings(openings_file))
+    if synthetic_count is not None:
+        synthetic.extend(
+            generate_synthetic_openings(
+                synthetic_count,
+                synthetic_seed,
+            )
+        )
+    selected = []
+    for index in range(max(len(real), len(synthetic))):
+        if index < len(real):
+            selected.append(real[index])
+        if index < len(synthetic):
+            selected.append(synthetic[index])
+    return tuple(selected)
 
 
 def build_game_schedule(
@@ -378,6 +437,8 @@ def build_game_schedule(
                     ),
                     opening.name,
                     opening.source,
+                    opening.reference,
+                    opening.family,
                     variant,
                     opening.moves,
                 )
@@ -627,6 +688,8 @@ def _record_decision(
         game_id=setup.game_id,
         opening=setup.opening,
         opening_source=setup.opening_source,
+        opening_reference=setup.opening_reference,
+        opening_family=setup.opening_family,
         variant=setup.variant,
         start_fen=history.root_fen,
         opening_moves=setup.opening_moves,
@@ -730,6 +793,8 @@ def play_game(
             game_id=setup.game_id,
             opening=setup.opening,
             opening_source=setup.opening_source,
+            opening_reference=setup.opening_reference,
+            opening_family=setup.opening_family,
             variant=setup.variant,
             start_fen=history.root_fen,
             opening_moves=setup.opening_moves,
@@ -787,6 +852,10 @@ def summarize(records: Sequence[GameRecord]) -> dict:
     opening_sources = Counter(
         record.opening_source for record in records
     )
+    opening_families = Counter(
+        record.opening_family or "unclassified"
+        for record in records
+    )
     results = Counter(
         "unresolved"
         if record.reason == UNRESOLVED
@@ -801,6 +870,7 @@ def summarize(records: Sequence[GameRecord]) -> dict:
             {record.start_fen for record in records}
         ),
         "opening_sources": dict(sorted(opening_sources.items())),
+        "opening_families": dict(sorted(opening_families.items())),
         "touched_simplified_rule": sum(
             record.touched_simplified_rule for record in records
         ),
@@ -921,16 +991,15 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--depth", type=int, default=3)
     parser.add_argument("--nodes-per-move", type=int)
     parser.add_argument("--max-plies", type=int, default=DEFAULT_MAX_PLIES)
-    opening_source = parser.add_mutually_exclusive_group()
-    opening_source.add_argument(
+    parser.add_argument(
         "--openings-file",
         type=Path,
         help="JSON list of named FEN and optional coordinate move prefixes",
     )
-    opening_source.add_argument(
+    parser.add_argument(
         "--synthetic-openings",
         type=int,
-        help="generate deterministic random legal openings instead",
+        help="add deterministic filtered synthetic openings",
     )
     parser.add_argument("--synthetic-seed", type=int, default=20261215)
     parser.add_argument("--red-engine", type=Path)
@@ -997,15 +1066,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.black_engine_arg,
             "black",
         )
-        if args.openings_file is not None:
-            openings = load_openings(args.openings_file)
-        elif args.synthetic_openings is not None:
-            openings = generate_synthetic_openings(
-                args.synthetic_openings,
-                args.synthetic_seed,
-            )
-        else:
-            openings = BUILTIN_OPENINGS
+        openings = select_openings(
+            args.openings_file,
+            args.synthetic_openings,
+            args.synthetic_seed,
+        )
         records = play_games(
             args.games,
             args.depth,

@@ -2,7 +2,7 @@ import io
 import json
 import tempfile
 import unittest
-from collections import deque
+from collections import Counter, deque
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -40,6 +40,7 @@ from chinese_chess.selfplay import (
     load_openings,
     main,
     play_game,
+    select_openings,
     summarize,
     summarize_report_data,
 )
@@ -217,6 +218,7 @@ class SelfPlayTests(unittest.TestCase):
                     "name": "central",
                     "fen": START_FEN,
                     "moves": ["h2e2"],
+                    "reference": "test reference",
                 }
             ]
         }
@@ -232,6 +234,75 @@ class SelfPlayTests(unittest.TestCase):
         self.assertEqual(openings[0].name, "central")
         self.assertEqual(openings[0].moves, ("h2e2",))
         self.assertEqual(openings[0].source, "file")
+        self.assertEqual(openings[0].reference, "test reference")
+
+    def test_real_wxf_opening_set_is_traceable_and_unique(self):
+        path = (
+            Path(__file__).resolve().parent.parent
+            / "data"
+            / "openings"
+            / "wxf_real_openings.json"
+        )
+        openings = load_openings(path)
+        final_positions = {
+            _opening_position(opening).fen() for opening in openings
+        }
+
+        self.assertEqual(len(openings), 100)
+        self.assertEqual(len(final_positions), 100)
+        self.assertEqual(
+            Counter(opening.source for opening in openings),
+            {"wxf_public_games": 100},
+        )
+        self.assertEqual(
+            Counter(opening.family for opening in openings),
+            {
+                "central_cannon_vs_screen_horse": 25,
+                "central_cannon_other": 10,
+                "immortal_guide": 20,
+                "flying_elephant": 15,
+                "horse_opening": 12,
+                "cross_palace_cannon": 9,
+                "advisor_corner_cannon": 9,
+            },
+        )
+        for opening in openings:
+            self.assertEqual(len(opening.moves), 12)
+            self.assertTrue(opening.reference.startswith("WXF-"))
+
+    def test_real_and_synthetic_openings_can_be_combined(self):
+        path = (
+            Path(__file__).resolve().parent.parent
+            / "data"
+            / "openings"
+            / "wxf_real_openings.json"
+        )
+
+        openings = select_openings(path, 5, 17)
+
+        self.assertEqual(len(openings), 105)
+        self.assertEqual(
+            Counter(opening.source for opening in openings),
+            {
+                "wxf_public_games": 100,
+                "synthetic_filtered": 5,
+            },
+        )
+        self.assertEqual(
+            [opening.source for opening in openings[:10]],
+            [
+                "wxf_public_games",
+                "synthetic_filtered",
+                "wxf_public_games",
+                "synthetic_filtered",
+                "wxf_public_games",
+                "synthetic_filtered",
+                "wxf_public_games",
+                "synthetic_filtered",
+                "wxf_public_games",
+                "synthetic_filtered",
+            ],
+        )
 
     def test_synthetic_openings_are_legal_balanced_and_reproducible(self):
         first = generate_synthetic_openings(12, seed=17)
@@ -309,6 +380,8 @@ class SelfPlayTests(unittest.TestCase):
             False,
             game_id="r1-test-standard",
             opening="test",
+            opening_reference="traceable",
+            opening_family="test_family",
             variant="standard",
             start_fen="start",
             move_records=(
@@ -324,6 +397,8 @@ class SelfPlayTests(unittest.TestCase):
         self.assertEqual(report["settings"]["nodes_per_move"], 500)
         self.assertEqual(game["termination_reason"], UNRESOLVED)
         self.assertEqual(game["opening_source"], "manual")
+        self.assertEqual(game["opening_reference"], "traceable")
+        self.assertEqual(game["opening_family"], "test_family")
         self.assertEqual(game["engines"], {"red": "a", "black": "b"})
         self.assertEqual(game["move_records"][0]["nodes"], 100)
         self.assertEqual(game["move_records"][0]["engine"], "a")
