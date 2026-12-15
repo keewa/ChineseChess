@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -212,6 +213,27 @@ class NNUETests(unittest.TestCase):
         np.testing.assert_array_equal(second.accumulators, before)
         with self.assertRaises(ValueError):
             model.feature_weights[0, 0] = 1.0
+
+    def test_concurrent_searches_share_only_read_only_weights(self):
+        model = NNUEModel.random(29)
+        evaluator = NNUEEvaluator(model)
+        fen = "5a3/3k5/3aR4/9/5r3/5h3/9/3A1A3/5K3/2EC2E2 w - - 0 1"
+        expected = search(
+            Position.from_fen(fen),
+            2,
+            evaluator=evaluator,
+        )
+
+        def run_search():
+            return search(
+                Position.from_fen(fen),
+                2,
+                evaluator=evaluator,
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: run_search(), range(2)))
+        self.assertEqual(results, [expected, expected])
 
 
 if __name__ == "__main__":

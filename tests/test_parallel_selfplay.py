@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from chinese_chess.nnue import NNUEModel, save_model
 from chinese_chess.openings import Opening
 from chinese_chess.selfplay import (
     BUILTIN_OPENINGS,
@@ -121,6 +122,38 @@ class ParallelSelfPlayTests(unittest.TestCase):
             {"train", "validation", "test"},
         )
         self.assertEqual(len(first), 100)
+
+    def test_nnue_and_baseline_engines_can_be_swapped_in_parallel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model_path = Path(directory) / "model.npz"
+            save_model(model_path, NNUEModel.random(3))
+            baseline = EngineConfig("baseline")
+            nnue = EngineConfig("nnue-test", None, str(model_path))
+
+            records = play_games_parallel(
+                2,
+                1,
+                max_plies=4,
+                red_config=baseline,
+                black_config=nnue,
+                workers=2,
+            )
+
+            self.assertEqual(len(records), 2)
+            self.assertEqual(
+                (
+                    records[0].red_engine,
+                    records[0].black_engine,
+                ),
+                ("baseline", "nnue-test"),
+            )
+            self.assertEqual(
+                (
+                    records[1].red_engine,
+                    records[1].black_engine,
+                ),
+                ("nnue-test", "baseline"),
+            )
 
 
 if __name__ == "__main__":

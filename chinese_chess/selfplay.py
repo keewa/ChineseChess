@@ -24,6 +24,7 @@ from .layout import (
     ROOK,
     square,
 )
+from .nnue import NNUEEvaluator, load_model
 from .openings import Opening, load_openings, opening_position
 from .position import Move, Position, START_FEN
 from .rules import (
@@ -59,6 +60,7 @@ class GameSetup(NamedTuple):
 class EngineConfig(NamedTuple):
     identifier: str
     command: Optional[Tuple[str, ...]] = None
+    nnue_model: Optional[str] = None
 
 
 class MoveRecord(NamedTuple):
@@ -428,6 +430,14 @@ class Player:
 
 
 class _SearchPlayer(Player):
+    def __init__(self, config: EngineConfig) -> None:
+        super().__init__(config)
+        self.evaluator: Optional[NNUEEvaluator] = None
+        if config.nnue_model is not None:
+            self.evaluator = NNUEEvaluator(
+                load_model(Path(config.nnue_model))
+            )
+
     def choose(
         self,
         position: Position,
@@ -436,12 +446,21 @@ class _SearchPlayer(Player):
         node_limit: Optional[int] = None,
     ) -> MoveDecision:
         started = time.perf_counter()
-        result = search(
-            position,
-            depth,
-            rule_history=history,
-            node_limit=node_limit,
-        )
+        if self.evaluator is None:
+            result = search(
+                position,
+                depth,
+                rule_history=history,
+                node_limit=node_limit,
+            )
+        else:
+            result = search(
+                position,
+                depth,
+                rule_history=history,
+                node_limit=node_limit,
+                evaluator=self.evaluator,
+            )
         if result.best_move is None:
             return MoveDecision(None, None)
         record = MoveRecord(
@@ -1325,9 +1344,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--red-engine", type=Path)
     parser.add_argument("--red-engine-name")
     parser.add_argument("--red-engine-arg", action="append")
+    parser.add_argument("--red-nnue-model", type=Path)
     parser.add_argument("--black-engine", type=Path)
     parser.add_argument("--black-engine-name")
     parser.add_argument("--black-engine-arg", action="append")
+    parser.add_argument("--black-nnue-model", type=Path)
     parser.add_argument(
         "--output",
         type=Path,
@@ -1351,6 +1372,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="paired comparison games or unpaired training-data games",
     )
     parser.add_argument(
+        "--opening-split",
+        choices=("all", "train", "validation", "test"),
+        default="all",
+        help="restrict selected openings to one fixed partition",
+    )
+    parser.add_argument("--split-seed", type=int, default=20261215)
+    parser.add_argument(
         "--summarize",
         type=Path,
         help="read an existing per-game JSON report instead of playing",
@@ -1362,8 +1390,28 @@ def _engine_config(
     path: Optional[Path],
     name: Optional[str],
     arguments: Optional[Sequence[str]],
+    nnue_model: Optional[Path],
     side: str,
 ) -> EngineConfig:
+    if path is not None and nnue_model is not None:
+        raise ValueError(
+            "--{}-engine and --{}-nnue-model cannot be combined".format(
+                side,
+                side,
+            )
+        )
+    if nnue_model is not None:
+        if arguments:
+            raise ValueError(
+                "--{}-engine-arg cannot be used with an NNUE model".format(
+                    side
+                )
+            )
+        return EngineConfig(
+            name or "nnue-{}".format(nnue_model.stem),
+            None,
+            str(nnue_model),
+        )
     if path is None:
         if arguments:
             raise ValueError(
@@ -1398,12 +1446,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.red_engine,
             args.red_engine_name,
             args.red_engine_arg,
+            args.red_nnue_model,
             "red",
         )
         black_config = _engine_config(
             args.black_engine,
             args.black_engine_name,
             args.black_engine_arg,
+            args.black_nnue_model,
             "black",
         )
         openings = select_openings(
@@ -1411,6 +1461,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.synthetic_openings,
             args.synthetic_seed,
         )
+        opening_splits = partition_openings(
+            openings,
+            args.split_seed,
+        )
+        if args.opening_split != "all":
+            openings = tuple(
+                opening
+                for opening in openings
+                if opening_splits[opening.name] == args.opening_split
+            )
+            if not openings:
+                raise ValueError(
+                    "no openings belong to the {} split".format(
+                        args.opening_split
+                    )
+                )
         if (
             args.dump_training_data is not None
             and args.mode != "training"
@@ -1429,8 +1495,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "parallel self-play and training export currently require "
                 "built-in engines"
             )
-        opening_splits = (
-            partition_openings(openings)
+        if args.dump_training_data is not None and (
+            red_config.nnue_model is not None
+            or black_config.nnue_model is not None
+        ):
+            raise ValueError(
+                "training data export currently requires the baseline "
+                "evaluator"
+            )
+        selected_splits = (
+            opening_splits
             if args.mode == "training"
             else None
         )
@@ -1445,7 +1519,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.workers,
             args.dump_training_data,
             paired_schedule=args.mode == "comparison",
-            opening_splits=opening_splits,
+            opening_splits=selected_splits,
         )
         if args.output is not None:
             write_report(
@@ -1455,7 +1529,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.max_plies,
                 args.nodes_per_move,
                 args.mode,
-                opening_splits,
+                selected_splits,
             )
         sample_count = (
             TrainingDataReader(args.dump_training_data).metadata["samples"]
