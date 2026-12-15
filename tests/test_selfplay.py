@@ -4,26 +4,35 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from chinese_chess.layout import BLACK, PIECES_PER_SIDE, RED
+from chinese_chess.layout import RED
 from chinese_chess.position import START_FEN
 from chinese_chess.rules import NO_LEGAL_MOVES, RuleDecision, RuleHistory
 from chinese_chess.selfplay import (
     BUILTIN_OPENINGS,
+    DEFAULT_MAX_PLIES,
     UNRESOLVED,
+    SYNTHETIC_MATERIAL_LIMIT,
+    SYNTHETIC_SCORE_LIMIT,
+    SYNTHETIC_SEARCH_DEPTH,
     EngineConfig,
     GameRecord,
     MoveDecision,
     MoveRecord,
     Player,
     _record_decision,
+    _build_parser,
+    _developed_major_count,
+    _material_score,
+    _opening_position,
     build_game_schedule,
     build_report,
     formal_records,
+    generate_synthetic_openings,
     load_openings,
     play_game,
     summarize,
 )
-from chinese_chess.search import SearchResult
+from chinese_chess.search import SearchResult, search
 
 
 def fake_cycle_search(
@@ -61,6 +70,12 @@ class FirstLegalPlayer(Player):
 
 
 class SelfPlayTests(unittest.TestCase):
+    def test_default_global_ply_limit_is_three_hundred(self):
+        args = _build_parser().parse_args([])
+
+        self.assertEqual(DEFAULT_MAX_PLIES, 300)
+        self.assertEqual(args.max_plies, DEFAULT_MAX_PLIES)
+
     def test_repetition_game_is_excluded_from_formal_data(self):
         with patch(
             "chinese_chess.selfplay.search",
@@ -129,7 +144,7 @@ class SelfPlayTests(unittest.TestCase):
         self.assertEqual(summary["results"]["unresolved"], 1)
         self.assertEqual(len(formal_records(records)), 1)
 
-    def test_schedule_pairs_mirrored_openings_with_swapped_engines(self):
+    def test_schedule_reuses_the_same_position_and_swaps_engines(self):
         red = EngineConfig("a")
         black = EngineConfig("b")
         schedule = build_game_schedule(
@@ -144,20 +159,14 @@ class SelfPlayTests(unittest.TestCase):
         self.assertEqual(schedule[1].red_config, black)
         self.assertEqual(schedule[1].black_config, red)
         self.assertEqual(schedule[0].position.side, RED)
-        self.assertEqual(schedule[1].position.side, BLACK)
+        self.assertEqual(
+            schedule[0].position.fen(),
+            schedule[1].position.fen(),
+        )
+        self.assertEqual(schedule[0].setup.variant, "standard")
+        self.assertEqual(schedule[1].setup.variant, "swapped")
         for scheduled in schedule:
             self.assertTrue(scheduled.position.legal_moves())
-
-    def test_mirrored_position_swaps_colors_and_board(self):
-        schedule = build_game_schedule(2)
-        standard = schedule[0].position
-        mirrored = schedule[1].position
-
-        for piece_type in range(PIECES_PER_SIDE):
-            self.assertEqual(
-                standard.pieces[RED * PIECES_PER_SIDE + piece_type].bit_count(),
-                mirrored.pieces[BLACK * PIECES_PER_SIDE + piece_type].bit_count(),
-            )
 
     def test_openings_file_loads_fen_and_move_prefixes(self):
         data = {
@@ -180,6 +189,40 @@ class SelfPlayTests(unittest.TestCase):
         self.assertEqual(len(openings), 1)
         self.assertEqual(openings[0].name, "central")
         self.assertEqual(openings[0].moves, ("h2e2",))
+        self.assertEqual(openings[0].source, "file")
+
+    def test_synthetic_openings_are_legal_balanced_and_reproducible(self):
+        first = generate_synthetic_openings(12, seed=17)
+        second = generate_synthetic_openings(12, seed=17)
+
+        self.assertEqual(first, second)
+        final_fens = set()
+        for opening in first:
+            position = _opening_position(opening)
+            final_fens.add(position.fen())
+            self.assertEqual(opening.source, "synthetic_filtered")
+            self.assertIn(len(opening.moves), (8, 9, 10, 11))
+            self.assertTrue(position.legal_moves())
+            self.assertFalse(position.is_in_check(position.side))
+            self.assertLessEqual(
+                abs(
+                    _material_score(position, RED)
+                    - _material_score(position, RED ^ 1)
+                ),
+                SYNTHETIC_MATERIAL_LIMIT,
+            )
+            self.assertLessEqual(
+                abs(
+                    _developed_major_count(position, RED)
+                    - _developed_major_count(position, RED ^ 1)
+                ),
+                1,
+            )
+            self.assertLessEqual(
+                abs(search(position, SYNTHETIC_SEARCH_DEPTH).score),
+                SYNTHETIC_SCORE_LIMIT,
+            )
+        self.assertEqual(len(final_fens), 12)
 
     def test_different_players_control_their_configured_side(self):
         red = FirstLegalPlayer(EngineConfig("red-engine"))
@@ -238,6 +281,7 @@ class SelfPlayTests(unittest.TestCase):
 
         self.assertEqual(report["settings"]["nodes_per_move"], 500)
         self.assertEqual(game["termination_reason"], UNRESOLVED)
+        self.assertEqual(game["opening_source"], "manual")
         self.assertEqual(game["engines"], {"red": "a", "black": "b"})
         self.assertEqual(game["move_records"][0]["nodes"], 100)
         self.assertEqual(game["move_records"][0]["engine"], "a")

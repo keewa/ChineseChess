@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import subprocess
 import sys
 import time
@@ -10,12 +11,14 @@ from collections import Counter
 from pathlib import Path
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
+from .evaluation import PIECE_VALUES
 from .layout import (
+    CANNON,
+    HORSE,
     PIECES_PER_SIDE,
-    PIECE_TYPE_COUNT,
     RED,
-    SQUARE_COUNT,
-    iter_bits,
+    ROOK,
+    square,
 )
 from .position import Move, Position, START_FEN
 from .rules import (
@@ -33,11 +36,13 @@ class Opening(NamedTuple):
     name: str
     moves: Tuple[str, ...]
     fen: str = START_FEN
+    source: str = "builtin"
 
 
 class GameSetup(NamedTuple):
     game_id: str
     opening: str
+    opening_source: str
     variant: str
     opening_moves: Tuple[str, ...]
 
@@ -75,9 +80,20 @@ class _ScheduledGame(NamedTuple):
     black_config: EngineConfig
 
 
-DEFAULT_SETUP = GameSetup("default", "startpos", "standard", ())
+DEFAULT_SETUP = GameSetup(
+    "default",
+    "startpos",
+    "manual",
+    "standard",
+    (),
+)
 DEFAULT_ENGINE = EngineConfig("builtin")
+DEFAULT_MAX_PLIES = 300
 UNRESOLVED = "unresolved"
+SYNTHETIC_SOURCE = "synthetic_filtered"
+SYNTHETIC_MATERIAL_LIMIT = 400
+SYNTHETIC_SCORE_LIMIT = 100
+SYNTHETIC_SEARCH_DEPTH = 2
 BUILTIN_OPENINGS = (
     Opening("central_cannon_exchange", ("h2e2", "h7e7")),
     Opening("right_cannon_exchange", ("b2e2", "b7e7")),
@@ -96,6 +112,7 @@ class GameRecord:
         "formal_data_eligible",
         "game_id",
         "opening",
+        "opening_source",
         "variant",
         "start_fen",
         "opening_moves",
@@ -115,6 +132,7 @@ class GameRecord:
         touched_simplified_rule: bool = False,
         game_id: str = "manual",
         opening: str = "manual",
+        opening_source: str = "manual",
         variant: str = "standard",
         start_fen: str = "",
         opening_moves: Sequence[str] = (),
@@ -131,6 +149,7 @@ class GameRecord:
         self.formal_data_eligible = formal_data_eligible
         self.game_id = game_id
         self.opening = opening
+        self.opening_source = opening_source
         self.variant = variant
         self.start_fen = start_fen
         self.opening_moves = tuple(opening_moves)
@@ -143,6 +162,7 @@ class GameRecord:
         return {
             "game_id": self.game_id,
             "opening": self.opening,
+            "opening_source": self.opening_source,
             "variant": self.variant,
             "start_fen": self.start_fen,
             "opening_moves": list(self.opening_moves),
@@ -210,37 +230,123 @@ def load_openings(path: Path) -> Tuple[Opening, ...]:
         name = item.get("name")
         fen = item.get("fen", START_FEN)
         moves = item.get("moves", ())
+        source = item.get("source", "file")
         if not isinstance(name, str) or not name:
             raise ValueError("each opening requires a non-empty name")
         if name in names:
             raise ValueError("duplicate opening name: {}".format(name))
         if not isinstance(fen, str):
             raise ValueError("opening FEN must be a string")
+        if not isinstance(source, str) or not source:
+            raise ValueError("opening source must be a non-empty string")
         if not isinstance(moves, list) or not all(
             isinstance(move, str) for move in moves
         ):
             raise ValueError("opening moves must be a list of strings")
-        opening = Opening(name, tuple(moves), fen)
+        opening = Opening(name, tuple(moves), fen, source)
         _opening_position(opening)
         openings.append(opening)
         names.add(name)
     return tuple(openings)
 
 
-def _mirror_position(position: Position) -> Position:
-    pieces = [0] * PIECE_TYPE_COUNT
-    for piece, mask in enumerate(position.pieces):
-        color, piece_type = divmod(piece, PIECES_PER_SIDE)
-        target_piece = (color ^ 1) * PIECES_PER_SIDE + piece_type
-        for source in iter_bits(mask):
-            target = SQUARE_COUNT - 1 - source
-            pieces[target_piece] |= 1 << target
-    return Position(
-        pieces,
-        position.side ^ 1,
-        position.halfmove_clock,
-        position.fullmove_number,
+def _material_score(position: Position, color: int) -> int:
+    base = color * PIECES_PER_SIDE
+    return sum(
+        position.pieces[base + piece_type].bit_count()
+        * PIECE_VALUES[piece_type]
+        for piece_type in range(PIECES_PER_SIDE)
     )
+
+
+def _developed_major_count(position: Position, color: int) -> int:
+    base = color * PIECES_PER_SIDE
+    home_row = 0 if color == RED else 9
+    home_files = (
+        (ROOK, home_row, (0, 8)),
+        (HORSE, home_row, (1, 7)),
+        (CANNON, 2 if color == RED else 7, (1, 7)),
+    )
+    count = 0
+    for piece_type, row, files in home_files:
+        home_mask = 0
+        for file_index in files:
+            home_mask |= 1 << square(file_index, row)
+        count += (
+            position.pieces[base + piece_type] & ~home_mask
+        ).bit_count()
+    return count
+
+
+def generate_synthetic_openings(
+    count: int,
+    seed: int = 20261215,
+) -> Tuple[Opening, ...]:
+    if count < 1:
+        raise ValueError("synthetic opening count must be at least 1")
+
+    generator = random.Random(seed)
+    openings = []
+    seen_positions = set()
+    attempts = 0
+    max_attempts = count * 200
+    while len(openings) < count and attempts < max_attempts:
+        attempts += 1
+        target_plies = 8 + (attempts - 1) % 4
+        position = Position.from_fen(START_FEN)
+        history = RuleHistory(position)
+        for _ in range(target_plies):
+            legal_moves = position.legal_moves()
+            if not legal_moves:
+                break
+            move = legal_moves[generator.randrange(len(legal_moves))]
+            captured = position.piece_at(move.to_square)
+            position.push(move)
+            history.record_move(position, move, captured)
+        if len(history) != target_plies:
+            continue
+        if history.occurrence_count() > 1:
+            continue
+        if position.is_in_check(position.side):
+            continue
+        imbalance = abs(
+            _material_score(position, RED)
+            - _material_score(position, RED ^ 1)
+        )
+        if imbalance > SYNTHETIC_MATERIAL_LIMIT:
+            continue
+        if abs(
+            _developed_major_count(position, RED)
+            - _developed_major_count(position, RED ^ 1)
+        ) > 1:
+            continue
+        score = search(
+            position,
+            SYNTHETIC_SEARCH_DEPTH,
+        ).score
+        if abs(score) > SYNTHETIC_SCORE_LIMIT:
+            continue
+        fen = position.fen()
+        if fen in seen_positions:
+            continue
+        openings.append(
+            Opening(
+                "synthetic_{:04d}".format(len(openings) + 1),
+                history.entries_to_coordinates(),
+                START_FEN,
+                SYNTHETIC_SOURCE,
+            )
+        )
+        seen_positions.add(fen)
+
+    if len(openings) != count:
+        raise ValueError(
+            "generated only {} of {} synthetic openings".format(
+                len(openings),
+                count,
+            )
+        )
+    return tuple(openings)
 
 
 def build_game_schedule(
@@ -258,11 +364,10 @@ def build_game_schedule(
     round_number = 1
     while len(schedule) < games:
         for opening in openings:
-            standard = _opening_position(opening)
-            mirrored = _mirror_position(standard)
-            for variant, position, game_red, game_black in (
-                ("standard", standard, red_config, black_config),
-                ("mirrored", mirrored, black_config, red_config),
+            opening_position = _opening_position(opening)
+            for variant, scheduled_position, game_red, game_black in (
+                ("standard", opening_position, red_config, black_config),
+                ("swapped", opening_position, black_config, red_config),
             ):
                 setup = GameSetup(
                     "r{}-{}-{}".format(
@@ -271,13 +376,14 @@ def build_game_schedule(
                         variant,
                     ),
                     opening.name,
+                    opening.source,
                     variant,
                     opening.moves,
                 )
                 schedule.append(
                     _ScheduledGame(
                         setup,
-                        _copy_position(position),
+                        _copy_position(scheduled_position),
                         game_red,
                         game_black,
                     )
@@ -519,6 +625,7 @@ def _record_decision(
         touched_simplified_rule=touched_simplified_rule,
         game_id=setup.game_id,
         opening=setup.opening,
+        opening_source=setup.opening_source,
         variant=setup.variant,
         start_fen=history.root_fen,
         opening_moves=setup.opening_moves,
@@ -531,7 +638,7 @@ def _record_decision(
 
 def play_game(
     depth: int,
-    max_plies: int = 300,
+    max_plies: int = DEFAULT_MAX_PLIES,
     start_position: Optional[Position] = None,
     setup: GameSetup = DEFAULT_SETUP,
     red_player: Optional[Player] = None,
@@ -621,6 +728,7 @@ def play_game(
             touched_simplified_rule=False,
             game_id=setup.game_id,
             opening=setup.opening,
+            opening_source=setup.opening_source,
             variant=setup.variant,
             start_fen=history.root_fen,
             opening_moves=setup.opening_moves,
@@ -642,7 +750,7 @@ def play_game(
 def play_games(
     games: int,
     depth: int,
-    max_plies: int = 300,
+    max_plies: int = DEFAULT_MAX_PLIES,
     red_config: EngineConfig = DEFAULT_ENGINE,
     black_config: EngineConfig = DEFAULT_ENGINE,
     openings: Sequence[Opening] = BUILTIN_OPENINGS,
@@ -675,6 +783,9 @@ def play_games(
 
 def summarize(records: Sequence[GameRecord]) -> dict:
     reasons = Counter(record.reason for record in records)
+    opening_sources = Counter(
+        record.opening_source for record in records
+    )
     results = Counter(
         "unresolved"
         if record.reason == UNRESOLVED
@@ -685,6 +796,10 @@ def summarize(records: Sequence[GameRecord]) -> dict:
     )
     return {
         "games": len(records),
+        "unique_start_positions": len(
+            {record.start_fen for record in records}
+        ),
+        "opening_sources": dict(sorted(opening_sources.items())),
         "touched_simplified_rule": sum(
             record.touched_simplified_rule for record in records
         ),
@@ -745,12 +860,19 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--games", type=int, default=1)
     parser.add_argument("--depth", type=int, default=3)
     parser.add_argument("--nodes-per-move", type=int)
-    parser.add_argument("--max-plies", type=int, default=300)
-    parser.add_argument(
+    parser.add_argument("--max-plies", type=int, default=DEFAULT_MAX_PLIES)
+    opening_source = parser.add_mutually_exclusive_group()
+    opening_source.add_argument(
         "--openings-file",
         type=Path,
         help="JSON list of named FEN and optional coordinate move prefixes",
     )
+    opening_source.add_argument(
+        "--synthetic-openings",
+        type=int,
+        help="generate deterministic random legal openings instead",
+    )
+    parser.add_argument("--synthetic-seed", type=int, default=20261215)
     parser.add_argument("--red-engine", type=Path)
     parser.add_argument("--red-engine-name")
     parser.add_argument("--red-engine-arg", action="append")
@@ -802,11 +924,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.black_engine_arg,
             "black",
         )
-        openings = (
-            BUILTIN_OPENINGS
-            if args.openings_file is None
-            else load_openings(args.openings_file)
-        )
+        if args.openings_file is not None:
+            openings = load_openings(args.openings_file)
+        elif args.synthetic_openings is not None:
+            openings = generate_synthetic_openings(
+                args.synthetic_openings,
+                args.synthetic_seed,
+            )
+        else:
+            openings = BUILTIN_OPENINGS
         records = play_games(
             args.games,
             args.depth,
