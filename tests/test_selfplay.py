@@ -1,18 +1,27 @@
+import io
 import json
 import tempfile
 import unittest
+from collections import deque
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from chinese_chess.layout import RED
-from chinese_chess.position import START_FEN
-from chinese_chess.rules import NO_LEGAL_MOVES, RuleDecision, RuleHistory
+from chinese_chess.position import Position, START_FEN
+from chinese_chess.rules import (
+    LONG_CHECK_LOSS,
+    NATURAL_LIMIT_DRAW,
+    NO_LEGAL_MOVES,
+    RuleDecision,
+    RuleHistory,
+)
 from chinese_chess.selfplay import (
     BUILTIN_OPENINGS,
     DEFAULT_MAX_PLIES,
     UNRESOLVED,
-    SYNTHETIC_MATERIAL_LIMIT,
-    SYNTHETIC_SCORE_LIMIT,
+    SYNTHETIC_MATERIAL_LIMIT_CP,
+    SYNTHETIC_SCORE_LIMIT_CP,
     SYNTHETIC_SEARCH_DEPTH,
     EngineConfig,
     GameRecord,
@@ -29,10 +38,13 @@ from chinese_chess.selfplay import (
     formal_records,
     generate_synthetic_openings,
     load_openings,
+    main,
     play_game,
     summarize,
+    summarize_report_data,
 )
 from chinese_chess.search import SearchResult, search
+from rule_cases import RULE_CASES
 
 
 def fake_cycle_search(
@@ -67,6 +79,36 @@ class FirstLegalPlayer(Player):
                 self.config.identifier,
             ),
         )
+
+
+class ScriptedPlayer(Player):
+    def __init__(self, config, coordinates):
+        super().__init__(config)
+        self.coordinates = deque(coordinates)
+
+    def choose(self, position, history, depth, node_limit=None):
+        coordinate = self.coordinates.popleft()
+        move = next(
+            move
+            for move in position.legal_moves()
+            if move.coordinate() == coordinate
+        )
+        return MoveDecision(
+            move,
+            MoveRecord(
+                position.side,
+                coordinate,
+                depth,
+                0,
+                1,
+                0,
+                self.config.identifier,
+            ),
+        )
+
+
+def case_by_name(name):
+    return next(case for case in RULE_CASES if case.name == name)
 
 
 class SelfPlayTests(unittest.TestCase):
@@ -209,7 +251,7 @@ class SelfPlayTests(unittest.TestCase):
                     _material_score(position, RED)
                     - _material_score(position, RED ^ 1)
                 ),
-                SYNTHETIC_MATERIAL_LIMIT,
+                SYNTHETIC_MATERIAL_LIMIT_CP,
             )
             self.assertLessEqual(
                 abs(
@@ -220,7 +262,7 @@ class SelfPlayTests(unittest.TestCase):
             )
             self.assertLessEqual(
                 abs(search(position, SYNTHETIC_SEARCH_DEPTH).score),
-                SYNTHETIC_SCORE_LIMIT,
+                SYNTHETIC_SCORE_LIMIT_CP,
             )
         self.assertEqual(len(final_fens), 12)
 
@@ -285,6 +327,110 @@ class SelfPlayTests(unittest.TestCase):
         self.assertEqual(game["engines"], {"red": "a", "black": "b"})
         self.assertEqual(game["move_records"][0]["nodes"], 100)
         self.assertEqual(game["move_records"][0]["engine"], "a")
+
+    def test_report_summary_reads_existing_per_game_data(self):
+        records = (
+            GameRecord(
+                (),
+                RED,
+                NO_LEGAL_MOVES,
+                "simplified",
+                True,
+            ),
+            GameRecord(
+                (),
+                RED ^ 1,
+                NO_LEGAL_MOVES,
+                "simplified",
+                True,
+            ),
+            GameRecord(
+                (),
+                None,
+                "repetition_draw",
+                "simplified",
+                False,
+            ),
+            GameRecord(
+                (),
+                None,
+                UNRESOLVED,
+                "simplified",
+                False,
+            ),
+        )
+        data = build_report(records, 3, 300)
+        summary = summarize_report_data(data)
+
+        self.assertEqual(summary["games"], 4)
+        self.assertEqual(summary["red_wins"], 1)
+        self.assertEqual(summary["black_wins"], 1)
+        self.assertEqual(summary["draws"], 1)
+        self.assertEqual(summary["unresolved"], 1)
+        self.assertEqual(summary["red_win_rate"], 0.25)
+        self.assertEqual(summary["draw_rate"], 0.25)
+        self.assertEqual(summary["unresolved_rate"], 0.25)
+        self.assertEqual(summary["decisive_rate"], 0.5)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                code = main(["--summarize", str(path)])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output.getvalue()), summary)
+
+    def test_scripted_game_ends_on_long_check(self):
+        case = case_by_name("single_long_check_on_game_repetition")
+        red = ScriptedPlayer(
+            EngineConfig("red-script"),
+            case.moves[0::2],
+        )
+        black = ScriptedPlayer(
+            EngineConfig("black-script"),
+            case.moves[1::2],
+        )
+
+        record = play_game(
+            depth=1,
+            max_plies=20,
+            start_position=Position.from_fen(case.fen),
+            red_player=red,
+            black_player=black,
+        )
+
+        self.assertEqual(record.reason, LONG_CHECK_LOSS)
+        self.assertEqual(record.responsible_side, RED)
+        self.assertTrue(record.touched_simplified_rule)
+        self.assertFalse(record.formal_data_eligible)
+        self.assertEqual(len(record.moves), 8)
+
+    def test_scripted_game_reaches_natural_limit_without_repetition(self):
+        case = case_by_name("synthetic_nonrepeating_natural_limit")
+        red = ScriptedPlayer(
+            EngineConfig("red-script"),
+            case.moves[0::2],
+        )
+        black = ScriptedPlayer(
+            EngineConfig("black-script"),
+            case.moves[1::2],
+        )
+
+        record = play_game(
+            depth=1,
+            max_plies=200,
+            start_position=Position.from_fen(case.fen),
+            red_player=red,
+            black_player=black,
+        )
+
+        self.assertEqual(record.reason, NATURAL_LIMIT_DRAW)
+        self.assertIsNone(record.responsible_side)
+        self.assertTrue(record.touched_simplified_rule)
+        self.assertFalse(record.formal_data_eligible)
+        self.assertEqual(len(record.moves), 120)
 
 
 if __name__ == "__main__":

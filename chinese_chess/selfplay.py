@@ -91,8 +91,9 @@ DEFAULT_ENGINE = EngineConfig("builtin")
 DEFAULT_MAX_PLIES = 300
 UNRESOLVED = "unresolved"
 SYNTHETIC_SOURCE = "synthetic_filtered"
-SYNTHETIC_MATERIAL_LIMIT = 400
-SYNTHETIC_SCORE_LIMIT = 100
+# Search and evaluation scores use centipawns: 100 is one pawn.
+SYNTHETIC_MATERIAL_LIMIT_CP = 400
+SYNTHETIC_SCORE_LIMIT_CP = 100
 SYNTHETIC_SEARCH_DEPTH = 2
 BUILTIN_OPENINGS = (
     Opening("central_cannon_exchange", ("h2e2", "h7e7")),
@@ -313,7 +314,7 @@ def generate_synthetic_openings(
             _material_score(position, RED)
             - _material_score(position, RED ^ 1)
         )
-        if imbalance > SYNTHETIC_MATERIAL_LIMIT:
+        if imbalance > SYNTHETIC_MATERIAL_LIMIT_CP:
             continue
         if abs(
             _developed_major_count(position, RED)
@@ -324,7 +325,7 @@ def generate_synthetic_openings(
             position,
             SYNTHETIC_SEARCH_DEPTH,
         ).score
-        if abs(score) > SYNTHETIC_SCORE_LIMIT:
+        if abs(score) > SYNTHETIC_SCORE_LIMIT_CP:
             continue
         fen = position.fen()
         if fen in seen_positions:
@@ -814,6 +815,65 @@ def summarize(records: Sequence[GameRecord]) -> dict:
     }
 
 
+def summarize_report_data(report: dict) -> dict:
+    games = report.get("games")
+    if not isinstance(games, list):
+        raise ValueError("report must contain a games list")
+
+    red_wins = 0
+    black_wins = 0
+    draws = 0
+    unresolved = 0
+    reasons = Counter()
+    for game in games:
+        if not isinstance(game, dict):
+            raise ValueError("each report game must be an object")
+        reason = game.get("termination_reason")
+        if not isinstance(reason, str):
+            raise ValueError("each report game requires a termination_reason")
+        reasons[reason] += 1
+        winner = game.get("winner")
+        if reason == UNRESOLVED:
+            unresolved += 1
+        elif winner == "red":
+            red_wins += 1
+        elif winner == "black":
+            black_wins += 1
+        elif winner is None:
+            draws += 1
+        else:
+            raise ValueError("invalid winner in report: {!r}".format(winner))
+
+    total = len(games)
+    denominator = total or 1
+    return {
+        "games": total,
+        "red_wins": red_wins,
+        "black_wins": black_wins,
+        "draws": draws,
+        "unresolved": unresolved,
+        "red_win_rate": red_wins / denominator,
+        "black_win_rate": black_wins / denominator,
+        "draw_rate": draws / denominator,
+        "unresolved_rate": unresolved / denominator,
+        "decisive_rate": (red_wins + black_wins) / denominator,
+        "formal_data_eligible": sum(
+            bool(game.get("formal_data_eligible")) for game in games
+        ),
+        "excluded_from_formal_data": sum(
+            not bool(game.get("formal_data_eligible")) for game in games
+        ),
+        "reasons": dict(sorted(reasons.items())),
+    }
+
+
+def summarize_report_file(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("report root must be an object")
+    return summarize_report_data(data)
+
+
 def build_report(
     records: Sequence[GameRecord],
     depth: int,
@@ -884,6 +944,11 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="write full settings and per-game evidence as JSON",
     )
+    parser.add_argument(
+        "--summarize",
+        type=Path,
+        help="read an existing per-game JSON report instead of playing",
+    )
     return parser
 
 
@@ -908,6 +973,14 @@ def _engine_config(
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
+    if args.summarize is not None:
+        try:
+            summary = summarize_report_file(args.summarize)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print("error: {}".format(exc), file=sys.stderr)
+            return 2
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
     if args.games < 1:
         print("error: games must be at least 1", file=sys.stderr)
         return 2
