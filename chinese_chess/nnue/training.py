@@ -703,6 +703,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--save-every", type=_positive_int)
+    parser.add_argument("--best-output", type=Path)
     parser.add_argument("--epochs", type=_positive_int)
     parser.add_argument(
         "--batch-size",
@@ -721,11 +723,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         splits = load_split_datasets(args.data)
         datasets = dataset_fingerprints(args.data)
+        if args.best_output is not None and not splits.validation:
+            raise ValueError(
+                "best model selection requires a non-empty validation split"
+            )
         checkpoint_path = (
             args.checkpoint
             if args.checkpoint is not None
             else args.resume
         )
+        if args.save_every is not None and checkpoint_path is None:
+            raise ValueError(
+                "--save-every requires --checkpoint or --resume"
+            )
         if args.resume is not None:
             loaded = load_checkpoint(args.resume)
             validate_dataset_fingerprints(loaded.datasets, datasets)
@@ -797,17 +807,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             datasets,
         )
 
+        def save_periodic_checkpoint(current: TrainingSession) -> None:
+            if (
+                checkpoint_path is not None
+                and args.save_every is not None
+                and current.completed_epoch % args.save_every == 0
+            ):
+                save_checkpoint(checkpoint_path, checkpoint)
+
         history = run_training_session(
             session,
             splits.train,
             splits.validation,
             target_epochs,
             batch_size,
+            save_periodic_checkpoint,
         )
         final_model = NNUEModel(**session.model.parameters())
         save_model(args.output, final_model)
         if checkpoint_path is not None:
             save_checkpoint(checkpoint_path, checkpoint)
+        if args.best_output is not None:
+            if session.best_model_parameters is None:
+                raise ValueError("no validation result selected a best model")
+            best_model = NNUEModel(**session.best_model_parameters)
+            save_model(args.best_output, best_model)
     except (OSError, RuntimeError, ValueError) as exc:
         print("error: {}".format(exc), file=sys.stderr)
         return 2
@@ -825,6 +849,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "checkpoint": (
                     str(checkpoint_path)
                     if checkpoint_path is not None
+                    else None
+                ),
+                "best_output": (
+                    str(args.best_output)
+                    if args.best_output is not None
                     else None
                 ),
             },

@@ -1,5 +1,7 @@
+import io
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,6 +21,7 @@ from chinese_chess.nnue.training import (
     load_checkpoint,
     load_split_datasets,
     loss_and_output_gradient,
+    main,
     run_training_session,
     save_checkpoint,
     train_model,
@@ -321,6 +324,97 @@ class NNUETrainingTests(unittest.TestCase):
                 "expected sha256=.*got sha256=",
             ):
                 validate_dataset_fingerprints(expected, actual)
+
+    def test_cli_saves_periodically_and_resumes_with_best_model(self):
+        train_sample = training_sample(300, 1)
+        validation_sample = training_sample(-200, -1)._replace(
+            opening_id="opening-validation",
+            game_id="validation-game",
+        )
+        metadata = {
+            "opening_splits": {
+                "opening-a": "train",
+                "opening-validation": "validation",
+            }
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_path = root / "data.bin"
+            checkpoint = root / "training.npz"
+            output = root / "model.npz"
+            best_output = root / "best.npz"
+            write_training_data(
+                data_path,
+                [train_sample, validation_sample],
+                metadata,
+            )
+            with redirect_stdout(io.StringIO()):
+                exit_code = main(
+                    [
+                        "--data",
+                        str(data_path),
+                        "--checkpoint",
+                        str(checkpoint),
+                        "--output",
+                        str(output),
+                        "--best-output",
+                        str(best_output),
+                        "--epochs",
+                        "2",
+                        "--batch-size",
+                        "1",
+                        "--learning-rate",
+                        "0.002",
+                        "--seed",
+                        "3",
+                        "--save-every",
+                        "1",
+                    ]
+                )
+            saved = load_checkpoint(checkpoint)
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(saved.session.completed_epoch, 2)
+            self.assertEqual(saved.session.optimizer.step_number, 2)
+            self.assertIsNotNone(saved.session.best_epoch)
+            self.assertTrue(output.exists())
+            self.assertTrue(best_output.exists())
+
+            with redirect_stdout(io.StringIO()):
+                resumed_code = main(
+                    [
+                        "--data",
+                        str(data_path),
+                        "--resume",
+                        str(checkpoint),
+                        "--output",
+                        str(output),
+                        "--best-output",
+                        str(best_output),
+                        "--epochs",
+                        "3",
+                    ]
+                )
+            resumed = load_checkpoint(checkpoint)
+            self.assertEqual(resumed_code, 0)
+            self.assertEqual(resumed.session.completed_epoch, 3)
+            self.assertEqual(resumed.session.optimizer.step_number, 3)
+
+            with redirect_stderr(io.StringIO()):
+                mismatch = main(
+                    [
+                        "--data",
+                        str(data_path),
+                        "--resume",
+                        str(checkpoint),
+                        "--output",
+                        str(output),
+                        "--epochs",
+                        "4",
+                        "--seed",
+                        "99",
+                    ]
+                )
+            self.assertEqual(mismatch, 2)
 
 
 if __name__ == "__main__":
