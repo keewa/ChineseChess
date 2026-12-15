@@ -1,8 +1,8 @@
 import time
 import unittest
 
-from chinese_chess.rules import RuleHistory
-from chinese_chess.search import MATE_SCORE, _Search, search
+from chinese_chess.rules import RULE_CRITICAL_PLIES, RuleHistory
+from chinese_chess.search import MATE_SCORE, TT_EXACT, _Search, search
 from rule_cases import RULE_CASES
 
 
@@ -43,7 +43,6 @@ class SearchRuleIntegrationTests(unittest.TestCase):
         history = RuleHistory.from_fen(case.fen, case.moves[:4])
         before = (
             history.entries,
-            history.context_hash,
             history.plies_since_capture,
             history.current_key,
         )
@@ -60,14 +59,13 @@ class SearchRuleIntegrationTests(unittest.TestCase):
         self.assertEqual(
             (
                 history.entries,
-                history.context_hash,
                 history.plies_since_capture,
                 history.current_key,
             ),
             before,
         )
 
-    def test_transposition_key_includes_the_rule_context(self):
+    def test_transposition_key_uses_the_position_only(self):
         plain = RuleHistory.from_fen(
             "4k4/9/3R5/9/9/9/9/9/9/5K3 w - - 0 1"
         )
@@ -84,10 +82,38 @@ class SearchRuleIntegrationTests(unittest.TestCase):
         plain_search = _Search(rule_history=plain)
         repeated_search = _Search(rule_history=repeated)
 
-        self.assertNotEqual(
+        self.assertEqual(
+            plain_search._table_key(position),
+            position.zobrist_hash,
+        )
+        self.assertEqual(
             plain_search._table_key(position),
             repeated_search._table_key(position),
         )
+
+    def test_critical_capture_age_bypasses_tt_and_null_move(self):
+        position = RuleHistory.from_fen(
+            "4k4/9/3R5/9/9/9/9/9/9/5K3 w - - 0 1"
+        )
+        position._capture_age = RULE_CRITICAL_PLIES
+        searcher = _Search(rule_history=position)
+
+        self.assertFalse(
+            searcher.can_null_move(
+                position.rebuild_position(),
+                6,
+                0,
+            )
+        )
+        searcher.store(
+            position.rebuild_position(),
+            2,
+            10,
+            TT_EXACT,
+            None,
+            1,
+        )
+        self.assertIsNone(searcher.probe(position.rebuild_position()))
 
 
 if __name__ == "__main__":

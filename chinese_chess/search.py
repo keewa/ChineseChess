@@ -9,6 +9,7 @@ from .evaluation import PIECE_VALUES, evaluate_for_side
 from .layout import CANNON, HORSE, PIECES_PER_SIDE, ROOK, SQUARE_COUNT
 from .position import Move, Position, START_FEN
 from .rules import (
+    RULE_CRITICAL_PLIES,
     SEARCH_REPETITION_LIMIT,
     PositionKey,
     RuleHistory,
@@ -81,14 +82,12 @@ class _Search:
         ] * TRANSPOSITION_TABLE_SIZE
 
     def _table_key(self, position: Position) -> int:
-        if self.rule_history is None:
-            return position.zobrist_hash
-        return hash(
-            (
-                position.zobrist_hash,
-                self.rule_history.context_hash,
-                self.rule_history.plies_since_capture,
-            )
+        return position.zobrist_hash
+
+    def _rule_critical(self) -> bool:
+        return (
+            self.rule_history is not None
+            and self.rule_history.plies_since_capture >= RULE_CRITICAL_PLIES
         )
 
     def should_stop(self) -> bool:
@@ -148,6 +147,8 @@ class _Search:
         )
 
     def probe(self, position: Position) -> Optional[_TranspositionEntry]:
+        if self._rule_critical():
+            return None
         key = self._table_key(position)
         index = key % TRANSPOSITION_TABLE_SIZE
         entry = self.transposition_table[index]
@@ -164,6 +165,8 @@ class _Search:
         best_move: Optional[Move],
         ply: int,
     ) -> None:
+        if self._rule_critical():
+            return
         key = self._table_key(position)
         index = key % TRANSPOSITION_TABLE_SIZE
         old_entry = self.transposition_table[index]
@@ -216,6 +219,8 @@ class _Search:
         beta: int,
     ) -> bool:
         if depth < NULL_MOVE_MIN_DEPTH:
+            return False
+        if self._rule_critical():
             return False
         if abs(beta) >= MATE_DISTANCE_THRESHOLD:
             return False

@@ -9,6 +9,7 @@ from .position import Move, Position
 SEARCH_REPETITION_LIMIT = 2
 GAME_REPETITION_LIMIT = 3
 NATURAL_LIMIT_PLIES = 120
+RULE_CRITICAL_PLIES = NATURAL_LIMIT_PLIES - 20
 RULESET_SIMPLIFIED = "simplified_anti_repetition_v1"
 
 REPETITION_DRAW = "repetition_draw"
@@ -16,20 +17,6 @@ MUTUAL_CHECK_DRAW = "mutual_check_draw"
 LONG_CHECK_LOSS = "long_check_loss"
 NATURAL_LIMIT_DRAW = "natural_limit_draw"
 NO_LEGAL_MOVES = "no_legal_moves"
-_CONTEXT_MASK = (1 << 64) - 1
-
-
-def _mix_context(current: int, key: PositionKey) -> int:
-    value = (
-        current
-        ^ key.zobrist_hash
-        ^ ((key.side + 1) * 0x9E3779B97F4A7C15)
-    ) & _CONTEXT_MASK
-    value ^= value >> 30
-    value = (value * 0xBF58476D1CE4E5B9) & _CONTEXT_MASK
-    value ^= value >> 27
-    value = (value * 0x94D049BB133111EB) & _CONTEXT_MASK
-    return value ^ (value >> 31)
 
 
 class PositionKey(NamedTuple):
@@ -93,8 +80,6 @@ class RuleHistory:
         self._entries: List[HistoryEntry] = []
         self._active_counts: Dict[PositionKey, int] = {self.root_key: 1}
         self._active_start = 0
-        self._context_hash = _mix_context(0, self.root_key)
-        self._context_before: List[int] = []
         self._capture_age = 0
         self._capture_age_before: List[int] = []
         self._null_restore: List[
@@ -139,10 +124,6 @@ class RuleHistory:
     def plies_since_capture(self) -> int:
         return self._capture_age
 
-    @property
-    def context_hash(self) -> int:
-        return self._context_hash
-
     def __len__(self) -> int:
         return len(self._entries)
 
@@ -157,8 +138,6 @@ class RuleHistory:
         if position_after.side == mover:
             raise ValueError("position must be recorded after the move")
         key = PositionKey.from_position(position_after)
-        self._context_before.append(self._context_hash)
-        self._context_hash = _mix_context(self._context_hash, key)
         self._capture_age_before.append(self._capture_age)
         if captured_piece is None:
             self._capture_age += 1
@@ -184,8 +163,6 @@ class RuleHistory:
     def record_null(self, position_after: Position, mover: int) -> None:
         if position_after.side == mover:
             raise ValueError("null position must be recorded after the turn")
-        self._context_before.append(self._context_hash)
-        self._context_hash = 0
         self._capture_age_before.append(self._capture_age)
         self._null_restore.append((self._active_start, self._active_counts.copy()))
         self._active_start = len(self._entries) + 1
@@ -204,7 +181,6 @@ class RuleHistory:
 
     def pop(self) -> HistoryEntry:
         entry = self._entries.pop()
-        previous_context_hash = self._context_before.pop()
         previous_capture_age = self._capture_age_before.pop()
         restore = self._null_restore.pop()
         if entry.move is None:
@@ -217,7 +193,6 @@ class RuleHistory:
                 self._active_counts[entry.key] = count
             else:
                 del self._active_counts[entry.key]
-        self._context_hash = previous_context_hash
         self._capture_age = previous_capture_age
         return entry
 
@@ -279,8 +254,6 @@ class RuleHistory:
         duplicate._entries = list(self._entries)
         duplicate._active_counts = dict(self._active_counts)
         duplicate._active_start = self._active_start
-        duplicate._context_hash = self._context_hash
-        duplicate._context_before = list(self._context_before)
         duplicate._capture_age = self._capture_age
         duplicate._capture_age_before = list(self._capture_age_before)
         duplicate._null_restore = [
