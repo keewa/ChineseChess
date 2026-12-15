@@ -381,3 +381,61 @@ def deduplicate_samples(
             continue
         seen.add(key)
         yield sample
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        while True:
+            chunk = stream.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_dataset_manifest(
+    data_path: Path,
+    raw_sample_count: int,
+) -> Path:
+    data_path = Path(data_path)
+    reader = TrainingDataReader(data_path)
+    file_size = data_path.stat().st_size
+    record_count = reader.record_count
+    manifest = {
+        "manifest_version": 1,
+        "data_file": data_path.name,
+        "sha256": sha256_file(data_path),
+        "file_bytes": file_size,
+        "records": record_count,
+        "raw_records_before_dedup": raw_sample_count,
+        "removed_duplicates": max(raw_sample_count - record_count, 0),
+        "average_bytes_per_record": (
+            file_size / record_count if record_count else None
+        ),
+        "generation": reader.metadata,
+    }
+    manifest_path = Path(str(data_path) + ".manifest.json")
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=manifest_path.parent,
+        prefix=".{}.".format(manifest_path.name),
+        suffix=".tmp",
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(
+                manifest,
+                stream,
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, manifest_path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+    return manifest_path

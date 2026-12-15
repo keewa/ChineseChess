@@ -54,6 +54,7 @@ class ParallelSelfPlayTests(unittest.TestCase):
                 training_output=path,
             )
             dataset = read_training_data(path)
+            manifest_path = Path(str(path) + ".manifest.json")
 
             self.assertEqual(
                 tuple(map(deterministic_result, parallel)),
@@ -64,6 +65,7 @@ class ParallelSelfPlayTests(unittest.TestCase):
                 dataset.metadata["samples"],
                 len(dataset.samples),
             )
+            self.assertTrue(manifest_path.exists())
             self.assertEqual(
                 list(Path(directory).glob(".training.bin.*")),
                 [],

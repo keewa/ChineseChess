@@ -24,7 +24,7 @@ from .layout import (
     ROOK,
     square,
 )
-from .nnue import NNUEEvaluator, load_model
+from .nnue import FEATURE_VERSION, NNUEEvaluator, load_model
 from .openings import Opening, load_openings, opening_position
 from .position import Move, Position, START_FEN
 from .rules import (
@@ -37,12 +37,14 @@ from .rules import (
 )
 from .search import search
 from .training_data import (
+    FORMAT_VERSION,
     OUTCOME_DRAW,
     OUTCOME_LOSS,
     OUTCOME_WIN,
     TrainingSample,
     TrainingDataReader,
     deduplicate_samples,
+    write_dataset_manifest,
     write_training_data,
 )
 
@@ -959,6 +961,10 @@ def play_games_parallel(
                 deduplicate_samples(training_samples(records)),
                 metadata,
             )
+            write_dataset_manifest(
+                training_output,
+                sample_count,
+            )
         return records
 
     schedule = build_game_schedule(
@@ -1031,6 +1037,10 @@ def play_games_parallel(
                 shard_paths,
                 training_output,
                 metadata,
+            )
+            write_dataset_manifest(
+                training_output,
+                sample_count,
             )
         return records
     finally:
@@ -1278,6 +1288,9 @@ def training_metadata(
         "search_profile": TRAINING_SEARCH_PROFILE,
         "evaluator": BASELINE_EVALUATOR.identifier,
         "ruleset": RULESET_SIMPLIFIED,
+        "data_format_version": FORMAT_VERSION,
+        "feature_version": FEATURE_VERSION,
+        "dedup_key": "piece_bitboards_and_side_to_move",
         "score_unit": "centipawn",
         "score_perspective": "side_to_move",
         "outcome_perspective": "side_to_move",
@@ -1531,17 +1544,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.mode,
                 selected_splits,
             )
-        sample_count = (
-            TrainingDataReader(args.dump_training_data).metadata["samples"]
-            if args.dump_training_data is not None
-            else None
-        )
+        sample_count = None
+        training_report = None
+        if args.dump_training_data is not None:
+            sample_count = TrainingDataReader(
+                args.dump_training_data
+            ).metadata["samples"]
+            manifest_path = Path(
+                str(args.dump_training_data) + ".manifest.json"
+            )
+            training_report = json.loads(
+                manifest_path.read_text(encoding="utf-8")
+            )
     except (OSError, RuntimeError, ValueError) as exc:
         print("error: {}".format(exc), file=sys.stderr)
         return 2
     summary = summarize(records)
     if sample_count is not None:
         summary["training_samples"] = sample_count
+        summary["training_data"] = training_report
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 

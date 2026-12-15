@@ -1,4 +1,5 @@
 import io
+import json
 import struct
 import tempfile
 import unittest
@@ -28,6 +29,7 @@ from chinese_chess.training_data import (
     TrainingSample,
     deduplicate_samples,
     read_training_data,
+    sha256_file,
     write_training_data,
 )
 
@@ -234,6 +236,10 @@ class TrainingDataTests(unittest.TestCase):
                 )
 
             dataset = read_training_data(path)
+            manifest_path = Path(str(path) + ".manifest.json")
+            manifest = json.loads(
+                manifest_path.read_text(encoding="utf-8")
+            )
             self.assertEqual(exit_code, 0)
             self.assertEqual(len(dataset.samples), 1)
             self.assertEqual(dataset.metadata["samples"], 1)
@@ -248,6 +254,21 @@ class TrainingDataTests(unittest.TestCase):
             self.assertIn(
                 "central_cannon_exchange",
                 dataset.metadata["opening_splits"],
+            )
+            self.assertEqual(manifest["data_file"], path.name)
+            self.assertEqual(manifest["records"], 1)
+            self.assertEqual(
+                manifest["raw_records_before_dedup"],
+                1,
+            )
+            self.assertEqual(manifest["file_bytes"], path.stat().st_size)
+            self.assertEqual(
+                manifest["sha256"],
+                sha256_file(path),
+            )
+            self.assertEqual(
+                manifest["generation"]["feature_version"],
+                1,
             )
             self.assertIn('"training_samples": 1', output.getvalue())
 
