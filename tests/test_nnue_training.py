@@ -1,4 +1,8 @@
 import io
+import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -430,6 +434,121 @@ class NNUETrainingTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(mismatch, 2)
+
+    def test_resume_matches_with_explicit_single_thread_blas(self):
+        train_sample = training_sample(300, 1)
+        validation_sample = training_sample(-200, -1)._replace(
+            opening_id="opening-validation",
+            game_id="validation-game",
+        )
+        metadata = {
+            "opening_splits": {
+                "opening-a": "train",
+                "opening-validation": "validation",
+            }
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_path = root / "data.bin"
+            continuous_path = root / "continuous.npz"
+            resumed_path = root / "resumed.npz"
+            checkpoint_path = root / "training.npz"
+            write_training_data(
+                data_path,
+                [train_sample, validation_sample],
+                metadata,
+            )
+            environment = os.environ.copy()
+            environment.update(
+                {
+                    "OMP_NUM_THREADS": "1",
+                    "OPENBLAS_NUM_THREADS": "1",
+                    "MKL_NUM_THREADS": "1",
+                    "NUMEXPR_NUM_THREADS": "1",
+                }
+            )
+
+            def run(*arguments):
+                completed = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "chinese_chess.nnue.training",
+                        "--data",
+                        str(data_path),
+                        "--allow-small-validation",
+                        *arguments,
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=environment,
+                    timeout=60,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                return json.loads(completed.stdout)
+
+            continuous_log = run(
+                "--output",
+                str(continuous_path),
+                "--epochs",
+                "3",
+                "--batch-size",
+                "2",
+                "--learning-rate",
+                "0.002",
+                "--seed",
+                "11",
+            )
+            run(
+                "--output",
+                str(root / "first.npz"),
+                "--checkpoint",
+                str(checkpoint_path),
+                "--epochs",
+                "1",
+                "--batch-size",
+                "2",
+                "--learning-rate",
+                "0.002",
+                "--seed",
+                "11",
+                "--save-every",
+                "1",
+            )
+            resumed_log = run(
+                "--resume",
+                str(checkpoint_path),
+                "--output",
+                str(resumed_path),
+                "--epochs",
+                "3",
+            )
+
+            continuous = load_model(continuous_path)
+            resumed = load_model(resumed_path)
+            for name in continuous.parameters():
+                np.testing.assert_allclose(
+                    resumed.parameters()[name],
+                    continuous.parameters()[name],
+                    rtol=0.0,
+                    atol=1e-6,
+                )
+            for first, second in zip(
+                continuous_log["epochs"],
+                resumed_log["epochs"],
+            ):
+                self.assertAlmostEqual(
+                    first["train_post_epoch"]["total_loss"],
+                    second["train_post_epoch"]["total_loss"],
+                    delta=1e-6,
+                )
+                self.assertAlmostEqual(
+                    first["validation"]["total_loss"],
+                    second["validation"]["total_loss"],
+                    delta=1e-6,
+                )
 
 
 if __name__ == "__main__":
