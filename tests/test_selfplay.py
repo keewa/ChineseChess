@@ -8,6 +8,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from chinese_chess.layout import RED
+from chinese_chess.openings import (
+    load_openings,
+    load_single_opening,
+    opening_position,
+)
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.rules import (
     LONG_CHECK_LOSS,
@@ -32,12 +37,10 @@ from chinese_chess.selfplay import (
     _build_parser,
     _developed_major_count,
     _material_score,
-    _opening_position,
     build_game_schedule,
     build_report,
     formal_records,
     generate_synthetic_openings,
-    load_openings,
     main,
     play_game,
     select_openings,
@@ -241,11 +244,11 @@ class SelfPlayTests(unittest.TestCase):
             Path(__file__).resolve().parent.parent
             / "data"
             / "openings"
-            / "wxf_real_openings.json"
+            / "wxf_real"
         )
         openings = load_openings(path)
         final_positions = {
-            _opening_position(opening).fen() for opening in openings
+            opening_position(opening).fen() for opening in openings
         }
 
         self.assertEqual(len(openings), 100)
@@ -275,7 +278,7 @@ class SelfPlayTests(unittest.TestCase):
             Path(__file__).resolve().parent.parent
             / "data"
             / "openings"
-            / "wxf_real_openings.json"
+            / "wxf_real"
         )
 
         openings = select_openings(path, 5, 17)
@@ -304,6 +307,28 @@ class SelfPlayTests(unittest.TestCase):
             ],
         )
 
+    def test_single_opening_loader_rejects_multi_game_files(self):
+        path = (
+            Path(__file__).resolve().parent.parent
+            / "data"
+            / "openings"
+            / "wxf_real"
+            / "wxf_real_001.json"
+        )
+        opening = load_single_opening(path)
+        self.assertEqual(opening.name, "wxf_real_001")
+
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "bundle.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["openings"].append(
+                json.loads(json.dumps(data["openings"][0]))
+            )
+            data["openings"][1]["name"] = "second"
+            bundle.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "单局"):
+                load_single_opening(bundle)
+
     def test_synthetic_openings_are_legal_balanced_and_reproducible(self):
         first = generate_synthetic_openings(12, seed=17)
         second = generate_synthetic_openings(12, seed=17)
@@ -311,7 +336,7 @@ class SelfPlayTests(unittest.TestCase):
         self.assertEqual(first, second)
         final_fens = set()
         for opening in first:
-            position = _opening_position(opening)
+            position = opening_position(opening)
             final_fens.add(position.fen())
             self.assertEqual(opening.source, "synthetic_filtered")
             self.assertIn(len(opening.moves), (8, 9, 10, 11))

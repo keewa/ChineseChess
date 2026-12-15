@@ -11,6 +11,7 @@ from .diagnostics import SearchTrace, build_diagnostic_report
 from .engine_client import EngineClient, EngineEvent
 from .layout import BLACK, BOARD_HEIGHT, BOARD_WIDTH, PIECES_PER_SIDE, RED
 from .notation import ChineseMove, translate_move, translate_move_sequence
+from .openings import Opening, load_single_opening
 from .position import Move, Position, START_FEN
 from .rules import (
     GAME_REPETITION_LIMIT,
@@ -93,6 +94,12 @@ SCORE_BLACK_BG = PANEL_ELEVATED
 SCORE_BLACK_TEXT = TEXT
 SCORE_EVEN_BG = (224, 219, 211)
 APP_ICON_PATH = Path(__file__).resolve().parent.parent / "assets" / "app-icon.png"
+DEFAULT_OPENINGS_DIR = (
+    Path(__file__).resolve().parent.parent
+    / "data"
+    / "openings"
+    / "wxf_real"
+)
 
 
 def _font(size: int, bold: bool = False) -> pygame.font.Font:
@@ -158,6 +165,40 @@ def _copy_to_clipboard(text: str) -> bool:
         return True
     except Exception:
         return False
+    finally:
+        if root is not None:
+            root.destroy()
+
+
+def _choose_game_file() -> Optional[Path]:
+    root = None
+    try:
+        import tkinter
+        from tkinter import filedialog
+
+        root = tkinter.Tk()
+        root.withdraw()
+        try:
+            root.attributes("-topmost", True)
+        except Exception:
+            pass
+        initial_directory = (
+            DEFAULT_OPENINGS_DIR
+            if DEFAULT_OPENINGS_DIR.is_dir()
+            else APP_ICON_PATH.parent.parent
+        )
+        selected = filedialog.askopenfilename(
+            parent=root,
+            title="载入对局",
+            initialdir=str(initial_directory),
+            filetypes=(
+                ("对局 JSON", "*.json"),
+                ("所有文件", "*.*"),
+            ),
+        )
+        return Path(selected) if selected else None
+    except Exception:
+        return None
     finally:
         if root is not None:
             root.destroy()
@@ -296,7 +337,14 @@ class ChessApp:
             112,
             CONTROL_HEIGHT,
         )
+        self.load_button = pygame.Rect(
+            PANEL_LEFT + 132,
+            CONTROL_TOP,
+            82,
+            CONTROL_HEIGHT,
+        )
         self.copy_button_text = "复制诊断"
+        self.loaded_game: Optional[Opening] = None
         self.reset_game()
 
     def reset_game(self) -> None:
@@ -320,7 +368,89 @@ class ChessApp:
         self.current_search_trace: Optional[SearchTrace] = None
         self.redo_stack: List[_GameSnapshot] = []
         self.copy_button_text = "复制诊断"
+        self.loaded_game = None
         self.status = "红方走棋"
+
+    def load_game_file(self, path: Optional[Path] = None) -> bool:
+        selected = _choose_game_file() if path is None else path
+        if selected is None:
+            return False
+        try:
+            opening = load_single_opening(selected)
+            self._load_opening(opening)
+        except (OSError, ValueError) as exc:
+            self.status = "载入失败：{}".format(exc)
+            return False
+        return True
+
+    def _load_opening(self, opening: Opening) -> None:
+        if Position.from_fen(opening.fen).fen() != START_FEN:
+            raise ValueError("首版只支持标准初始局面")
+
+        position = Position.from_fen(START_FEN)
+        rule_history = RuleHistory(position)
+        coordinates = []
+        notation = []
+        last_move: Optional[Move] = None
+        for coordinate in opening.moves:
+            move = next(
+                (
+                    candidate
+                    for candidate in position.legal_moves()
+                    if candidate.coordinate() == coordinate
+                ),
+                None,
+            )
+            if move is None:
+                raise ValueError("非法着法：{}".format(coordinate))
+            notation.append(translate_move(position, coordinate))
+            captured = position.piece_at(move.to_square)
+            position.push(move)
+            rule_history.record_move(
+                position,
+                move,
+                captured,
+            )
+            coordinates.append(coordinate)
+            last_move = move
+
+        legal_moves = position.legal_moves()
+        if not legal_moves:
+            decision = RuleDecision(NO_LEGAL_MOVES, position.side)
+        else:
+            decision = judge_simplified_rules(
+                position,
+                rule_history,
+                GAME_REPETITION_LIMIT,
+            )
+
+        self.engine.cancel_search()
+        self.position = position
+        self.rule_history = rule_history
+        self.rule_set = RULESET_SIMPLIFIED
+        self.rule_decision = decision
+        self.game_over = decision is not None
+        self.legal_moves = legal_moves
+        self.history = coordinates
+        self.history_notation = notation
+        self.selected = None
+        self.selected_targets = []
+        self.last_move = last_move
+        self.awaiting_engine = False
+        self.engine_info = {}
+        self.search_root_fen = position.fen()
+        self.search_side = position.side
+        self.search_traces = []
+        self.current_search_trace = None
+        self.redo_stack = []
+        self.copy_button_text = "复制诊断"
+        self.loaded_game = opening
+        if decision is not None:
+            self.status = self._rule_status(decision)
+        elif position.side == RED:
+            self.status = "已载入：{} · 红方走棋".format(opening.name)
+        else:
+            self._start_engine_search()
 
     def undo_move(self) -> None:
         if not self.history:
@@ -641,6 +771,8 @@ class ChessApp:
                     self.undo_move()
             elif event.key == pygame.K_y and event.mod & pygame.KMOD_CTRL:
                 self.redo_move()
+            elif event.key == pygame.K_o and event.mod & pygame.KMOD_CTRL:
+                self.load_game_file()
             elif event.key == pygame.K_SPACE and self.awaiting_engine:
                 self.status = "正在停止搜索"
                 self.engine.cancel_search()
@@ -653,6 +785,9 @@ class ChessApp:
                 return
             if self.reset_button.collidepoint(event.pos):
                 self.reset_game()
+                return
+            if self.load_button.collidepoint(event.pos):
+                self.load_game_file()
                 return
             if self.stop_button.collidepoint(event.pos) and self.awaiting_engine:
                 self.status = "正在停止搜索"
@@ -1000,6 +1135,7 @@ class ChessApp:
             title,
             title.get_rect(midleft=(PANEL_LEFT, HEADER_CENTER)),
         )
+        self._draw_button(self.load_button, "载入")
         self._draw_sound_control()
         self._draw_label("状态", self.status, 96)
         if self.engine_info:

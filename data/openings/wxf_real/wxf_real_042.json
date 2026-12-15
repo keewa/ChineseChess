@@ -1,0 +1,46 @@
+{
+  "provenance": {
+    "dataset": "World Xiangqi Federation public game records, ICCS edition",
+    "index_repository": "https://github.com/CGLemon/chinese-chess-PGN",
+    "index_repository_commit": "ebbc112c89e70551d1904a7b9f06aeec85f33eb7",
+    "original_source": "https://drive.google.com/drive/folders/1NScafJyq3qVG7HO77U_4rVQJxbyRKe0O",
+    "mirror_repository": "https://github.com/jxsword/qp-corpus",
+    "mirror_repository_commit": "2d9e6d3b8a1f2537c682ca4ccb2e54268f28219b",
+    "source_file": "CGLemon-PGN/wxf/ICCS/WXF-41743games.pgns",
+    "source_file_sha256": "EB2CAD4145BA43F6EE58E80DACA1CE96B1395C06B076718AA4D47F401A49643C",
+    "license_note": "The original WXF/CGLemon source does not declare an explicit data license; retain attribution and verify redistribution terms before publishing.",
+    "selection": "first 10000 indexed games; 12 legal plies from standard start; unique final positions; stratified by opening family",
+    "family_counts": {
+      "central_cannon_vs_screen_horse": 25,
+      "central_cannon_other": 10,
+      "immortal_guide": 20,
+      "flying_elephant": 15,
+      "horse_opening": 12,
+      "cross_palace_cannon": 9,
+      "advisor_corner_cannon": 9
+    }
+  },
+  "openings": [
+    {
+      "name": "wxf_real_042",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 2681; Event=Asian xiangqi Championship; Date=-; Red=Malaysia East PHAN Kiat; Black=Brunei CHIN Boon Chin; Result=1-0",
+      "family": "immortal_guide",
+      "fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
+      "moves": [
+        "c3c4",
+        "c9e7",
+        "b0c2",
+        "h7f7",
+        "c2d4",
+        "b9d8",
+        "b2d2",
+        "i9i8",
+        "h0g2",
+        "g6g5",
+        "i0h0",
+        "h9i7"
+      ]
+    }
+  ]
+}

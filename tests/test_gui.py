@@ -1,5 +1,8 @@
+import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -17,9 +20,19 @@ from chinese_chess.gui import (
     ChessApp,
 )
 from chinese_chess.diagnostics import SearchTrace
-from chinese_chess.layout import BLACK
+from chinese_chess.layout import BLACK, BOARD_WIDTH
 from chinese_chess.engine_client import EngineEvent
+from chinese_chess.openings import load_single_opening, opening_position
 from chinese_chess.position import START_FEN
+
+
+REAL_OPENING_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "data"
+    / "openings"
+    / "wxf_real"
+    / "wxf_real_001.json"
+)
 
 
 class FakeEngine:
@@ -421,6 +434,140 @@ class GuiTests(unittest.TestCase):
             self.assertIn("position startpos moves e3e4", copied)
             self.assertIn("bestmove: <searching>", copied)
             self.assertIn("info depth 1 score 0 nodes 12", copied)
+        finally:
+            app.engine.close()
+
+    def test_load_real_opening_restores_history_and_accepts_next_move(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            opening = load_single_opening(REAL_OPENING_PATH)
+            with patch(
+                "chinese_chess.gui._choose_game_file",
+                return_value=REAL_OPENING_PATH,
+            ):
+                self.assertTrue(app.load_game_file())
+
+            self.assertEqual(
+                app.position.fen(),
+                opening_position(opening).fen(),
+            )
+            self.assertEqual(tuple(app.history), opening.moves)
+            self.assertEqual(len(app.history_notation), 12)
+            self.assertEqual(app.position.side_text, "w")
+            self.assertFalse(app.game_over)
+            self.assertFalse(app.awaiting_engine)
+            self.assertIn("wxf_real_001", app.status)
+
+            move = app.legal_moves[0]
+            app.handle_square_click(
+                move.from_square // BOARD_WIDTH,
+                move.from_square % BOARD_WIDTH,
+            )
+            app.handle_square_click(
+                move.to_square // BOARD_WIDTH,
+                move.to_square % BOARD_WIDTH,
+            )
+
+            self.assertEqual(len(app.history), 13)
+            self.assertEqual(
+                engine.started[-1][0],
+                tuple(app.history),
+            )
+        finally:
+            app.engine.close()
+
+    def test_load_black_to_move_starts_engine(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "one_move.json"
+                path.write_text(
+                    json.dumps(
+                        {
+                            "openings": [
+                                {
+                                    "name": "one_move",
+                                    "source": "test",
+                                    "moves": ["h2e2"],
+                                }
+                            ]
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                with patch(
+                    "chinese_chess.gui._choose_game_file",
+                    return_value=path,
+                ):
+                    self.assertTrue(app.load_game_file())
+
+            self.assertEqual(app.history, ["h2e2"])
+            self.assertTrue(app.awaiting_engine)
+            self.assertEqual(engine.started[-1][0], ("h2e2",))
+        finally:
+            app.engine.close()
+
+    def test_bad_load_keeps_current_game_unchanged(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            before = (
+                app.position.fen(),
+                list(app.history),
+                app.awaiting_engine,
+            )
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "bundle.json"
+                path.write_text(
+                    json.dumps(
+                        {
+                            "openings": [
+                                {"name": "a", "moves": []},
+                                {"name": "b", "moves": []},
+                            ]
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                with patch(
+                    "chinese_chess.gui._choose_game_file",
+                    return_value=path,
+                ):
+                    self.assertFalse(app.load_game_file())
+
+            self.assertEqual(
+                (
+                    app.position.fen(),
+                    list(app.history),
+                    app.awaiting_engine,
+                ),
+                before,
+            )
+            self.assertIn("载入失败", app.status)
+        finally:
+            app.engine.close()
+
+    def test_load_button_opens_file_picker(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            with patch(
+                "chinese_chess.gui._choose_game_file",
+                return_value=None,
+            ) as picker:
+                app.handle_event(
+                    pygame.event.Event(
+                        pygame.MOUSEBUTTONDOWN,
+                        button=1,
+                        pos=app.load_button.center,
+                    )
+                )
+
+            picker.assert_called_once()
         finally:
             app.engine.close()
 

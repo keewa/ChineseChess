@@ -20,6 +20,7 @@ from .layout import (
     ROOK,
     square,
 )
+from .openings import Opening, load_openings, opening_position
 from .position import Move, Position, START_FEN
 from .rules import (
     GAME_REPETITION_LIMIT,
@@ -30,15 +31,6 @@ from .rules import (
     judge_simplified_rules,
 )
 from .search import search
-
-
-class Opening(NamedTuple):
-    name: str
-    moves: Tuple[str, ...]
-    fen: str = START_FEN
-    source: str = "builtin"
-    reference: str = ""
-    family: str = ""
 
 
 class GameSetup(NamedTuple):
@@ -209,75 +201,6 @@ def _copy_position(position: Position) -> Position:
     return Position.from_fen(position.fen())
 
 
-def _opening_position(opening: Opening) -> Position:
-    position = Position.from_fen(opening.fen)
-    for coordinate in opening.moves:
-        move = next(
-            (
-                candidate
-                for candidate in position.legal_moves()
-                if candidate.coordinate() == coordinate
-            ),
-            None,
-        )
-        if move is None:
-            raise ValueError(
-                "illegal opening move {} in {}".format(
-                    coordinate,
-                    opening.name,
-                )
-            )
-        position.push(move)
-    return position
-
-
-def load_openings(path: Path) -> Tuple[Opening, ...]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    items = data.get("openings") if isinstance(data, dict) else data
-    if not isinstance(items, list) or not items:
-        raise ValueError("openings file must contain a non-empty list")
-
-    openings = []
-    names = set()
-    for item in items:
-        if not isinstance(item, dict):
-            raise ValueError("each opening must be an object")
-        name = item.get("name")
-        fen = item.get("fen", START_FEN)
-        moves = item.get("moves", ())
-        source = item.get("source", "file")
-        reference = item.get("reference", "")
-        family = item.get("family", "")
-        if not isinstance(name, str) or not name:
-            raise ValueError("each opening requires a non-empty name")
-        if name in names:
-            raise ValueError("duplicate opening name: {}".format(name))
-        if not isinstance(fen, str):
-            raise ValueError("opening FEN must be a string")
-        if not isinstance(source, str) or not source:
-            raise ValueError("opening source must be a non-empty string")
-        if not isinstance(reference, str):
-            raise ValueError("opening reference must be a string")
-        if not isinstance(family, str):
-            raise ValueError("opening family must be a string")
-        if not isinstance(moves, list) or not all(
-            isinstance(move, str) for move in moves
-        ):
-            raise ValueError("opening moves must be a list of strings")
-        opening = Opening(
-            name,
-            tuple(moves),
-            fen,
-            source,
-            reference,
-            family,
-        )
-        _opening_position(opening)
-        openings.append(opening)
-        names.add(name)
-    return tuple(openings)
-
-
 def _material_score(position: Position, color: int) -> int:
     base = color * PIECES_PER_SIDE
     return sum(
@@ -424,10 +347,10 @@ def build_game_schedule(
     round_number = 1
     while len(schedule) < games:
         for opening in openings:
-            opening_position = _opening_position(opening)
+            current_position = opening_position(opening)
             for variant, scheduled_position, game_red, game_black in (
-                ("standard", opening_position, red_config, black_config),
-                ("swapped", opening_position, black_config, red_config),
+                ("standard", current_position, red_config, black_config),
+                ("swapped", current_position, black_config, red_config),
             ):
                 setup = GameSetup(
                     "r{}-{}-{}".format(
@@ -994,7 +917,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--openings-file",
         type=Path,
-        help="JSON list of named FEN and optional coordinate move prefixes",
+        help="opening JSON file or directory of single-game JSON files",
     )
     parser.add_argument(
         "--synthetic-openings",
