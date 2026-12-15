@@ -26,6 +26,9 @@ class DiagnosticReportTests(unittest.TestCase):
             search_depth=5,
             time_limit=1.5,
             traces=[trace],
+            rule_set="simplified_anti_repetition_v1",
+            rule_reason="long_check_loss",
+            rule_loser=0,
         )
 
         self.assertIn("fen: {}".format(position.fen()), report)
@@ -40,6 +43,8 @@ class DiagnosticReportTests(unittest.TestCase):
             report,
         )
         self.assertIn("    bestmove: b7b0", report)
+        self.assertIn("  set: simplified_anti_repetition_v1", report)
+        self.assertIn("  loser: red", report)
 
     def test_report_marks_an_active_search_and_an_empty_history(self):
         position = Position.from_fen(START_FEN)

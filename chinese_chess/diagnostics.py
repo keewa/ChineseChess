@@ -44,6 +44,9 @@ def build_diagnostic_report(
     time_limit: float,
     traces: Sequence[SearchTrace],
     current_trace: Optional[SearchTrace] = None,
+    rule_set: Optional[str] = None,
+    rule_reason: Optional[str] = None,
+    rule_loser: Optional[int] = None,
 ) -> str:
     side_names = ("red", "black")
     position_command = "position startpos"
@@ -73,6 +76,18 @@ def build_diagnostic_report(
             )
     else:
         lines.append("  none")
+
+    if rule_set is not None:
+        lines.extend(
+            (
+                "rules:",
+                "  set: {}".format(rule_set),
+                "  termination: {}".format(rule_reason or "none"),
+                "  loser: {}".format(
+                    side_names[rule_loser] if rule_loser is not None else "none"
+                ),
+            )
+        )
 
     lines.append("searches:")
     all_traces = list(traces)

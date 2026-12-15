@@ -82,6 +82,7 @@ class UcciProcessTests(unittest.TestCase):
     def test_iteration_reports_use_cumulative_nodes(self):
         output = io.StringIO()
         engine = UcciEngine(io.StringIO(), output)
+        engine.set_position(["startpos", "moves", "h0g2"])
 
         def fake_search(
             position,
@@ -89,7 +90,9 @@ class UcciProcessTests(unittest.TestCase):
             deadline=None,
             stop_requested=None,
             on_iteration=None,
+            rule_history=None,
         ):
+            self.assertEqual(len(rule_history), 1)
             on_iteration(IterationInfo(1, 5, 100, ()))
             on_iteration(IterationInfo(2, 8, 50, ()))
             return SearchResult(None, 8, 2, 150, (), ())

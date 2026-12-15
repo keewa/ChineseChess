@@ -12,6 +12,18 @@ from .engine_client import EngineClient, EngineEvent
 from .layout import BLACK, BOARD_HEIGHT, BOARD_WIDTH, PIECES_PER_SIDE, RED
 from .notation import ChineseMove, translate_move, translate_move_sequence
 from .position import Move, Position, START_FEN
+from .rules import (
+    GAME_REPETITION_LIMIT,
+    LONG_CHECK_LOSS,
+    MUTUAL_CHECK_DRAW,
+    NATURAL_LIMIT_DRAW,
+    NO_LEGAL_MOVES,
+    REPETITION_DRAW,
+    RULESET_SIMPLIFIED,
+    RuleDecision,
+    RuleHistory,
+    judge_simplified_rules,
+)
 from .search import MATE_SCORE
 from .layout import iter_bits
 from .sound import SoundBank
@@ -161,6 +173,8 @@ class _GameSnapshot(NamedTuple):
     search_traces: Tuple[SearchTrace, ...]
     status: str
     awaiting_engine: bool
+    rule_decision: Optional[RuleDecision]
+    game_over: bool
 
 
 class ChessApp:
@@ -288,6 +302,10 @@ class ChessApp:
     def reset_game(self) -> None:
         self.engine.cancel_search()
         self.position = Position.from_fen(START_FEN)
+        self.rule_history = RuleHistory(self.position)
+        self.rule_set = RULESET_SIMPLIFIED
+        self.rule_decision: Optional[RuleDecision] = None
+        self.game_over = False
         self.legal_moves = self.position.legal_moves()
         self.history: List[str] = []
         self.history_notation: List[ChineseMove] = []
@@ -337,6 +355,9 @@ class ChessApp:
             history.append(coordinate)
 
         self.position = position
+        self.rule_history = RuleHistory.from_fen(START_FEN, history)
+        self.rule_decision = None
+        self.game_over = False
         self.legal_moves = position.legal_moves()
         self.history = history
         self.history_notation = notation
@@ -366,6 +387,8 @@ class ChessApp:
             tuple(self.search_traces),
             self.status,
             self.awaiting_engine,
+            self.rule_decision,
+            self.game_over,
         )
 
     def redo_move(self) -> None:
@@ -373,6 +396,12 @@ class ChessApp:
             return
         snapshot = self.redo_stack.pop()
         self.position = Position.from_fen(snapshot.position_fen)
+        self.rule_history = RuleHistory.from_fen(
+            START_FEN,
+            snapshot.history,
+        )
+        self.rule_decision = snapshot.rule_decision
+        self.game_over = snapshot.game_over
         self.legal_moves = self.position.legal_moves()
         self.history = list(snapshot.history)
         self.history_notation = list(snapshot.notation)
@@ -392,7 +421,7 @@ class ChessApp:
             self.status = snapshot.status
 
     def handle_square_click(self, row: int, col: int) -> None:
-        if self.awaiting_engine or self.position.side != RED:
+        if self.game_over or self.awaiting_engine or self.position.side != RED:
             return
         clicked_index = row * BOARD_WIDTH + col
         for move in self.selected_targets:
@@ -414,23 +443,62 @@ class ChessApp:
 
     def _play_human_move(self, move: Move) -> None:
         self.redo_stack.clear()
-        captured = self.position.piece_at(move.to_square) is not None
+        captured_piece = self.position.piece_at(move.to_square)
         notation = translate_move(self.position, move.coordinate())
         self.position.push(move)
+        self.rule_history.record_move(
+            self.position,
+            move,
+            captured_piece,
+        )
         self.history.append(move.coordinate())
         self.history_notation.append(notation)
         self.last_move = move
         self.selected = None
         self.selected_targets = []
-        self.legal_moves = self.position.legal_moves()
-
-        if not self.legal_moves:
-            self.sound.play("win")
-            self.awaiting_engine = False
-            self.status = "黑方无合法着法，红胜"
+        if self._evaluate_after_move():
             return
-        self.sound.play("capture" if captured else "move")
+        self.sound.play("capture" if captured_piece is not None else "move")
         self._start_engine_search()
+
+    def _side_name(self, side: int) -> str:
+        return "红方" if side == RED else "黑方"
+
+    def _rule_status(self, decision: RuleDecision) -> str:
+        if decision.reason == NO_LEGAL_MOVES:
+            winner = decision.loser ^ 1
+            return "{}无合法着法，{}胜".format(
+                self._side_name(decision.loser),
+                self._side_name(winner),
+            )
+        if decision.reason == LONG_CHECK_LOSS:
+            return "{}长将，判负".format(self._side_name(decision.loser))
+        if decision.reason == MUTUAL_CHECK_DRAW:
+            return "双方长将，和棋"
+        if decision.reason == NATURAL_LIMIT_DRAW:
+            return "连续六十回合无吃子，和棋"
+        if decision.reason == REPETITION_DRAW:
+            return "重复局面，和棋"
+        return decision.reason
+
+    def _evaluate_after_move(self) -> bool:
+        self.legal_moves = self.position.legal_moves()
+        if not self.legal_moves:
+            decision = RuleDecision(NO_LEGAL_MOVES, self.position.side)
+        else:
+            decision = judge_simplified_rules(
+                self.position,
+                self.rule_history,
+                GAME_REPETITION_LIMIT,
+            )
+        if decision is None:
+            return False
+        self.rule_decision = decision
+        self.game_over = True
+        self.awaiting_engine = False
+        self.status = self._rule_status(decision)
+        self.sound.play("win")
+        return True
 
     def _start_engine_search(self) -> None:
         self.awaiting_engine = True
@@ -485,9 +553,14 @@ class ChessApp:
         self._finish_current_search(event)
         parts = event.line.split()
         if len(parts) < 2 or parts[1] == "none":
-            self.sound.play("win")
+            self.rule_decision = RuleDecision(
+                NO_LEGAL_MOVES,
+                self.position.side,
+            )
+            self.game_over = True
             self.awaiting_engine = False
-            self.status = "红方无合法着法，黑胜"
+            self.status = self._rule_status(self.rule_decision)
+            self.sound.play("win")
             return
 
         coordinate = parts[1]
@@ -500,20 +573,22 @@ class ChessApp:
             self.status = "引擎返回了非法着法：{}".format(coordinate)
             return
 
-        captured = self.position.piece_at(move.to_square) is not None
+        captured_piece = self.position.piece_at(move.to_square)
         notation = translate_move(self.position, coordinate)
         self.position.push(move)
+        self.rule_history.record_move(
+            self.position,
+            move,
+            captured_piece,
+        )
         self.history.append(coordinate)
         self.history_notation.append(notation)
         self.last_move = move
-        self.legal_moves = self.position.legal_moves()
         self.awaiting_engine = False
-        if self.legal_moves:
-            self.sound.play("capture" if captured else "move")
-            self.status = "红方走棋"
-        else:
-            self.sound.play("win")
-            self.status = "红方无合法着法，黑胜"
+        if self._evaluate_after_move():
+            return
+        self.sound.play("capture" if captured_piece is not None else "move")
+        self.status = "红方走棋"
 
     def _set_sound_style(self, style: str) -> None:
         if style not in self.sound_styles:
@@ -531,6 +606,17 @@ class ChessApp:
             self.time_limit,
             self.search_traces,
             self.current_search_trace,
+            rule_set=self.rule_set,
+            rule_reason=(
+                self.rule_decision.reason
+                if self.rule_decision is not None
+                else None
+            ),
+            rule_loser=(
+                self.rule_decision.loser
+                if self.rule_decision is not None
+                else None
+            ),
         )
 
     def copy_diagnostics(self) -> str:

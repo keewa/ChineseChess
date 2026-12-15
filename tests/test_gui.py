@@ -235,6 +235,41 @@ class GuiTests(unittest.TestCase):
         finally:
             app.engine.close()
 
+    def test_third_repetition_ends_the_game_and_redo_restores_it(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            def play_cycle():
+                app.handle_square_click(0, 7)
+                app.handle_square_click(2, 6)
+                app._apply_engine_bestmove(
+                    EngineEvent("bestmove", "bestmove h9g7")
+                )
+                app.handle_square_click(2, 6)
+                app.handle_square_click(0, 7)
+                app._apply_engine_bestmove(
+                    EngineEvent("bestmove", "bestmove g7h9")
+                )
+
+            play_cycle()
+            self.assertFalse(app.game_over)
+            play_cycle()
+
+            self.assertTrue(app.game_over)
+            self.assertEqual(app.rule_decision.reason, "repetition_draw")
+            self.assertEqual(app.status, "重复局面，和棋")
+            self.assertEqual(len(app.rule_history), 8)
+            self.assertIn("set: simplified_anti_repetition_v1", app.diagnostic_report())
+
+            app.undo_move()
+            self.assertFalse(app.game_over)
+            self.assertIsNone(app.rule_decision)
+            app.redo_move()
+            self.assertTrue(app.game_over)
+            self.assertEqual(app.rule_decision.reason, "repetition_draw")
+        finally:
+            app.engine.close()
+
     def test_iteration_metrics_use_per_layer_deltas_and_full_totals(self):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)

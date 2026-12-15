@@ -6,6 +6,7 @@ import time
 from typing import IO, List, Optional, Sequence, Tuple
 
 from .position import Move, Position, START_FEN
+from .rules import RuleHistory
 from .search import IterationInfo, SearchResult, search
 
 
@@ -14,6 +15,7 @@ class UcciEngine:
         self.input = input_stream
         self.output = output_stream
         self.position = Position.from_fen(START_FEN)
+        self.rule_history = RuleHistory(self.position)
         self.use_milliseconds = True
         self.stop_event = threading.Event()
         self.search_thread: Optional[threading.Thread] = None
@@ -52,6 +54,7 @@ class UcciEngine:
                 self.stop_search()
                 self.wait_for_search()
             self.position = Position.from_fen(START_FEN)
+            self.rule_history = RuleHistory(self.position)
         elif command == "position":
             if self.search_thread and self.search_thread.is_alive():
                 return
@@ -106,13 +109,17 @@ class UcciEngine:
 
         try:
             position = Position.from_fen(fen)
+            history = RuleHistory(position)
             for coordinate in moves:
                 move = self.find_legal_move(position, coordinate)
+                captured = position.piece_at(move.to_square)
                 position.push(move)
+                history.record_move(position, move, captured)
         except ValueError as exc:
             self.write("info string error: {}".format(exc))
             return
         self.position = position
+        self.rule_history = history
 
     def find_legal_move(self, position: Position, coordinate: str) -> Move:
         for move in position.legal_moves():
@@ -172,6 +179,7 @@ class UcciEngine:
             return
 
         snapshot = Position.from_fen(self.position.fen())
+        history_snapshot = self.rule_history.copy()
         self.stop_event.clear()
         self.search_started = time.perf_counter()
         reported_nodes = 0
@@ -198,6 +206,7 @@ class UcciEngine:
                 deadline=deadline,
                 stop_requested=self.stop_event.is_set,
                 on_iteration=on_iteration,
+                rule_history=history_snapshot,
             )
             self.write_bestmove(result)
 
