@@ -36,7 +36,7 @@ SCORE_LOSS_WEIGHT = 0.5
 DEFAULT_EPOCHS = 20
 DEFAULT_BATCH_SIZE = 32
 DEFAULT_LEARNING_RATE = 0.001
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
 
 
 class SplitSamples(NamedTuple):
@@ -310,6 +310,7 @@ def evaluate_samples(
     count = len(samples)
     return {
         "samples": count,
+        "openings": len({sample.opening_id for sample in samples}),
         "total_loss": total_loss / count if count else None,
         "outcome_loss": (
             outcome_loss / outcome_count if outcome_count else None
@@ -402,7 +403,7 @@ def run_training_session(
             total_loss += batch_loss
         record = {
             "epoch": epoch,
-            "train_loss": total_loss / len(order),
+            "online_train_loss": total_loss / len(order),
             "train_post_epoch": evaluate_samples(
                 model,
                 train_samples,
@@ -705,6 +706,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--save-every", type=_positive_int)
     parser.add_argument("--best-output", type=Path)
+    parser.add_argument(
+        "--allow-small-validation",
+        action="store_true",
+        help="allow smoke training with fewer than two validation openings",
+    )
     parser.add_argument("--epochs", type=_positive_int)
     parser.add_argument(
         "--batch-size",
@@ -723,6 +729,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         splits = load_split_datasets(args.data)
         datasets = dataset_fingerprints(args.data)
+        validation_openings = len(
+            {sample.opening_id for sample in splits.validation}
+        )
+        formal_validation = not args.allow_small_validation
+        if formal_validation and validation_openings < 2:
+            raise ValueError(
+                (
+                    "formal training requires at least two validation "
+                    "openings; found {} (use --allow-small-validation "
+                    "only for smoke runs)"
+                ).format(validation_openings)
+            )
         if args.best_output is not None and not splits.validation:
             raise ValueError(
                 "best model selection requires a non-empty validation split"
@@ -840,6 +858,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             {
                 "train_samples": len(splits.train),
                 "validation_samples": len(splits.validation),
+                "validation_openings": validation_openings,
+                "formal_validation": formal_validation,
                 "test_samples_not_used": len(splits.test),
                 "completed_epoch": session.completed_epoch,
                 "best_validation_loss": session.best_validation_loss,

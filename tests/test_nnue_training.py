@@ -348,6 +348,18 @@ class NNUETrainingTests(unittest.TestCase):
                 [train_sample, validation_sample],
                 metadata,
             )
+            with redirect_stderr(io.StringIO()):
+                formal_code = main(
+                    [
+                        "--data",
+                        str(data_path),
+                        "--output",
+                        str(output),
+                        "--epochs",
+                        "1",
+                    ]
+                )
+            self.assertEqual(formal_code, 2)
             with redirect_stdout(io.StringIO()):
                 exit_code = main(
                     [
@@ -369,6 +381,7 @@ class NNUETrainingTests(unittest.TestCase):
                         "3",
                         "--save-every",
                         "1",
+                        "--allow-small-validation",
                     ]
                 )
             saved = load_checkpoint(checkpoint)
@@ -392,6 +405,7 @@ class NNUETrainingTests(unittest.TestCase):
                         str(best_output),
                         "--epochs",
                         "3",
+                        "--allow-small-validation",
                     ]
                 )
             resumed = load_checkpoint(checkpoint)
@@ -412,6 +426,7 @@ class NNUETrainingTests(unittest.TestCase):
                         "4",
                         "--seed",
                         "99",
+                        "--allow-small-validation",
                     ]
                 )
             self.assertEqual(mismatch, 2)
