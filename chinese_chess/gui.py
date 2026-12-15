@@ -100,6 +100,12 @@ DEFAULT_OPENINGS_DIR = (
     / "openings"
     / "wxf_real"
 )
+DEFAULT_MODELS_DIR = (
+    Path(__file__).resolve().parent.parent
+    / "local"
+    / "models"
+)
+DEFAULT_NNUE_MODEL = DEFAULT_MODELS_DIR / "current.npz"
 
 
 def _font(size: int, bold: bool = False) -> pygame.font.Font:
@@ -204,6 +210,40 @@ def _choose_game_file() -> Optional[Path]:
             root.destroy()
 
 
+def _choose_nnue_model() -> Optional[Path]:
+    root = None
+    try:
+        import tkinter
+        from tkinter import filedialog
+
+        root = tkinter.Tk()
+        root.withdraw()
+        try:
+            root.attributes("-topmost", True)
+        except Exception:
+            pass
+        initial_directory = (
+            DEFAULT_MODELS_DIR
+            if DEFAULT_MODELS_DIR.is_dir()
+            else APP_ICON_PATH.parent.parent
+        )
+        selected = filedialog.askopenfilename(
+            parent=root,
+            title="选择 NNUE 模型",
+            initialdir=str(initial_directory),
+            filetypes=(
+                ("NNUE 模型", "*.npz"),
+                ("所有文件", "*.*"),
+            ),
+        )
+        return Path(selected).resolve() if selected else None
+    except Exception:
+        return None
+    finally:
+        if root is not None:
+            root.destroy()
+
+
 class _GameSnapshot(NamedTuple):
     position_fen: str
     history: Tuple[str, ...]
@@ -245,15 +285,16 @@ class ChessApp:
         )
         self.piece_sprites = self._build_piece_sprites()
         self.engine = engine if engine is not None else EngineClient()
-        self.nnue_model = (
-            Path(nnue_model).resolve()
-            if nnue_model is not None
-            else None
-        )
-        if self.nnue_model is not None and not self.nnue_model.is_file():
-            raise FileNotFoundError(
-                "NNUE model does not exist: {}".format(self.nnue_model)
-            )
+        if nnue_model is not None:
+            self.nnue_model = Path(nnue_model).resolve()
+            if not self.nnue_model.is_file():
+                raise FileNotFoundError(
+                    "NNUE model does not exist: {}".format(self.nnue_model)
+                )
+        elif DEFAULT_NNUE_MODEL.is_file():
+            self.nnue_model = DEFAULT_NNUE_MODEL.resolve()
+        else:
+            self.nnue_model = None
         self.evaluator_mode = "baseline"
         self.sound_styles = {
             "classic": sound if sound is not None else SoundBank(),
@@ -758,14 +799,18 @@ class ChessApp:
         if mode == "nnue" and (
             model_path is None or not model_path.is_file()
         ):
-            self.status = "网络评估模型不可用"
-            return
+            model_path = _choose_nnue_model()
+            if model_path is None:
+                return
         restart_search = self.awaiting_engine
         try:
             self.engine.set_evaluator(model_path)
         except Exception as exc:
+            if mode == "nnue":
+                self.nnue_model = None
             self.status = "切换评估失败：{}".format(exc)
             return
+        self.nnue_model = model_path if mode == "nnue" else self.nnue_model
         self.evaluator_mode = mode
         if restart_search:
             self._start_engine_search()
@@ -1618,10 +1663,6 @@ class ChessApp:
         self._draw_button(
             self.evaluator_nnue_button,
             "网络",
-            enabled=(
-                self.nnue_model is not None
-                and self.nnue_model.is_file()
-            ),
             selected=self.evaluator_mode == "nnue",
         )
 

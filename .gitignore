@@ -40,7 +40,7 @@ Thumbs.db
 Desktop.ini
 
 # 临时文件与日志
-artifacts/
+/local/
 *.log
 *.tmp
 *.bak
