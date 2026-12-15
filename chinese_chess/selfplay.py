@@ -9,9 +9,9 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
-from typing import List, NamedTuple, Optional, Sequence, Tuple
+from typing import Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
-from .evaluation import PIECE_VALUES
+from .evaluation import BASELINE_EVALUATOR, PIECE_VALUES
 from .layout import (
     CANNON,
     HORSE,
@@ -31,6 +31,13 @@ from .rules import (
     judge_simplified_rules,
 )
 from .search import search
+from .training_data import (
+    OUTCOME_DRAW,
+    OUTCOME_LOSS,
+    OUTCOME_WIN,
+    TrainingSample,
+    write_training_data,
+)
 
 
 class GameSetup(NamedTuple):
@@ -99,6 +106,7 @@ BUILTIN_OPENINGS = (
     Opening("horse_development", ("b0c2", "b9c7")),
     Opening("central_pawn", ("c3c4", "c6c5")),
 )
+TRAINING_SEARCH_PROFILE = "baseline_search_v1"
 
 
 class GameRecord:
@@ -908,6 +916,111 @@ def formal_records(records: Sequence[GameRecord]) -> Tuple[GameRecord, ...]:
     )
 
 
+def training_samples(
+    records: Sequence[GameRecord],
+) -> Iterator[TrainingSample]:
+    for record in records:
+        if not _training_eligible(record):
+            continue
+        if len(record.moves) != len(record.move_records):
+            raise ValueError("game record is missing move search scores")
+        position = Position.from_fen(record.start_fen)
+        for sequence_index, (coordinate, move_record) in enumerate(
+            zip(record.moves, record.move_records)
+        ):
+            if move_record.side != position.side:
+                raise ValueError("move record side does not match position")
+            move = next(
+                (
+                    candidate
+                    for candidate in position.legal_moves()
+                    if candidate.coordinate() == coordinate
+                ),
+                None,
+            )
+            if move is None:
+                raise ValueError(
+                    "game record contains illegal move {}".format(coordinate)
+                )
+            if position.side == record.winner:
+                outcome = OUTCOME_WIN
+            else:
+                outcome = OUTCOME_LOSS
+            yield TrainingSample(
+                Position(
+                    list(position.pieces),
+                    position.side,
+                    position.halfmove_clock,
+                    position.fullmove_number,
+                ),
+                outcome,
+                move_record.score,
+                move_record.depth,
+                move_record.nodes,
+                sequence_index,
+                move.from_square,
+                move.to_square,
+                record.opening,
+                record.game_id,
+            )
+            captured = position.piece_at(move.to_square)
+            position.push(move)
+        if len(position.legal_moves()) != 0:
+            raise ValueError("formal game record does not end in checkmate")
+
+
+def _training_eligible(record: GameRecord) -> bool:
+    return (
+        record.formal_data_eligible
+        and not record.touched_simplified_rule
+        and record.winner is not None
+    )
+
+
+def training_sample_count(records: Sequence[GameRecord]) -> int:
+    return sum(
+        len(record.moves)
+        for record in records
+        if _training_eligible(record)
+    )
+
+
+def training_metadata(
+    depth: int,
+    max_plies: int,
+    node_limit: Optional[int],
+    red_engine: str,
+    black_engine: str,
+    records: Sequence[GameRecord],
+    sample_count: int,
+) -> dict:
+    eligible_games = sum(
+        _training_eligible(record)
+        for record in records
+    )
+    return {
+        "search_profile": TRAINING_SEARCH_PROFILE,
+        "evaluator": BASELINE_EVALUATOR.identifier,
+        "ruleset": RULESET_SIMPLIFIED,
+        "score_unit": "centipawn",
+        "score_perspective": "side_to_move",
+        "outcome_perspective": "side_to_move",
+        "settings": {
+            "max_depth": depth,
+            "max_plies": max_plies,
+            "nodes_per_move": node_limit,
+        },
+        "engines": {
+            "red": red_engine,
+            "black": black_engine,
+        },
+        "games": len(records),
+        "eligible_games": eligible_games,
+        "excluded_games": len(records) - eligible_games,
+        "samples": sample_count,
+    }
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Chinese chess self-play")
     parser.add_argument("--games", type=int, default=1)
@@ -935,6 +1048,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--output",
         type=Path,
         help="write full settings and per-game evidence as JSON",
+    )
+    parser.add_argument(
+        "--dump-training-data",
+        type=Path,
+        help="write eligible positions and labels to a binary training file",
     )
     parser.add_argument(
         "--summarize",
@@ -994,6 +1112,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.synthetic_openings,
             args.synthetic_seed,
         )
+        if args.dump_training_data is not None and (
+            red_config.command is not None
+            or black_config.command is not None
+        ):
+            raise ValueError(
+                "training data export currently requires built-in engines"
+            )
         records = play_games(
             args.games,
             args.depth,
@@ -1011,10 +1136,34 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.max_plies,
                 args.nodes_per_move,
             )
+        sample_count = None
+        if args.dump_training_data is not None:
+            sample_count = training_sample_count(records)
+            metadata = training_metadata(
+                args.depth,
+                args.max_plies,
+                args.nodes_per_move,
+                red_config.identifier,
+                black_config.identifier,
+                records,
+                sample_count,
+            )
+            written_count = write_training_data(
+                args.dump_training_data,
+                training_samples(records),
+                metadata,
+            )
+            if written_count != sample_count:
+                raise RuntimeError(
+                    "training sample count changed during export"
+                )
     except (OSError, RuntimeError, ValueError) as exc:
         print("error: {}".format(exc), file=sys.stderr)
         return 2
-    print(json.dumps(summarize(records), ensure_ascii=False, indent=2))
+    summary = summarize(records)
+    if sample_count is not None:
+        summary["training_samples"] = sample_count
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 
 
