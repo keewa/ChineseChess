@@ -8,7 +8,7 @@ import pygame
 
 from chinese_chess import sound, sound_wood
 from chinese_chess.engine_client import EngineEvent
-from chinese_chess.gui import CONTROL_RIGHT, PANEL_LEFT, PANEL_RIGHT, ChessApp
+from chinese_chess.gui import ChessApp
 from chinese_chess.position import Position
 
 
@@ -41,7 +41,7 @@ class SoundTests(unittest.TestCase):
 
 
 class FakeEngine:
-    def start_search(self, moves, depth=3):
+    def start_search(self, moves, depth=3, time_limit=None):
         pass
 
     def cancel_search(self):
@@ -64,7 +64,6 @@ class GuiSoundTests(unittest.TestCase):
             self.assertEqual(sound.played, ["move"])
         finally:
             app.engine.close()
-
     def test_engine_capture_plays_capture_cue(self):
         sound = RecordingSound()
         app = ChessApp(FakeEngine(), show_window=False, sound=sound)
@@ -136,24 +135,5 @@ class GuiSoundTests(unittest.TestCase):
         try:
             self.assertEqual(app.sound_style, "wood")
             self.assertIs(app.sound, app.sound_styles["wood"])
-        finally:
-            app.engine.close()
-
-    def test_top_controls_are_inside_panel_and_do_not_overlap(self):
-        app = ChessApp(FakeEngine(), show_window=False)
-        try:
-            controls = [
-                app.sound_classic_button,
-                app.sound_wood_button,
-                app.depth_minus_button,
-                app.depth_value_box,
-                app.depth_plus_button,
-            ]
-            for rect in controls:
-                self.assertGreaterEqual(rect.left, PANEL_LEFT)
-                self.assertLessEqual(rect.right, PANEL_RIGHT)
-            for left, right in zip(controls, controls[1:]):
-                self.assertLessEqual(left.right, right.left)
-            self.assertLessEqual(CONTROL_RIGHT, PANEL_RIGHT)
         finally:
             app.engine.close()

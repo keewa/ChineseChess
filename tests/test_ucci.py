@@ -5,8 +5,10 @@ import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from chinese_chess.position import START_FEN
+from chinese_chess.search import IterationInfo, SearchResult
 from chinese_chess.ucci import UcciEngine
 
 
@@ -77,6 +79,29 @@ class RunningEngine:
 
 
 class UcciProcessTests(unittest.TestCase):
+    def test_iteration_reports_use_cumulative_nodes(self):
+        output = io.StringIO()
+        engine = UcciEngine(io.StringIO(), output)
+
+        def fake_search(
+            position,
+            max_depth,
+            deadline=None,
+            stop_requested=None,
+            on_iteration=None,
+        ):
+            on_iteration(IterationInfo(1, 5, 100, ()))
+            on_iteration(IterationInfo(2, 8, 50, ()))
+            return SearchResult(None, 8, 2, 150, (), ())
+
+        with patch("chinese_chess.ucci.search", side_effect=fake_search):
+            engine.start_search(["depth", "2"])
+            engine.wait_for_search()
+
+        lines = output.getvalue().splitlines()
+        self.assertIn("info depth 1 score 5 nodes 100", lines[0])
+        self.assertIn("info depth 2 score 8 nodes 150", lines[1])
+
     def test_new_game_resets_the_position(self):
         engine = UcciEngine(io.StringIO(), io.StringIO())
         engine.handle("position startpos moves b0c2")
@@ -111,6 +136,21 @@ class UcciProcessTests(unittest.TestCase):
             engine.send("go time 200 increment 0")
             engine.read_until(lambda line: line.startswith("bestmove "))
             elapsed = time.perf_counter() - started
+            self.assertLess(elapsed, 2.0)
+        finally:
+            engine.close()
+
+    def test_movetime_limits_depth_and_time_together(self):
+        engine = RunningEngine()
+        try:
+            engine.send("ucci")
+            engine.read_until(lambda line: line == "ucciok")
+            engine.send("position startpos")
+            started = time.perf_counter()
+            engine.send("go depth 64 movetime 200")
+            engine.read_until(lambda line: line.startswith("bestmove "))
+            elapsed = time.perf_counter() - started
+            self.assertGreaterEqual(elapsed, 0.19)
             self.assertLess(elapsed, 2.0)
         finally:
             engine.close()

@@ -19,7 +19,9 @@ class EngineClient:
         self._messages: "queue.Queue[Optional[str]]" = queue.Queue()
         self._searching = False
         self._suppress_output = False
-        self._pending_search: Optional[Tuple[Tuple[str, ...], int]] = None
+        self._pending_search: Optional[
+            Tuple[Tuple[str, ...], int, Optional[float]]
+        ] = None
         self._closed = False
 
         project_root = Path(__file__).resolve().parent.parent
@@ -80,8 +82,13 @@ class EngineClient:
             if line == expected:
                 return
 
-    def start_search(self, moves: Sequence[str], depth: int = 3) -> None:
-        search = (tuple(moves), depth)
+    def start_search(
+        self,
+        moves: Sequence[str],
+        depth: int = 3,
+        time_limit: Optional[float] = None,
+    ) -> None:
+        search = (tuple(moves), depth, time_limit)
         if self._searching:
             self._pending_search = search
             self._suppress_output = True
@@ -89,13 +96,19 @@ class EngineClient:
             return
         self._launch_search(search)
 
-    def _launch_search(self, search: Tuple[Tuple[str, ...], int]) -> None:
-        moves, depth = search
+    def _launch_search(
+        self,
+        search: Tuple[Tuple[str, ...], int, Optional[float]],
+    ) -> None:
+        moves, depth, time_limit = search
         position = "position startpos"
         if moves:
             position += " moves " + " ".join(moves)
         self.send(position)
-        self.send("go depth {}".format(depth))
+        command = "go depth {}".format(depth)
+        if time_limit is not None:
+            command += " movetime {}".format(max(1, round(time_limit * 1000)))
+        self.send(command)
         self._searching = True
         self._suppress_output = False
 

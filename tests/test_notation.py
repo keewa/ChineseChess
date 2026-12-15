@@ -13,8 +13,10 @@ class ChineseNotationTests(unittest.TestCase):
             "b0c2": "马八进七",
             "a3a4": "兵九进一",
             "b2b6": "炮八进四",
-            "i9i8": "车九进一",
-            "h9g7": "马八进七",
+            "i9i8": "车9进1",
+            "h9g7": "马8进7",
+            "b7e7": "炮2平5",
+            "a6a5": "卒1进1",
         }
         for coordinate, expected in cases.items():
             with self.subTest(coordinate=coordinate):
@@ -28,7 +30,7 @@ class ChineseNotationTests(unittest.TestCase):
         )
         self.assertEqual(
             [move.text for move in pv],
-            ["炮二平五", "马八进七", "马八进七", "马二进三"],
+            ["炮二平五", "马8进7", "马八进七", "马2进3"],
         )
         self.assertEqual(
             [move.side for move in pv],
@@ -43,8 +45,8 @@ class ChineseNotationTests(unittest.TestCase):
         position = Position.from_fen(
             "r3k4/9/9/9/9/r8/9/9/9/4K4 w - - 0 1"
         )
-        self.assertEqual(translate_move(position, "a4a5").text, "前车退一")
-        self.assertEqual(translate_move(position, "a9a8").text, "后车进一")
+        self.assertEqual(translate_move(position, "a4a5").text, "前车退1")
+        self.assertEqual(translate_move(position, "a9a8").text, "后车进1")
 
     def test_same_file_pawns_are_disambiguated(self):
         three_pawns = Position.from_fen(

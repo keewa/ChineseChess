@@ -123,6 +123,7 @@ class UcciEngine:
     def search_limits(self, args: Sequence[str]) -> Tuple[int, Optional[float]]:
         max_depth = 3
         budget_ms: Optional[float] = None
+        exact_budget_ms: Optional[float] = None
         time_ms: Optional[float] = None
         increment_ms = 0.0
         index = 0
@@ -133,6 +134,9 @@ class UcciEngine:
                 index += 2
             elif token == "time" and index + 1 < len(args):
                 time_ms = float(args[index + 1])
+                index += 2
+            elif token == "movetime" and index + 1 < len(args):
+                exact_budget_ms = float(args[index + 1])
                 index += 2
             elif token == "increment" and index + 1 < len(args):
                 increment_ms = float(args[index + 1])
@@ -146,7 +150,9 @@ class UcciEngine:
         if max_depth < 1:
             raise ValueError("search depth must be at least 1")
 
-        if time_ms is not None:
+        if exact_budget_ms is not None:
+            budget_ms = max(1.0, exact_budget_ms)
+        elif time_ms is not None:
             if not self.use_milliseconds:
                 time_ms *= 1000
                 increment_ms *= 1000
@@ -168,15 +174,18 @@ class UcciEngine:
         snapshot = Position.from_fen(self.position.fen())
         self.stop_event.clear()
         self.search_started = time.perf_counter()
+        reported_nodes = 0
 
         def on_iteration(info: IterationInfo) -> None:
+            nonlocal reported_nodes
+            reported_nodes += info.nodes
             elapsed_ms = int((time.perf_counter() - self.search_started) * 1000)
             variation = " ".join(move.coordinate() for move in info.principal_variation)
             self.write(
                 "info depth {} score {} nodes {} time {} pv {}".format(
                     info.depth,
                     info.score,
-                    info.nodes,
+                    reported_nodes,
                     elapsed_ms,
                     variation,
                 )

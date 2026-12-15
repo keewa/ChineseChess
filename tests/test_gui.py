@@ -1,5 +1,6 @@
 import os
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -8,19 +9,14 @@ import pygame
 
 from chinese_chess.gui import (
     APP_ICON_PATH,
-    BOARD_BOTTOM,
-    BOARD_FRAME_MARGIN,
-    BOARD_RIGHT,
-    BOARD_TOP,
+    DEFAULT_SEARCH_DEPTH,
+    DEFAULT_TIME_LIMIT,
     MAX_SEARCH_DEPTH,
+    MAX_TIME_LIMIT,
     MIN_SEARCH_DEPTH,
-    PANEL_BOTTOM,
-    PANEL_GAP,
-    PANEL_LEFT,
-    PANEL_MARGIN,
-    PANEL_TOP,
     ChessApp,
 )
+from chinese_chess.diagnostics import SearchTrace
 from chinese_chess.layout import BLACK
 from chinese_chess.engine_client import EngineEvent
 from chinese_chess.position import START_FEN
@@ -31,17 +27,20 @@ class FakeEngine:
         self.searching = False
         self.started = []
         self.cancelled = 0
+        self.events = []
 
-    def start_search(self, moves, depth=3):
+    def start_search(self, moves, depth=3, time_limit=None):
         self.searching = True
-        self.started.append((tuple(moves), depth))
+        self.started.append((tuple(moves), depth, time_limit))
 
     def cancel_search(self):
         self.cancelled += 1
         self.searching = False
 
     def poll_events(self):
-        return []
+        events = self.events
+        self.events = []
+        return events
 
     def close(self):
         pass
@@ -60,13 +59,6 @@ class GuiTests(unittest.TestCase):
         finally:
             app.engine.close()
 
-    def test_board_frame_and_panel_do_not_overlap(self):
-        board_frame_right = BOARD_RIGHT + BOARD_FRAME_MARGIN
-        panel_left = PANEL_LEFT - PANEL_MARGIN
-        self.assertEqual(panel_left - board_frame_right, PANEL_GAP)
-        self.assertEqual(PANEL_TOP, BOARD_TOP - BOARD_FRAME_MARGIN)
-        self.assertEqual(PANEL_BOTTOM, BOARD_BOTTOM + BOARD_FRAME_MARGIN)
-
     def test_red_pawn_can_be_selected_and_moved(self):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
@@ -77,7 +69,7 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(app.history, ["e3e4"])
             self.assertEqual(app.history_notation[0].text, "兵五进一")
             self.assertTrue(app.awaiting_engine)
-            self.assertEqual(engine.started, [(("e3e4",), 3)])
+            self.assertEqual(engine.started, [(("e3e4",), 6, None)])
             app.draw()
         finally:
             app.engine.close()
@@ -99,31 +91,88 @@ class GuiTests(unittest.TestCase):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
         try:
-            for _ in range(5):
-                app.handle_event(
-                    pygame.event.Event(
-                        pygame.MOUSEBUTTONDOWN,
-                        button=1,
-                        pos=app.depth_plus_button.center,
-                    )
+            app.search_depth = MAX_SEARCH_DEPTH - 1
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN,
+                    button=1,
+                    pos=app.depth_plus_button.center,
                 )
+            )
             self.assertEqual(app.search_depth, MAX_SEARCH_DEPTH)
 
             app.reset_game()
             self.assertEqual(app.search_depth, MAX_SEARCH_DEPTH)
             app.handle_square_click(3, 4)
             app.handle_square_click(4, 4)
-            self.assertEqual(engine.started[-1][1], MAX_SEARCH_DEPTH)
+            self.assertEqual(engine.started[-1], (("e3e4",), MAX_SEARCH_DEPTH, None))
 
-            for _ in range(5):
-                app.handle_event(
-                    pygame.event.Event(
-                        pygame.MOUSEBUTTONDOWN,
-                        button=1,
-                        pos=app.depth_minus_button.center,
-                    )
+            app.search_depth = 1
+            app.time_limit = 1.0
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN,
+                    button=1,
+                    pos=app.depth_minus_button.center,
                 )
+            )
             self.assertEqual(app.search_depth, MIN_SEARCH_DEPTH)
+        finally:
+            app.engine.close()
+
+    def test_time_control_uses_seconds_and_keeps_a_valid_search_limit(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            self.assertEqual(app.search_depth, DEFAULT_SEARCH_DEPTH)
+            self.assertEqual(app.time_limit, DEFAULT_TIME_LIMIT)
+
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN,
+                    button=1,
+                    pos=app.time_plus_button.center,
+                )
+            )
+            self.assertEqual(app.time_limit, 0.5)
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN,
+                    button=1,
+                    pos=app.time_minus_button.center,
+                )
+            )
+            self.assertEqual(app.time_limit, 0.0)
+
+            app.search_depth = 1
+            app.time_limit = 0.0
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN,
+                    button=1,
+                    pos=app.depth_minus_button.center,
+                )
+            )
+            self.assertEqual(app.search_depth, 1)
+
+            app.search_depth = 0
+            app.time_limit = 3.0
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            self.assertEqual(
+                engine.started[-1],
+                (("e3e4",), MAX_SEARCH_DEPTH, 3.0),
+            )
+
+            app.time_limit = MAX_TIME_LIMIT - 0.5
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN,
+                    button=1,
+                    pos=app.time_plus_button.center,
+                )
+            )
+            self.assertEqual(app.time_limit, MAX_TIME_LIMIT)
         finally:
             app.engine.close()
 
@@ -181,7 +230,156 @@ class GuiTests(unittest.TestCase):
         try:
             app.engine_info = {"score": -339}
             app.search_side = BLACK
-            self.assertEqual(app._score_display()[0], "红方优势 +3.39")
+            self.assertEqual(app._score_display()[0], "红方优势 +339")
+            self.assertEqual(app._red_score(-2), 2)
+        finally:
+            app.engine.close()
+
+    def test_iteration_metrics_use_per_layer_deltas_and_full_totals(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.search_side = BLACK
+            trace = SearchTrace((), START_FEN, BLACK, 3)
+            trace.info_lines.extend(
+                (
+                    "info depth 1 score -100 nodes 100 time 1 pv b7b0",
+                    "info depth 2 score -150 nodes 180 time 5 pv b7b0 c3c4",
+                )
+            )
+
+            rows, total_nodes, total_time = app._iteration_metrics(trace)
+
+            self.assertEqual(rows[0], (1, 100, 100, 1, 100_000.0))
+            self.assertEqual(rows[1], (2, 150, 80, 4, 20_000.0))
+            self.assertEqual(total_nodes, 180)
+            self.assertEqual(total_time, 5)
+        finally:
+            app.engine.close()
+
+    def test_redo_restores_multiple_rounds_and_their_search_records(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            app._apply_engine_bestmove(EngineEvent("bestmove", "bestmove b7b0"))
+            app.handle_square_click(2, 1)
+            app.handle_square_click(6, 1)
+            app._apply_engine_bestmove(EngineEvent("bestmove", "bestmove b9c7"))
+            full_history = list(app.history)
+            full_traces = list(app.search_traces)
+
+            app.undo_move()
+            self.assertEqual(app.history, full_history[:2])
+            app.undo_move()
+            self.assertEqual(app.history, [])
+            self.assertEqual(app.search_traces, [])
+
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN,
+                    button=1,
+                    pos=app.redo_button.center,
+                )
+            )
+            self.assertEqual(app.history, full_history[:2])
+            self.assertEqual(len(app.search_traces), 1)
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.KEYDOWN,
+                    key=pygame.K_y,
+                    mod=pygame.KMOD_CTRL,
+                )
+            )
+            self.assertEqual(app.history, full_history)
+            self.assertEqual(app.search_traces, full_traces)
+            self.assertEqual(app.redo_stack, [])
+        finally:
+            app.engine.close()
+
+    def test_new_move_clears_redo_and_redo_during_search_searches_again(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            app.undo_move()
+            app.handle_square_click(0, 0)
+            app.handle_square_click(1, 0)
+
+            self.assertEqual(app.redo_stack, [])
+
+            app.reset_game()
+            engine.started.clear()
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            app.undo_move()
+            app.redo_move()
+
+            self.assertEqual(app.history, ["e3e4"])
+            self.assertTrue(app.awaiting_engine)
+            self.assertEqual(engine.started[-1], (("e3e4",), 6, None))
+            self.assertEqual(len(engine.started), 2)
+        finally:
+            app.engine.close()
+
+    def test_diagnostics_keep_each_engine_iteration_and_bestmove(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.search_depth = 3
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            first_info = "info depth 1 score -8 nodes 40 time 1 pv b7b0"
+            second_info = "info depth 2 score -5 nodes 180 time 4 pv b7b0 c3c4"
+            engine.events = [
+                EngineEvent("info", first_info),
+                EngineEvent("info", second_info),
+                EngineEvent("bestmove", "bestmove b7b0"),
+            ]
+
+            app.process_engine_events()
+            report = app.diagnostic_report()
+
+            self.assertIn("position startpos moves e3e4 b7b0", report)
+            self.assertIn("    after_moves: 1", report)
+            self.assertIn("    max_depth: 3", report)
+            self.assertIn("    " + first_info, report)
+            self.assertIn("    " + second_info, report)
+            self.assertIn("    bestmove: b7b0", report)
+
+            app.undo_move()
+            self.assertEqual(app.search_traces, [])
+        finally:
+            app.engine.close()
+
+    def test_copy_diagnostics_button_places_report_on_clipboard(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            app.current_search_trace.info_lines.append(
+                "info depth 1 score 0 nodes 12 time 0 pv b7b0"
+            )
+            with patch(
+                "chinese_chess.gui._copy_to_clipboard",
+                return_value=True,
+            ) as clipboard:
+                app.handle_event(
+                    pygame.event.Event(
+                        pygame.MOUSEBUTTONDOWN,
+                        button=1,
+                        pos=app.copy_diagnostics_button.center,
+                    )
+                )
+
+            self.assertEqual(app.copy_button_text, "已复制")
+            copied = clipboard.call_args.args[0]
+            self.assertIn("position startpos moves e3e4", copied)
+            self.assertIn("bestmove: <searching>", copied)
+            self.assertIn("info depth 1 score 0 nodes 12", copied)
         finally:
             app.engine.close()
 

@@ -38,7 +38,11 @@ def _piece_name(piece: int) -> str:
 
 def _position_number(col: int, side: int) -> str:
     number = 9 - col if side == RED else col + 1
-    return NUMERALS[number]
+    return _number(number, side)
+
+
+def _number(number: int, side: int) -> str:
+    return NUMERALS[number] if side == RED else str(number)
 
 
 def _direction(side: int, from_row: int, to_row: int) -> str:
@@ -122,7 +126,7 @@ def _same_file_prefix(
         return None
     if before + after >= 3:
         number = before + 1 if color == RED else after + 1
-        return NUMERALS[number]
+        return _number(number, color)
     if left == 0 and right == 0:
         if before == 1 and after == 1:
             return "中"
@@ -135,7 +139,7 @@ def _same_file_prefix(
         number = before + left + 1 if color == RED else after + left + 1
     else:
         number = before + right + 1 if color == RED else after + 1
-    return NUMERALS[number]
+    return _number(number, color)
 
 
 def _format_move(position: Position, move: Move) -> ChineseMove:
@@ -158,7 +162,7 @@ def _format_move(position: Position, move: Move) -> ChineseMove:
         text += "平" + _position_number(to_col, side)
     elif from_col == to_col:
         text += _direction(side, from_row, to_row)
-        text += NUMERALS[abs(to_row - from_row)]
+        text += _number(abs(to_row - from_row), side)
     else:
         text += _direction(side, from_row, to_row)
         text += _position_number(to_col, side)
