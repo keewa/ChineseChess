@@ -117,6 +117,26 @@ class BitboardLayoutTests(unittest.TestCase):
             self.assertEqual(position.color_mask(RED), expected_red)
             self.assertEqual(position.color_mask(BLACK), expected_black)
 
+    def test_piece_lookup_tracks_moves_captures_and_undos(self):
+        position = Position.from_fen(
+            "5a3/3k5/3aR4/9/5r3/5h3/9/3A1A3/5K3/2EC2E2 w - - 0 1"
+        )
+
+        def expected_squares():
+            squares = [None] * 90
+            for piece, mask in enumerate(position.pieces):
+                for square_index in iter_bits(mask):
+                    squares[square_index] = piece
+            return squares
+
+        original = expected_squares()
+        self.assertEqual(position._piece_by_square, original)
+        for move in position.legal_moves():
+            undo = position.push(move)
+            self.assertEqual(position._piece_by_square, expected_squares())
+            position.pop(undo)
+            self.assertEqual(position._piece_by_square, original)
+
 
 if __name__ == "__main__":
     unittest.main()

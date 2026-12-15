@@ -68,6 +68,7 @@ class Position:
         "zobrist_hash",
         "color_masks",
         "all_occupied",
+        "_piece_by_square",
     )
 
     def __init__(
@@ -90,6 +91,10 @@ class Position:
         ]
         self.all_occupied = self.color_masks[RED] | self.color_masks[BLACK]
         self.zobrist_hash = self._calculate_zobrist_hash()
+        self._piece_by_square: List[Optional[int]] = [None] * SQUARE_COUNT
+        for piece, mask in enumerate(self.pieces):
+            for square_index in iter_bits(mask):
+                self._piece_by_square[square_index] = piece
 
     def _calculate_color_mask(self, color: int) -> int:
         start = color * PIECES_PER_SIDE
@@ -195,11 +200,7 @@ class Position:
         return self.all_occupied
 
     def piece_at(self, index: int) -> Optional[int]:
-        bit = 1 << index
-        for piece, mask in enumerate(self.pieces):
-            if mask & bit:
-                return piece
-        return None
+        return self._piece_by_square[index]
 
     def king_square(self, color: int) -> int:
         mask = self.pieces[color * PIECES_PER_SIDE + KING]
@@ -411,7 +412,7 @@ class Position:
         if self.color_mask(self.side ^ 1) & from_bit:
             raise ValueError("cannot move an opponent piece")
 
-        captured = self.piece_at(move.to_square)
+        captured = self._piece_by_square[move.to_square]
         if captured is not None:
             if captured // PIECES_PER_SIDE == self.side:
                 raise ValueError("cannot capture a friendly piece")
@@ -429,6 +430,8 @@ class Position:
         )
         self.pieces[move.piece] &= ~from_bit
         self.pieces[move.piece] |= to_bit
+        self._piece_by_square[move.from_square] = None
+        self._piece_by_square[move.to_square] = move.piece
         moving_color = self.side
         self.color_masks[moving_color] = (
             self.color_masks[moving_color] & ~from_bit
@@ -466,6 +469,8 @@ class Position:
         to_bit = 1 << move.to_square
         self.pieces[move.piece] &= ~to_bit
         self.pieces[move.piece] |= from_bit
+        self._piece_by_square[move.from_square] = move.piece
+        self._piece_by_square[move.to_square] = captured
         self.color_masks[self.side] = (
             self.color_masks[self.side] & ~to_bit
         ) | from_bit
