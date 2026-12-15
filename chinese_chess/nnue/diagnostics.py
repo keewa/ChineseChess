@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence
 
 import numpy as np
 
 from ..layout import BLACK, RED
+from ..openings import load_openings
 from ..training_data import TrainingSample
 from .features import (
     FEATURE_COUNT,
@@ -68,6 +70,7 @@ def diagnose_feature_coverage(
     train_samples: Sequence[TrainingSample],
     validation_samples: Sequence[TrainingSample],
     model: Optional[NNUEModel] = None,
+    opening_families: Optional[Mapping[str, str]] = None,
 ) -> dict:
     if not train_samples:
         raise ValueError("training split is empty")
@@ -109,6 +112,25 @@ def diagnose_feature_coverage(
         "over_10_to_25_percent": [],
         "over_25_percent": [],
     }
+    actual_train_families = (
+        {
+            opening_families.get(
+                sample.opening_id,
+                "unmapped",
+            )
+            for sample in train_samples
+        }
+        if opening_families is not None
+        else set()
+    )
+    family_stats = defaultdict(
+        lambda: {
+            "samples": 0,
+            "activations": 0,
+            "unseen_activations": 0,
+            "unseen_features": set(),
+        }
+    )
     for sample in validation_samples:
         feature_ids = [
             feature_id
@@ -131,6 +153,20 @@ def diagnose_feature_coverage(
                 "metrics": metrics,
             }
         )
+        if opening_families is not None:
+            family = opening_families.get(
+                sample.opening_id,
+                "unmapped",
+            )
+            stats = family_stats[family]
+            stats["samples"] += 1
+            stats["activations"] += len(feature_ids)
+            stats["unseen_activations"] += unseen_count
+            stats["unseen_features"].update(
+                feature_id
+                for feature_id in feature_ids
+                if train_counts[feature_id] == 0
+            )
     cohort_report = {}
     for bucket, entries in cohorts.items():
         report = {"samples": len(entries)}
@@ -145,6 +181,40 @@ def diagnose_feature_coverage(
                     float(np.mean(values)) if values else None
                 )
         cohort_report[bucket] = report
+
+    family_report = None
+    if opening_families is not None:
+        by_family = {}
+        absent_activations = 0
+        present_activations = 0
+        for family, stats in sorted(family_stats.items()):
+            present = family in actual_train_families
+            if present:
+                present_activations += stats["unseen_activations"]
+            else:
+                absent_activations += stats["unseen_activations"]
+            by_family[family] = {
+                "samples": stats["samples"],
+                "activations": stats["activations"],
+                "unseen_activations": stats["unseen_activations"],
+                "unseen_activation_fraction": (
+                    stats["unseen_activations"] / stats["activations"]
+                    if stats["activations"]
+                    else 0.0
+                ),
+                "unseen_features": len(stats["unseen_features"]),
+                "actual_train_family": present,
+            }
+        family_report = {
+            "actual_train_families": sorted(actual_train_families),
+            "validation_families": by_family,
+            "unseen_activations_from_actual_train_families": (
+                present_activations
+            ),
+            "unseen_activations_from_absent_train_families": (
+                absent_activations
+            ),
+        }
 
     return {
         "feature_version": FEATURE_VERSION,
@@ -164,6 +234,7 @@ def diagnose_feature_coverage(
         ),
         "by_perspective": by_perspective,
         "validation_loss_by_unseen_feature_share": cohort_report,
+        "validation_by_family": family_report,
         "model_evaluated": model is not None,
     }
 
@@ -179,6 +250,11 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
     )
     parser.add_argument("--model", type=Path)
+    parser.add_argument(
+        "--openings-file",
+        type=Path,
+        help="opening file/directory used to map samples to families",
+    )
     return parser
 
 
@@ -186,10 +262,17 @@ def main(argv=None) -> int:
     args = _build_parser().parse_args(argv)
     splits = load_split_datasets(args.data)
     model = load_model(args.model) if args.model is not None else None
+    opening_families = None
+    if args.openings_file is not None:
+        opening_families = {
+            opening.name: opening.family or "unclassified"
+            for opening in load_openings(args.openings_file)
+        }
     report = diagnose_feature_coverage(
         splits.train,
         splits.validation,
         model,
+        opening_families,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

@@ -68,6 +68,49 @@ class FeatureDiagnosticTests(unittest.TestCase):
         self.assertIsNotNone(populated["outcome_loss"])
         self.assertTrue(report["model_evaluated"])
 
+    def test_unseen_activations_are_attributed_to_actual_train_families(self):
+        train_position = Position.from_fen(START_FEN)
+        validation_position = Position.from_fen(
+            "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/"
+            "P1P1P1P1P/1C2R2C1/9/RNBAKABN1 w - - 0 1"
+        )
+        report = diagnose_feature_coverage(
+            [sample(train_position, "train-opening")],
+            [
+                sample(validation_position, "validation-a"),
+                sample(validation_position, "validation-b"),
+            ],
+            opening_families={
+                "train-opening": "family-a",
+                "validation-a": "family-a",
+                "validation-b": "family-b",
+            },
+        )
+        family_report = report["validation_by_family"]
+
+        self.assertEqual(
+            family_report["actual_train_families"],
+            ["family-a"],
+        )
+        self.assertTrue(
+            family_report["validation_families"]["family-a"][
+                "actual_train_family"
+            ]
+        )
+        self.assertFalse(
+            family_report["validation_families"]["family-b"][
+                "actual_train_family"
+            ]
+        )
+        self.assertEqual(
+            family_report[
+                "unseen_activations_from_absent_train_families"
+            ],
+            family_report["validation_families"]["family-b"][
+                "unseen_activations"
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
