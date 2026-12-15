@@ -43,9 +43,11 @@ from .training_data import (
     OUTCOME_LOSS,
     OUTCOME_WIN,
     SPLIT_POLICY_VERSION,
+    SUPPORTED_SPLIT_POLICY_VERSIONS,
     TrainingSample,
     TrainingDataReader,
     deduplicate_samples,
+    position_key,
     write_dataset_manifest,
     write_training_data,
 )
@@ -924,9 +926,17 @@ def play_games_parallel(
     paired_schedule: bool = True,
     opening_splits: Optional[dict] = None,
     split_policy: Optional[dict] = None,
+    required_coverage_families: Optional[Sequence[str]] = None,
+    min_valid_games_per_family: int = 0,
+    min_unique_positions_per_family: int = 0,
 ) -> Tuple[GameRecord, ...]:
     if workers < 1:
         raise ValueError("workers must be at least 1")
+    if (
+        min_valid_games_per_family > 0
+        or min_unique_positions_per_family > 0
+    ) and not required_coverage_families:
+        raise ValueError("coverage requirements need required families")
     if (
         red_config.command is not None
         or black_config.command is not None
@@ -945,6 +955,20 @@ def play_games_parallel(
             node_limit,
             paired_schedule,
         )
+        coverage = (
+            training_coverage(records)
+            if training_output is not None
+            or min_valid_games_per_family > 0
+            or min_unique_positions_per_family > 0
+            else None
+        )
+        if coverage is not None:
+            validate_training_coverage(
+                coverage,
+                required_coverage_families or (),
+                min_valid_games_per_family,
+                min_unique_positions_per_family,
+            )
         if training_output is not None:
             sample_count = training_sample_count(records)
             label_audit = audit_label_consistency(
@@ -960,6 +984,7 @@ def play_games_parallel(
                 sample_count,
                 opening_splits,
                 split_policy,
+                coverage,
             )
             write_training_data(
                 training_output,
@@ -1022,6 +1047,20 @@ def play_games_parallel(
             for result in results
             for record in result.records
         )
+        coverage = (
+            training_coverage(records)
+            if training_output is not None
+            or min_valid_games_per_family > 0
+            or min_unique_positions_per_family > 0
+            else None
+        )
+        if coverage is not None:
+            validate_training_coverage(
+                coverage,
+                required_coverage_families or (),
+                min_valid_games_per_family,
+                min_unique_positions_per_family,
+            )
         if training_output is not None:
             shard_paths = [
                 Path(result.training_path)
@@ -1042,6 +1081,7 @@ def play_games_parallel(
                 sample_count,
                 opening_splits,
                 split_policy,
+                coverage,
             )
             _merge_training_shards(
                 shard_paths,
@@ -1286,6 +1326,66 @@ def training_sample_count(records: Sequence[GameRecord]) -> int:
     )
 
 
+def training_coverage(records: Sequence[GameRecord]) -> dict:
+    valid_games = Counter()
+    family_by_opening = {}
+    for record in records:
+        family_by_opening[record.opening] = (
+            record.opening_family or "unclassified"
+        )
+        if _training_eligible(record):
+            valid_games[family_by_opening[record.opening]] += 1
+    positions = Counter()
+    seen = set()
+    for sample in training_samples(records):
+        key = position_key(sample)
+        if key in seen:
+            continue
+        seen.add(key)
+        positions[family_by_opening[sample.opening_id]] += 1
+    families = sorted(set(valid_games) | set(positions))
+    return {
+        "valid_games_by_family": {
+            family: valid_games[family] for family in families
+        },
+        "unique_positions_by_family": {
+            family: positions[family] for family in families
+        },
+        "total_valid_games": sum(valid_games.values()),
+        "total_unique_positions": sum(positions.values()),
+    }
+
+
+def validate_training_coverage(
+    coverage: dict,
+    required_families: Sequence[str],
+    min_valid_games: int,
+    min_unique_positions: int,
+) -> None:
+    deficiencies = []
+    valid = coverage["valid_games_by_family"]
+    positions = coverage["unique_positions_by_family"]
+    for family in sorted(set(required_families)):
+        games = valid.get(family, 0)
+        unique = positions.get(family, 0)
+        if games < min_valid_games or unique < min_unique_positions:
+            deficiencies.append(
+                "{}: valid_games={} (need {}), "
+                "unique_positions={} (need {})".format(
+                    family,
+                    games,
+                    min_valid_games,
+                    unique,
+                    min_unique_positions,
+                )
+            )
+    if deficiencies:
+        raise ValueError(
+            "training coverage requirements not met: "
+            + "; ".join(deficiencies)
+        )
+
+
 def training_metadata(
     depth: int,
     max_plies: int,
@@ -1296,6 +1396,7 @@ def training_metadata(
     sample_count: int,
     opening_splits: Optional[dict] = None,
     split_policy: Optional[dict] = None,
+    coverage: Optional[dict] = None,
 ) -> dict:
     eligible_games = sum(
         _training_eligible(record)
@@ -1329,6 +1430,8 @@ def training_metadata(
         metadata["opening_splits"] = dict(sorted(opening_splits.items()))
     if split_policy is not None:
         metadata["split_policy"] = split_policy
+    if coverage is not None:
+        metadata["coverage"] = coverage
     return metadata
 
 
@@ -1342,7 +1445,7 @@ def _stable_opening_key(
 
 
 def _opening_family(opening: Opening) -> str:
-    return opening.family or opening.source or "unclassified"
+    return opening.family or "unclassified"
 
 
 class OpeningSplitPlan(NamedTuple):
@@ -1387,25 +1490,28 @@ def plan_opening_splits(
         count = len(members)
         if family == held_out_family:
             validation_count = 0
-            test_count = count
+            development_count = count
         elif count >= 3:
             validation_count = max(1, round(count * 0.15))
-            test_count = max(1, round(count * 0.15))
-            if validation_count + test_count >= count:
+            development_count = max(1, round(count * 0.15))
+            if validation_count + development_count >= count:
                 validation_count = 1
-                test_count = 1
+                development_count = 1
         elif count == 2:
             validation_count = 1
-            test_count = 0
+            development_count = 0
         else:
             validation_count = 0
-            test_count = 0
-        train_count = count - validation_count - test_count
+            development_count = 0
+        train_count = count - validation_count - development_count
         for index, opening in enumerate(members):
             if index < validation_count:
                 split = "validation"
-            elif index < validation_count + test_count:
-                split = "test"
+            elif index < validation_count + development_count:
+                if family == held_out_family:
+                    split = "heldout"
+                else:
+                    split = "development"
             else:
                 split = "train"
             assignments[opening.name] = split
@@ -1413,7 +1519,10 @@ def plan_opening_splits(
             "total": count,
             "train": train_count,
             "validation": validation_count,
-            "test": test_count,
+            "development": development_count,
+            "heldout": (
+                count if family == held_out_family else 0
+            ),
             "held_out": family == held_out_family,
         }
     metadata = {
@@ -1472,7 +1581,7 @@ def balanced_opening_order(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Chinese chess self-play")
-    parser.add_argument("--games", type=int, default=1)
+    parser.add_argument("--games", type=int)
     parser.add_argument("--depth", type=int, default=3)
     parser.add_argument("--nodes-per-move", type=int)
     parser.add_argument("--max-plies", type=int, default=DEFAULT_MAX_PLIES)
@@ -1519,11 +1628,28 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--opening-split",
-        choices=("all", "train", "validation", "test"),
+        choices=(
+            "all",
+            "train",
+            "validation",
+            "development",
+            "heldout",
+            "test",
+        ),
         default="all",
         help="restrict selected openings to one fixed partition",
     )
     parser.add_argument("--split-seed", type=int, default=20261215)
+    parser.add_argument(
+        "--require-valid-games-per-family",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--require-unique-positions-per-family",
+        type=int,
+        default=0,
+    )
     parser.add_argument(
         "--summarize",
         type=Path,
@@ -1581,11 +1707,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 2
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0
-    if args.games < 1:
+    if args.games is not None and args.games < 1:
         print("error: games must be at least 1", file=sys.stderr)
         return 2
     if args.workers < 1:
         print("error: workers must be at least 1", file=sys.stderr)
+        return 2
+    if (
+        args.require_valid_games_per_family < 0
+        or args.require_unique_positions_per_family < 0
+    ):
+        print("error: coverage requirements cannot be negative", file=sys.stderr)
         return 2
     try:
         red_config = _engine_config(
@@ -1613,11 +1745,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         opening_splits = split_plan.assignments
         if args.opening_split != "all":
-            openings = tuple(
-                opening
-                for opening in openings
-                if opening_splits[opening.name] == args.opening_split
-            )
+            if args.opening_split == "test":
+                openings = tuple(
+                    opening
+                    for opening in openings
+                    if opening_splits[opening.name]
+                    in {"development", "heldout", "test"}
+                )
+            else:
+                openings = tuple(
+                    opening
+                    for opening in openings
+                    if opening_splits[opening.name] == args.opening_split
+                )
             if not openings:
                 raise ValueError(
                     "no openings belong to the {} split".format(
@@ -1629,6 +1769,35 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 openings,
                 args.split_seed,
             )
+        coverage_requested = (
+            args.require_valid_games_per_family > 0
+            or args.require_unique_positions_per_family > 0
+        )
+        if coverage_requested:
+            if args.mode != "training":
+                raise ValueError(
+                    "coverage requirements apply to training mode"
+                )
+            if args.dump_training_data is None:
+                raise ValueError(
+                    "coverage requirements need --dump-training-data"
+                )
+            if args.opening_split not in ("train", "validation"):
+                raise ValueError(
+                    "coverage checks require train or validation split"
+                )
+            if args.games is not None and args.games != len(openings):
+                raise ValueError(
+                    "coverage runs use every selected opening exactly once; "
+                    "omit --games or set it to {}".format(len(openings))
+                )
+            games = len(openings)
+            required_families = tuple(
+                sorted({_opening_family(opening) for opening in openings})
+            )
+        else:
+            games = args.games if args.games is not None else 1
+            required_families = None
         if (
             args.dump_training_data is not None
             and args.mode != "training"
@@ -1661,7 +1830,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             else None
         )
         records = play_games_parallel(
-            args.games,
+            games,
             args.depth,
             args.max_plies,
             red_config,
@@ -1673,6 +1842,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             paired_schedule=args.mode == "comparison",
             opening_splits=selected_splits,
             split_policy=split_plan.metadata,
+            required_coverage_families=required_families,
+            min_valid_games_per_family=(
+                args.require_valid_games_per_family
+            ),
+            min_unique_positions_per_family=(
+                args.require_unique_positions_per_family
+            ),
         )
         if args.output is not None:
             write_report(

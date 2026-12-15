@@ -4,15 +4,20 @@ from pathlib import Path
 
 from chinese_chess.nnue import NNUEModel, save_model
 from chinese_chess.openings import Opening
+from chinese_chess.rules import NO_LEGAL_MOVES, RULESET_SIMPLIFIED
 from chinese_chess.selfplay import (
     BUILTIN_OPENINGS,
     EngineConfig,
+    GameRecord,
+    MoveRecord,
     _build_parser,
     balanced_opening_order,
     build_game_schedule,
     plan_opening_splits,
     partition_openings,
     play_games_parallel,
+    training_coverage,
+    validate_training_coverage,
 )
 from chinese_chess.training_data import read_training_data
 
@@ -38,6 +43,78 @@ def deterministic_result(record):
 
 
 class ParallelSelfPlayTests(unittest.TestCase):
+    def test_coverage_counts_only_formal_games_and_unique_positions(self):
+        record = GameRecord(
+            ("a1a2",),
+            0,
+            NO_LEGAL_MOVES,
+            RULESET_SIMPLIFIED,
+            True,
+            opening="mate-opening",
+            opening_family="test-family",
+            start_fen="9/9/9/9/9/9/9/9/R8/K2k5 w - - 0 1",
+            move_records=(
+                MoveRecord(0, "a1a2", 4, 500_000, 10, 0, "builtin"),
+            ),
+        )
+        excluded = GameRecord(
+            (),
+            None,
+            "natural_limit_draw",
+            RULESET_SIMPLIFIED,
+            False,
+            touched_simplified_rule=True,
+            opening="draw-opening",
+            opening_family="empty-family",
+        )
+
+        coverage = training_coverage((record, excluded))
+        self.assertEqual(
+            coverage["valid_games_by_family"],
+            {"test-family": 1},
+        )
+        self.assertEqual(
+            coverage["unique_positions_by_family"],
+            {"test-family": 1},
+        )
+        validate_training_coverage(
+            coverage,
+            ("test-family",),
+            1,
+            1,
+        )
+        with self.assertRaisesRegex(ValueError, "empty-family"):
+            validate_training_coverage(
+                coverage,
+                ("test-family", "empty-family"),
+                1,
+                1,
+            )
+
+    def test_failed_coverage_gate_does_not_write_dataset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "dataset.bin"
+            with self.assertRaisesRegex(
+                ValueError,
+                "coverage requirements not met",
+            ):
+                play_games_parallel(
+                    1,
+                    1,
+                    max_plies=2,
+                    openings=(BUILTIN_OPENINGS[0],),
+                    training_output=output,
+                    paired_schedule=False,
+                    opening_splits={
+                        BUILTIN_OPENINGS[0].name: "train",
+                    },
+                    required_coverage_families=("unclassified",),
+                    min_valid_games_per_family=1,
+                    min_unique_positions_per_family=1,
+                )
+
+            self.assertFalse(output.exists())
+
     def test_parallel_results_and_training_data_match_serial(self):
         serial = play_games_parallel(
             4,
@@ -123,7 +200,7 @@ class ParallelSelfPlayTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(
             set(first.values()),
-            {"train", "validation", "test"},
+            {"train", "validation", "development"},
         )
         self.assertEqual(len(first), 100)
 
@@ -155,11 +232,11 @@ class ParallelSelfPlayTests(unittest.TestCase):
         for opening in openings:
             split = plan.assignments[opening.name]
             if opening.family == held_out:
-                self.assertEqual(split, "test")
+                self.assertEqual(split, "heldout")
             else:
                 self.assertIn(
                     split,
-                    {"train", "validation", "test"},
+                    {"train", "validation", "development"},
                 )
         for family in families:
             counts = plan.metadata["families"][family]

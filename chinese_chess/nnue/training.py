@@ -15,6 +15,7 @@ from ..layout import RED
 from ..search import MATE_DISTANCE_THRESHOLD
 from ..training_data import (
     SPLIT_POLICY_VERSION,
+    SUPPORTED_SPLIT_POLICY_VERSIONS,
     TrainingDataReader,
     TrainingSample,
     sha256_file,
@@ -50,6 +51,8 @@ class SplitSamples(NamedTuple):
     test: Tuple[TrainingSample, ...]
     split_policy_versions: Tuple[str, ...]
     held_out_families: Tuple[str, ...]
+    development: Tuple[TrainingSample, ...]
+    heldout: Tuple[TrainingSample, ...]
 
     @property
     def has_holdout(self) -> bool:
@@ -70,8 +73,15 @@ def _zero_gradients(model: NNUEModel) -> Dict[str, np.ndarray]:
 
 
 def load_split_datasets(paths: Sequence[Path]) -> SplitSamples:
-    groups = {"train": [], "validation": [], "test": []}
+    groups = {
+        "train": [],
+        "validation": [],
+        "development": [],
+        "heldout": [],
+        "test": [],
+    }
     held_out_families = set()
+    versions = set()
     for path in paths:
         reader = TrainingDataReader(path)
         reader.verify_integrity()
@@ -81,15 +91,18 @@ def load_split_datasets(paths: Sequence[Path]) -> SplitSamples:
                 "training data must contain fixed opening_splits metadata"
             )
         split_policy = reader.metadata.get("split_policy")
-        if (
-            not isinstance(split_policy, dict)
-            or split_policy.get("version") != SPLIT_POLICY_VERSION
-        ):
+        version = (
+            split_policy.get("version")
+            if isinstance(split_policy, dict)
+            else None
+        )
+        if version not in SUPPORTED_SPLIT_POLICY_VERSIONS:
             raise ValueError(
-                "training data requires split policy {}".format(
-                    SPLIT_POLICY_VERSION
+                "training data requires a supported split policy; got {!r}".format(
+                    version
                 )
             )
+        versions.add(version)
         held_out_family = split_policy.get("held_out_family")
         if held_out_family is not None:
             held_out_families.add(str(held_out_family))
@@ -102,12 +115,17 @@ def load_split_datasets(paths: Sequence[Path]) -> SplitSamples:
                     )
                 )
             groups[split].append(sample)
+    development = tuple(groups["development"])
+    heldout = tuple(groups["heldout"])
+    legacy_test = tuple(groups["test"])
     return SplitSamples(
         tuple(groups["train"]),
         tuple(groups["validation"]),
-        tuple(groups["test"]),
-        (SPLIT_POLICY_VERSION,),
+        development + legacy_test + heldout,
+        tuple(sorted(versions)),
         tuple(sorted(held_out_families)),
+        development,
+        heldout,
     )
 
 
