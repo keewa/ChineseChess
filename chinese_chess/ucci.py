@@ -1,19 +1,29 @@
 from __future__ import annotations
 
+import argparse
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import IO, List, Optional, Sequence, Tuple
 
+from .evaluation import BASELINE_EVALUATOR, Evaluator
+from .nnue import NNUEEvaluator, load_model
 from .position import Move, Position, START_FEN
 from .rules import RuleHistory
 from .search import IterationInfo, SearchResult, search
 
 
 class UcciEngine:
-    def __init__(self, input_stream: IO[str], output_stream: IO[str]) -> None:
+    def __init__(
+        self,
+        input_stream: IO[str],
+        output_stream: IO[str],
+        evaluator: Evaluator = BASELINE_EVALUATOR,
+    ) -> None:
         self.input = input_stream
         self.output = output_stream
+        self.evaluator = evaluator
         self.position = Position.from_fen(START_FEN)
         self.rule_history = RuleHistory(self.position)
         self.use_milliseconds = True
@@ -217,6 +227,7 @@ class UcciEngine:
                 on_iteration=on_iteration,
                 rule_history=history_snapshot,
                 node_limit=node_limit,
+                evaluator=self.evaluator,
             )
             self.write_bestmove(result)
 
@@ -238,7 +249,13 @@ class UcciEngine:
 
 
 def main() -> int:
-    UcciEngine(sys.stdin, sys.stdout).run()
+    parser = argparse.ArgumentParser(description="Chinese chess UCCI engine")
+    parser.add_argument("--nnue-model", type=Path)
+    args = parser.parse_args()
+    evaluator: Evaluator = BASELINE_EVALUATOR
+    if args.nnue_model is not None:
+        evaluator = NNUEEvaluator(load_model(args.nnue_model))
+    UcciEngine(sys.stdin, sys.stdout, evaluator=evaluator).run()
     return 0
 
 

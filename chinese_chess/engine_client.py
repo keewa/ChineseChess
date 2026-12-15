@@ -15,7 +15,29 @@ class EngineEvent(NamedTuple):
 
 
 class EngineClient:
-    def __init__(self, startup_timeout: float = 5.0) -> None:
+    def __init__(
+        self,
+        startup_timeout: float = 5.0,
+        nnue_model: Optional[Path] = None,
+    ) -> None:
+        self.startup_timeout = startup_timeout
+        self.nnue_model: Optional[Path] = None
+        self._messages: "queue.Queue[Optional[str]]" = queue.Queue()
+        self._searching = False
+        self._suppress_output = False
+        self._pending_search: Optional[
+            Tuple[Tuple[str, ...], int, Optional[float]]
+        ] = None
+        self._closed = True
+        self.process = None
+        self._reader = None
+        self._start_process(
+            Path(nnue_model).resolve()
+            if nnue_model is not None
+            else None
+        )
+
+    def _start_process(self, nnue_model: Optional[Path]) -> None:
         self._messages: "queue.Queue[Optional[str]]" = queue.Queue()
         self._searching = False
         self._suppress_output = False
@@ -23,13 +45,17 @@ class EngineClient:
             Tuple[Tuple[str, ...], int, Optional[float]]
         ] = None
         self._closed = False
+        self.nnue_model = nnue_model
 
         project_root = Path(__file__).resolve().parent.parent
         creation_flags = 0
         if os.name == "nt":
             creation_flags = subprocess.CREATE_NO_WINDOW
+        command = [sys.executable, "-m", "chinese_chess.ucci"]
+        if nnue_model is not None:
+            command.extend(["--nnue-model", str(nnue_model)])
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "chinese_chess.ucci"],
+            command,
             cwd=str(project_root),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -39,14 +65,18 @@ class EngineClient:
             bufsize=1,
             creationflags=creation_flags,
         )
-        self._reader = threading.Thread(target=self._read_output, daemon=True)
+        self._reader = threading.Thread(
+            target=self._read_output,
+            args=(self._messages,),
+            daemon=True,
+        )
         self._reader.start()
 
         try:
             self.send("ucci")
-            self._wait_for("ucciok", startup_timeout)
+            self._wait_for("ucciok", self.startup_timeout)
             self.send("isready")
-            self._wait_for("readyok", startup_timeout)
+            self._wait_for("readyok", self.startup_timeout)
         except Exception:
             self.close()
             raise
@@ -55,11 +85,15 @@ class EngineClient:
     def searching(self) -> bool:
         return self._searching
 
-    def _read_output(self) -> None:
+    def _read_output(
+        self,
+        messages: "queue.Queue[Optional[str]]",
+    ) -> None:
+        assert self.process is not None
         assert self.process.stdout is not None
         for line in self.process.stdout:
-            self._messages.put(line.rstrip("\r\n"))
-        self._messages.put(None)
+            messages.put(line.rstrip("\r\n"))
+        messages.put(None)
 
     def send(self, command: str) -> None:
         if self._closed or self.process.stdin is None:
@@ -118,6 +152,29 @@ class EngineClient:
             self._suppress_output = False
             self.send("stop")
 
+    def set_evaluator(self, nnue_model: Optional[Path]) -> None:
+        if self._closed:
+            raise RuntimeError("engine process is closed")
+        model_path = (
+            Path(nnue_model).resolve()
+            if nnue_model is not None
+            else None
+        )
+        if model_path is not None:
+            if not model_path.is_file():
+                raise FileNotFoundError(
+                    "NNUE model does not exist: {}".format(model_path)
+                )
+            from .nnue import load_model
+
+            load_model(model_path)
+        self._stop_process()
+        try:
+            self._start_process(model_path)
+        except Exception:
+            self._closed = True
+            raise
+
     def poll_events(self) -> List[EngineEvent]:
         events = []
         while True:
@@ -146,30 +203,41 @@ class EngineClient:
                 events.append(EngineEvent("error", line))
         return events
 
+    def _stop_process(self) -> None:
+        process = self.process
+        if process is not None and process.poll() is None:
+            try:
+                if process.stdin is not None:
+                    process.stdin.write("quit\n")
+                    process.stdin.flush()
+            except (BrokenPipeError, OSError, ValueError):
+                pass
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.terminate()
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+        if self._reader is not None and self._reader.is_alive():
+            self._reader.join(timeout=1.0)
+        if process is not None:
+            for stream in (
+                process.stdin,
+                process.stdout,
+                process.stderr,
+            ):
+                if stream is not None and not stream.closed:
+                    stream.close()
+        self.process = None
+        self._searching = False
+        self._suppress_output = False
+        self._pending_search = None
+
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
-        if self.process.poll() is None:
-            try:
-                if self.process.stdin is not None:
-                    self.process.stdin.write("quit\n")
-                    self.process.stdin.flush()
-            except (BrokenPipeError, OSError, ValueError):
-                pass
-            try:
-                self.process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                self.process.terminate()
-                try:
-                    self.process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    self.process.kill()
-                    self.process.wait(timeout=2)
-        for stream in (
-            self.process.stdin,
-            self.process.stdout,
-            self.process.stderr,
-        ):
-            if stream is not None and not stream.closed:
-                stream.close()
+        self._stop_process()

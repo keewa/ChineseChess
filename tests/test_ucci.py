@@ -92,6 +92,7 @@ class UcciProcessTests(unittest.TestCase):
             on_iteration=None,
             rule_history=None,
             node_limit=None,
+            evaluator=None,
         ):
             self.assertEqual(len(rule_history), 1)
             self.assertIsNone(node_limit)
@@ -120,6 +121,7 @@ class UcciProcessTests(unittest.TestCase):
             on_iteration=None,
             rule_history=None,
             node_limit=None,
+            evaluator=None,
         ):
             self.assertEqual(node_limit, 200)
             return SearchResult(None, 0, 1, 200, (), ())

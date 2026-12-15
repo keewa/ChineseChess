@@ -1,6 +1,9 @@
 import unittest
+import tempfile
+from pathlib import Path
 
 from chinese_chess.engine_client import EngineClient
+from chinese_chess.nnue import NNUEModel, save_model
 
 
 class EngineClientTests(unittest.TestCase):
@@ -40,6 +43,54 @@ class EngineClientTests(unittest.TestCase):
             )
         finally:
             engine.close()
+
+    def test_evaluator_can_be_switched_without_resetting_engine_client(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model_path = Path(directory) / "model.npz"
+            save_model(model_path, NNUEModel.random(3))
+            engine = EngineClient()
+            try:
+                old_process = engine.process
+                engine.set_evaluator(model_path)
+                self.assertIsNot(engine.process, old_process)
+                self.assertEqual(engine.nnue_model, model_path)
+                engine.start_search((), depth=1)
+                events = self._poll_until_bestmove(engine)
+                self.assertTrue(
+                    any(event.kind == "bestmove" for event in events)
+                )
+
+                nnue_process = engine.process
+                engine.set_evaluator(None)
+                self.assertIsNot(engine.process, nnue_process)
+                self.assertIsNone(engine.nnue_model)
+                engine.start_search((), depth=1)
+                events = self._poll_until_bestmove(engine)
+                self.assertTrue(
+                    any(event.kind == "bestmove" for event in events)
+                )
+            finally:
+                engine.close()
+
+    def test_invalid_evaluator_keeps_the_existing_engine_alive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            corrupt = Path(directory) / "broken.npz"
+            corrupt.write_bytes(b"not a model")
+            engine = EngineClient()
+            try:
+                process = engine.process
+                with self.assertRaises(ValueError):
+                    engine.set_evaluator(corrupt)
+
+                self.assertIs(engine.process, process)
+                self.assertIsNone(engine.process.poll())
+                engine.start_search((), depth=1)
+                events = self._poll_until_bestmove(engine)
+                self.assertTrue(
+                    any(event.kind == "bestmove" for event in events)
+                )
+            finally:
+                engine.close()
 
 
 if __name__ == "__main__":

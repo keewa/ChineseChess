@@ -52,8 +52,8 @@ CONTROL_RIGHT = PANEL_RIGHT - 16
 CONTROL_TOP = 53
 CONTROL_HEIGHT = 34
 HEADER_CENTER = CONTROL_TOP + CONTROL_HEIGHT // 2
-SOUND_BUTTON_WIDTH = 64
-SOUND_BUTTON_GAP = 8
+TOGGLE_SEGMENT_WIDTH = 42
+TOGGLE_SEGMENT_GAP = 2
 DEPTH_BUTTON_WIDTH = 30
 DEPTH_VALUE_WIDTH = 58
 DEPTH_CONTROL_GAP = 6
@@ -225,6 +225,7 @@ class ChessApp:
         show_window: bool = True,
         sound: Optional[SoundBank] = None,
         sound_style: str = "classic",
+        nnue_model: Optional[Path] = None,
     ) -> None:
         pygame.init()
         if APP_ICON_PATH.exists():
@@ -244,6 +245,16 @@ class ChessApp:
         )
         self.piece_sprites = self._build_piece_sprites()
         self.engine = engine if engine is not None else EngineClient()
+        self.nnue_model = (
+            Path(nnue_model).resolve()
+            if nnue_model is not None
+            else None
+        )
+        if self.nnue_model is not None and not self.nnue_model.is_file():
+            raise FileNotFoundError(
+                "NNUE model does not exist: {}".format(self.nnue_model)
+            )
+        self.evaluator_mode = "baseline"
         self.sound_styles = {
             "classic": sound if sound is not None else SoundBank(),
             "wood": sound if sound is not None else WoodSoundBank(),
@@ -293,15 +304,15 @@ class ChessApp:
             CONTROL_HEIGHT,
         )
         self.sound_wood_button = pygame.Rect(
-            CONTROL_RIGHT - SOUND_BUTTON_WIDTH,
+            CONTROL_RIGHT - TOGGLE_SEGMENT_WIDTH,
             CONTROL_TOP,
-            SOUND_BUTTON_WIDTH,
+            TOGGLE_SEGMENT_WIDTH,
             CONTROL_HEIGHT,
         )
         self.sound_classic_button = pygame.Rect(
-            self.sound_wood_button.left - SOUND_BUTTON_GAP - SOUND_BUTTON_WIDTH,
+            self.sound_wood_button.left - TOGGLE_SEGMENT_GAP - TOGGLE_SEGMENT_WIDTH,
             CONTROL_TOP,
-            SOUND_BUTTON_WIDTH,
+            TOGGLE_SEGMENT_WIDTH,
             CONTROL_HEIGHT,
         )
         button_top = PANEL_BOTTOM - 59
@@ -341,6 +352,19 @@ class ChessApp:
             PANEL_LEFT + 132,
             CONTROL_TOP,
             82,
+            CONTROL_HEIGHT,
+        )
+        evaluator_left = self.load_button.right + 8
+        self.evaluator_baseline_button = pygame.Rect(
+            evaluator_left,
+            CONTROL_TOP,
+            TOGGLE_SEGMENT_WIDTH,
+            CONTROL_HEIGHT,
+        )
+        self.evaluator_nnue_button = pygame.Rect(
+            self.evaluator_baseline_button.right + TOGGLE_SEGMENT_GAP,
+            CONTROL_TOP,
+            TOGGLE_SEGMENT_WIDTH,
             CONTROL_HEIGHT,
         )
         self.copy_button_text = "复制诊断"
@@ -727,6 +751,31 @@ class ChessApp:
         self.sound = self.sound_styles[style]
         self.sound.play("move")
 
+    def _set_evaluator(self, mode: str) -> None:
+        if mode not in ("baseline", "nnue") or mode == self.evaluator_mode:
+            return
+        model_path = self.nnue_model if mode == "nnue" else None
+        if mode == "nnue" and (
+            model_path is None or not model_path.is_file()
+        ):
+            self.status = "网络评估模型不可用"
+            return
+        restart_search = self.awaiting_engine
+        try:
+            self.engine.set_evaluator(model_path)
+        except Exception as exc:
+            self.status = "切换评估失败：{}".format(exc)
+            return
+        self.evaluator_mode = mode
+        if restart_search:
+            self._start_engine_search()
+        else:
+            self.status = (
+                "评估器：传统"
+                if mode == "baseline"
+                else "评估器：网络"
+            )
+
     def diagnostic_report(self) -> str:
         return build_diagnostic_report(
             self.position,
@@ -827,6 +876,12 @@ class ChessApp:
                 return
             if self.sound_wood_button.collidepoint(event.pos):
                 self._set_sound_style("wood")
+                return
+            if self.evaluator_baseline_button.collidepoint(event.pos):
+                self._set_evaluator("baseline")
+                return
+            if self.evaluator_nnue_button.collidepoint(event.pos):
+                self._set_evaluator("nnue")
                 return
             square = _screen_to_square(*event.pos)
             if square is not None:
@@ -1136,6 +1191,7 @@ class ChessApp:
             title.get_rect(midleft=(PANEL_LEFT, HEADER_CENTER)),
         )
         self._draw_button(self.load_button, "载入")
+        self._draw_evaluator_control()
         self._draw_sound_control()
         self._draw_label("状态", self.status, 96)
         if self.engine_info:
@@ -1553,6 +1609,22 @@ class ChessApp:
             selected=self.sound_style == "wood",
         )
 
+    def _draw_evaluator_control(self) -> None:
+        self._draw_button(
+            self.evaluator_baseline_button,
+            "传统",
+            selected=self.evaluator_mode == "baseline",
+        )
+        self._draw_button(
+            self.evaluator_nnue_button,
+            "网络",
+            enabled=(
+                self.nnue_model is not None
+                and self.nnue_model.is_file()
+            ),
+            selected=self.evaluator_mode == "nnue",
+        )
+
     def run(self) -> None:
         try:
             while self.running:
@@ -1576,11 +1648,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default="classic",
         help="sound style: classic chime or wooden click",
     )
+    parser.add_argument(
+        "--nnue-model",
+        type=Path,
+        help="local NNUE weight file available from the evaluator switch",
+    )
     args = parser.parse_args(argv)
     try:
         ChessApp(
             show_window=not args.headless,
             sound_style=args.sound,
+            nnue_model=args.nnue_model,
         ).run()
     except Exception as exc:
         print("gui error: {}".format(exc), file=sys.stderr)
