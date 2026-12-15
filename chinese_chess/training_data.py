@@ -6,7 +6,7 @@ import os
 import struct
 import tempfile
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, List, NamedTuple, Tuple
+from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 
 from .layout import (
     BLACK,
@@ -398,6 +398,7 @@ def sha256_file(path: Path) -> str:
 def write_dataset_manifest(
     data_path: Path,
     raw_sample_count: int,
+    label_audit: Optional[dict] = None,
 ) -> Path:
     data_path = Path(data_path)
     reader = TrainingDataReader(data_path)
@@ -414,6 +415,7 @@ def write_dataset_manifest(
         "average_bytes_per_record": (
             file_size / record_count if record_count else None
         ),
+        "label_audit": label_audit,
         "generation": reader.metadata,
     }
     manifest_path = Path(str(data_path) + ".manifest.json")

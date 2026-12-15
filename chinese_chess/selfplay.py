@@ -24,6 +24,7 @@ from .layout import (
     ROOK,
     square,
 )
+from .label_audit import audit_label_consistency
 from .nnue import FEATURE_VERSION, NNUEEvaluator, load_model
 from .openings import Opening, load_openings, opening_position
 from .position import Move, Position, START_FEN
@@ -946,6 +947,9 @@ def play_games_parallel(
         )
         if training_output is not None:
             sample_count = training_sample_count(records)
+            label_audit = audit_label_consistency(
+                training_samples(records)
+            )
             metadata = training_metadata(
                 depth,
                 max_plies,
@@ -965,6 +969,7 @@ def play_games_parallel(
             write_dataset_manifest(
                 training_output,
                 sample_count,
+                label_audit,
             )
         return records
 
@@ -1024,6 +1029,9 @@ def play_games_parallel(
                 if result.training_path is not None
             ]
             sample_count = training_sample_count(records)
+            label_audit = audit_label_consistency(
+                training_samples(records)
+            )
             metadata = training_metadata(
                 depth,
                 max_plies,
@@ -1043,6 +1051,7 @@ def play_games_parallel(
             write_dataset_manifest(
                 training_output,
                 sample_count,
+                label_audit,
             )
         return records
     finally:

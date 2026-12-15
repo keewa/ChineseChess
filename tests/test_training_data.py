@@ -270,6 +270,14 @@ class TrainingDataTests(unittest.TestCase):
                 manifest["generation"]["feature_version"],
                 1,
             )
+            self.assertEqual(
+                manifest["label_audit"]["occurrences"],
+                1,
+            )
+            self.assertEqual(
+                manifest["label_audit"]["conflicting_positions"],
+                0,
+            )
             self.assertIn('"training_samples": 1', output.getvalue())
 
 
