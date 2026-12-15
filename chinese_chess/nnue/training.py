@@ -363,6 +363,7 @@ class TrainingSession:
         best_validation_loss: Optional[float] = None,
         best_epoch: Optional[int] = None,
         best_model_parameters: Optional[Dict[str, np.ndarray]] = None,
+        epochs_without_improvement: int = 0,
     ) -> None:
         self.model = model
         self.optimizer = optimizer
@@ -379,6 +380,7 @@ class TrainingSession:
             if best_model_parameters is not None
             else None
         )
+        self.epochs_without_improvement = epochs_without_improvement
 
     @classmethod
     def new(
@@ -401,6 +403,7 @@ def run_training_session(
     target_epochs: int = DEFAULT_EPOCHS,
     batch_size: int = DEFAULT_BATCH_SIZE,
     on_epoch: Optional[Callable[[TrainingSession], None]] = None,
+    patience: Optional[int] = None,
 ) -> List[dict]:
     if not train_samples:
         raise ValueError("training split is empty")
@@ -408,6 +411,10 @@ def run_training_session(
         raise ValueError("target epoch precedes the completed checkpoint")
     if batch_size < 1:
         raise ValueError("invalid training batch size")
+    if patience is not None and patience < 1:
+        raise ValueError("patience must be at least 1")
+    if patience is not None and not validation_samples:
+        raise ValueError("early stopping requires validation samples")
     for epoch in range(session.completed_epoch + 1, target_epochs + 1):
         model = session.model
         random = session.random
@@ -440,8 +447,8 @@ def run_training_session(
                 validation_samples,
             ),
         }
-        session.history.append(record)
         validation_loss = record["validation"]["total_loss"]
+        improved = False
         if (
             validation_loss is not None
             and (
@@ -455,9 +462,23 @@ def run_training_session(
                 name: getattr(model, name).copy()
                 for name in PARAMETER_NAMES
             }
+            session.epochs_without_improvement = 0
+            improved = True
+        elif validation_loss is not None:
+            session.epochs_without_improvement += 1
+        record["epochs_without_improvement"] = (
+            session.epochs_without_improvement
+        )
+        session.history.append(record)
         session.completed_epoch = epoch
         if on_epoch is not None:
             on_epoch(session)
+        if (
+            patience is not None
+            and not improved
+            and session.epochs_without_improvement >= patience
+        ):
+            break
     return session.history
 
 
@@ -489,6 +510,7 @@ class TrainingCheckpoint(NamedTuple):
     learning_rate: float
     seed: int
     datasets: Tuple[DatasetFingerprint, ...]
+    patience: Optional[int] = None
 
 
 def dataset_fingerprints(paths: Sequence[Path]) -> Tuple[DatasetFingerprint, ...]:
@@ -581,6 +603,10 @@ def save_checkpoint(
         "history": session.history,
         "best_validation_loss": session.best_validation_loss,
         "best_epoch": session.best_epoch,
+        "epochs_without_improvement": (
+            session.epochs_without_improvement
+        ),
+        "patience": checkpoint.patience,
         "model_fingerprint": current_model.fingerprint,
         "datasets": [
             {
@@ -692,6 +718,7 @@ def load_checkpoint(path: Path) -> TrainingCheckpoint:
             else None
         ),
         best_parameters,
+        int(metadata.get("epochs_without_improvement", 0)),
     )
     datasets = tuple(
         DatasetFingerprint(
@@ -708,6 +735,11 @@ def load_checkpoint(path: Path) -> TrainingCheckpoint:
         learning_rate,
         int(metadata["seed"]),
         datasets,
+        (
+            int(metadata["patience"])
+            if metadata.get("patience") is not None
+            else None
+        ),
     )
 
 
@@ -733,6 +765,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--save-every", type=_positive_int)
     parser.add_argument("--best-output", type=Path)
+    parser.add_argument("--patience", type=_positive_int)
     parser.add_argument(
         "--allow-small-validation",
         action="store_true",
@@ -776,6 +809,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise ValueError(
                 "best model selection requires a non-empty validation split"
             )
+        if args.patience is not None and not splits.validation:
+            raise ValueError(
+                "early stopping requires a non-empty validation split"
+            )
         checkpoint_path = (
             args.checkpoint
             if args.checkpoint is not None
@@ -791,6 +828,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             seed = loaded.seed
             batch_size = loaded.batch_size
             learning_rate = loaded.learning_rate
+            patience = loaded.patience
             target_epochs = (
                 args.epochs
                 if args.epochs is not None
@@ -823,6 +861,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         "expected {}, got {}"
                     ).format(learning_rate, args.learning_rate)
                 )
+            if (
+                args.patience is not None
+                and args.patience != patience
+            ):
+                raise ValueError(
+                    "resume patience mismatch: expected {}, got {}".format(
+                        patience,
+                        args.patience,
+                    )
+                )
             session = loaded.session
         else:
             seed = args.seed if args.seed is not None else 0
@@ -841,6 +889,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 if args.epochs is not None
                 else DEFAULT_EPOCHS
             )
+            patience = args.patience
             session = TrainingSession.new(
                 NNUEModel.random(seed),
                 learning_rate,
@@ -854,6 +903,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             learning_rate,
             seed,
             datasets,
+            patience,
         )
 
         def save_periodic_checkpoint(current: TrainingSession) -> None:
@@ -871,6 +921,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             target_epochs,
             batch_size,
             save_periodic_checkpoint,
+            patience,
         )
         final_model = NNUEModel(**session.model.parameters())
         save_model(args.output, final_model)
@@ -896,6 +947,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "completed_epoch": session.completed_epoch,
                 "best_validation_loss": session.best_validation_loss,
                 "best_epoch": session.best_epoch,
+                "patience": patience,
+                "epochs_without_improvement": (
+                    session.epochs_without_improvement
+                ),
                 "epochs": history,
                 "output": str(args.output),
                 "checkpoint": (

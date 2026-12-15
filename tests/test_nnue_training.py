@@ -130,6 +130,38 @@ class NNUETrainingTests(unittest.TestCase):
         self.assertEqual(len(history), 5)
         self.assertLess(after, before)
 
+    def test_early_stopping_keeps_the_best_epoch_immediately(self):
+        train_sample = training_sample(300, 1)
+        conflicting_validation = training_sample(-300, -1)
+        session = TrainingSession.new(
+            NNUEModel.random(17),
+            learning_rate=0.01,
+            seed=3,
+        )
+
+        history = run_training_session(
+            session,
+            [train_sample],
+            [conflicting_validation],
+            target_epochs=10,
+            batch_size=1,
+            patience=1,
+        )
+
+        self.assertLess(session.completed_epoch, 10)
+        self.assertGreaterEqual(session.epochs_without_improvement, 1)
+        self.assertEqual(
+            session.best_validation_loss,
+            min(
+                record["validation"]["total_loss"]
+                for record in history
+            ),
+        )
+        self.assertEqual(
+            history[session.best_epoch - 1]["epoch"],
+            session.best_epoch,
+        )
+
     def test_saved_model_agrees_between_training_and_inference(self):
         model = NNUEModel.random(11)
         sample = training_sample()
@@ -393,12 +425,15 @@ class NNUETrainingTests(unittest.TestCase):
                         "--save-every",
                         "1",
                         "--allow-small-validation",
+                        "--patience",
+                        "5",
                     ]
                 )
             saved = load_checkpoint(checkpoint)
             self.assertEqual(exit_code, 0)
             self.assertEqual(saved.session.completed_epoch, 2)
             self.assertEqual(saved.session.optimizer.step_number, 2)
+            self.assertEqual(saved.patience, 5)
             self.assertIsNotNone(saved.session.best_epoch)
             self.assertTrue(output.exists())
             self.assertTrue(best_output.exists())
@@ -423,6 +458,7 @@ class NNUETrainingTests(unittest.TestCase):
             self.assertEqual(resumed_code, 0)
             self.assertEqual(resumed.session.completed_epoch, 3)
             self.assertEqual(resumed.session.optimizer.step_number, 3)
+            self.assertEqual(resumed.patience, 5)
 
             with redirect_stderr(io.StringIO()):
                 mismatch = main(
