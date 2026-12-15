@@ -226,6 +226,13 @@ class RuleHistory:
                 position.push(entry.move)
         return position
 
+    def entries_to_coordinates(self) -> Tuple[str, ...]:
+        return tuple(
+            entry.move.coordinate()
+            for entry in self._entries
+            if entry.move is not None
+        )
+
     def resolved_entries(self) -> Tuple[HistoryEntry, ...]:
         if all(
             entry.move is None or entry.gave_check is not None
