@@ -72,7 +72,10 @@ def _zero_gradients(model: NNUEModel) -> Dict[str, np.ndarray]:
     }
 
 
-def load_split_datasets(paths: Sequence[Path]) -> SplitSamples:
+def load_split_datasets(
+    paths: Sequence[Path],
+    allow_heldout: bool = False,
+) -> SplitSamples:
     groups = {
         "train": [],
         "validation": [],
@@ -118,6 +121,10 @@ def load_split_datasets(paths: Sequence[Path]) -> SplitSamples:
     development = tuple(groups["development"])
     heldout = tuple(groups["heldout"])
     legacy_test = tuple(groups["test"])
+    if heldout and not allow_heldout:
+        raise ValueError(
+            "heldout samples require the final approval gate"
+        )
     return SplitSamples(
         tuple(groups["train"]),
         tuple(groups["validation"]),

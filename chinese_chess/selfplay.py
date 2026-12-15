@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 from .evaluation import BASELINE_EVALUATOR, PIECE_VALUES
+from .heldout_gate import validate_heldout_approval
 from .layout import (
     CANNON,
     HORSE,
@@ -1204,6 +1205,7 @@ def build_report(
     mode: str = "comparison",
     opening_splits: Optional[dict] = None,
     split_policy: Optional[dict] = None,
+    heldout_approval: Optional[dict] = None,
 ) -> dict:
     settings = {
         "mode": mode,
@@ -1215,6 +1217,8 @@ def build_report(
         settings["opening_splits"] = dict(sorted(opening_splits.items()))
     if split_policy is not None:
         settings["split_policy"] = split_policy
+    if heldout_approval is not None:
+        settings["heldout_approval"] = heldout_approval
     return {
         "settings": settings,
         "summary": summarize(records),
@@ -1231,6 +1235,7 @@ def write_report(
     mode: str = "comparison",
     opening_splits: Optional[dict] = None,
     split_policy: Optional[dict] = None,
+    heldout_approval: Optional[dict] = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as stream:
@@ -1243,6 +1248,7 @@ def write_report(
                 mode,
                 opening_splits,
                 split_policy,
+                heldout_approval,
             ),
             stream,
             ensure_ascii=False,
@@ -1641,6 +1647,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--split-seed", type=int, default=20261215)
     parser.add_argument(
+        "--heldout-approval",
+        type=Path,
+        help="frozen evidence manifest required for final heldout comparison",
+    )
+    parser.add_argument(
         "--require-valid-games-per-family",
         type=int,
         default=0,
@@ -1750,7 +1761,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     opening
                     for opening in openings
                     if opening_splits[opening.name]
-                    in {"development", "heldout", "test"}
+                    in {"development", "test"}
                 )
             else:
                 openings = tuple(
@@ -1768,6 +1779,38 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             openings = balanced_opening_order(
                 openings,
                 args.split_seed,
+            )
+        heldout_approval = None
+        if args.opening_split == "heldout":
+            if args.mode != "comparison":
+                raise ValueError(
+                    "heldout openings are comparison-only"
+                )
+            if args.heldout_approval is None:
+                raise ValueError(
+                    "--opening-split heldout requires --heldout-approval"
+                )
+            heldout_approval = validate_heldout_approval(
+                args.heldout_approval,
+                [
+                    (
+                        Path(red_config.nnue_model)
+                        if red_config.nnue_model is not None
+                        else None
+                    ),
+                    (
+                        Path(black_config.nnue_model)
+                        if black_config.nnue_model is not None
+                        else None
+                    ),
+                ],
+                args.depth,
+                args.max_plies,
+                args.nodes_per_move,
+            )
+        elif args.heldout_approval is not None:
+            raise ValueError(
+                "--heldout-approval is only valid for the heldout split"
             )
         coverage_requested = (
             args.require_valid_games_per_family > 0
@@ -1860,6 +1903,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.mode,
                 selected_splits,
                 split_plan.metadata,
+                heldout_approval,
             )
         sample_count = None
         training_report = None

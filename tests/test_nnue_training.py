@@ -211,6 +211,15 @@ class NNUETrainingTests(unittest.TestCase):
                 1,
             )
 
+    def test_loader_refuses_heldout_samples(self):
+        sample = training_sample()
+        metadata = split_metadata({"opening-a": "heldout"})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "heldout.bin"
+            write_training_data(path, [sample], metadata)
+            with self.assertRaisesRegex(ValueError, "approval gate"):
+                load_split_datasets([path])
+
     def test_resumed_training_matches_uninterrupted_training(self):
         samples = [
             training_sample(300, 1),
