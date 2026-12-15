@@ -29,6 +29,15 @@ RULE_CASES = (
         ORANGE_SOURCE,
     ),
     RuleCase(
+        "single_long_check_with_opponent_to_move",
+        "c2a1k3/2c1a2R1/b6P1/8p/9/9/9/9/4K4/9 w - - 0 1",
+        ("h8h9", "f9f8", "h9h8", "f8f9", "h8h9", "f9f8", "h9h8"),
+        2,
+        "long_check_loss",
+        RED,
+        ORANGE_SOURCE,
+    ),
+    RuleCase(
         "single_long_check_on_game_repetition",
         "c2a1k3/2c1a2R1/b6P1/8p/9/9/9/9/4K4/9 w - - 0 1",
         (
@@ -97,6 +106,15 @@ RULE_CASES = (
             "g0g1",
         ),
         3,
+        "repetition_draw",
+        None,
+        ORANGE_SOURCE,
+    ),
+    RuleCase(
+        "check_on_only_some_moves_is_not_long_check",
+        "4ka3/2R1a4/C8/p7p/1P5n1/9/4n4/4B4/9/4K1B2 w - - 0 1",
+        ("c8c9", "e8d9", "c9c8", "d9e8", "c8c9", "e8d9"),
+        2,
         "repetition_draw",
         None,
         ORANGE_SOURCE,

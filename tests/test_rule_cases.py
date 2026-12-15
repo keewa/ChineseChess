@@ -1,6 +1,6 @@
 import unittest
 
-from chinese_chess.rules import RuleHistory
+from chinese_chess.rules import RuleHistory, judge_simplified_rules
 from rule_cases import RULE_CASES
 
 
@@ -14,6 +14,22 @@ class RuleCaseContractTests(unittest.TestCase):
                     case.repetition_limit,
                 )
                 self.assertNotEqual(case.source, "")
+
+    def test_sourced_cases_receive_the_simplified_decision(self):
+        for case in RULE_CASES:
+            with self.subTest(case=case.name):
+                history = RuleHistory.from_fen(case.fen, case.moves)
+                position = history.rebuild_position()
+
+                decision = judge_simplified_rules(
+                    position,
+                    history,
+                    case.repetition_limit,
+                )
+
+                self.assertIsNotNone(decision)
+                self.assertEqual(decision.reason, case.expected_reason)
+                self.assertEqual(decision.loser, case.expected_loser)
 
     def test_rule_case_names_are_unique(self):
         names = [case.name for case in RULE_CASES]
