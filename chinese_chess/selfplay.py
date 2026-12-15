@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
 import os
 import random
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import Iterator, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 from .evaluation import BASELINE_EVALUATOR, PIECE_VALUES
 from .layout import (
@@ -36,6 +39,7 @@ from .training_data import (
     OUTCOME_LOSS,
     OUTCOME_WIN,
     TrainingSample,
+    TrainingDataReader,
     write_training_data,
 )
 
@@ -778,6 +782,233 @@ def play_games(
             player.close()
 
 
+class _WorkerSettings(NamedTuple):
+    depth: int
+    max_plies: int
+    node_limit: Optional[int]
+    red_config: EngineConfig
+    black_config: EngineConfig
+    training_directory: Optional[str]
+
+
+_WORKER_SETTINGS: Optional[_WorkerSettings] = None
+_WORKER_PLAYERS: Dict[EngineConfig, Player] = {}
+
+
+def _initialize_worker(settings: _WorkerSettings) -> None:
+    global _WORKER_SETTINGS
+    _WORKER_SETTINGS = settings
+    _WORKER_PLAYERS.clear()
+    for config in {settings.red_config, settings.black_config}:
+        if config.command is not None:
+            raise ValueError(
+                "parallel self-play requires built-in engines"
+            )
+        _WORKER_PLAYERS[config] = create_player(config)
+
+
+class _ChunkResult(NamedTuple):
+    chunk_index: int
+    records: Tuple[GameRecord, ...]
+    training_path: Optional[str]
+
+
+def _play_worker_chunk(
+    task: Tuple[int, Tuple[_ScheduledGame, ...]],
+) -> _ChunkResult:
+    settings = _WORKER_SETTINGS
+    if settings is None:
+        raise RuntimeError("self-play worker was not initialized")
+    chunk_index, scheduled_games = task
+    records = []
+    for scheduled in scheduled_games:
+        record = play_game(
+            settings.depth,
+            settings.max_plies,
+            scheduled.position,
+            scheduled.setup,
+            _WORKER_PLAYERS[scheduled.red_config],
+            _WORKER_PLAYERS[scheduled.black_config],
+            settings.node_limit,
+        )
+        records.append(record)
+
+    training_path = None
+    if settings.training_directory is not None:
+        path = (
+            Path(settings.training_directory)
+            / "shard-{:06d}.bin".format(chunk_index)
+        )
+        sample_count = training_sample_count(records)
+        metadata = training_metadata(
+            settings.depth,
+            settings.max_plies,
+            settings.node_limit,
+            settings.red_config.identifier,
+            settings.black_config.identifier,
+            records,
+            sample_count,
+        )
+        written_count = write_training_data(
+            path,
+            training_samples(records),
+            metadata,
+        )
+        if written_count != sample_count:
+            raise RuntimeError(
+                "training sample count changed during export"
+            )
+        training_path = str(path)
+    return _ChunkResult(chunk_index, tuple(records), training_path)
+
+
+def _merge_training_shards(
+    paths: Sequence[Path],
+    destination: Path,
+    metadata: dict,
+) -> int:
+    def merged_samples() -> Iterator[TrainingSample]:
+        for path in paths:
+            yield from TrainingDataReader(path)
+
+    return write_training_data(
+        destination,
+        merged_samples(),
+        metadata,
+    )
+
+
+def play_games_parallel(
+    games: int,
+    depth: int,
+    max_plies: int = DEFAULT_MAX_PLIES,
+    red_config: EngineConfig = DEFAULT_ENGINE,
+    black_config: EngineConfig = DEFAULT_ENGINE,
+    openings: Sequence[Opening] = BUILTIN_OPENINGS,
+    node_limit: Optional[int] = None,
+    workers: int = 1,
+    training_output: Optional[Path] = None,
+) -> Tuple[GameRecord, ...]:
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
+    if (
+        red_config.command is not None
+        or black_config.command is not None
+    ):
+        raise ValueError(
+            "parallel self-play requires built-in engines"
+        )
+    if workers == 1:
+        records = play_games(
+            games,
+            depth,
+            max_plies,
+            red_config,
+            black_config,
+            openings,
+            node_limit,
+        )
+        if training_output is not None:
+            sample_count = training_sample_count(records)
+            metadata = training_metadata(
+                depth,
+                max_plies,
+                node_limit,
+                red_config.identifier,
+                black_config.identifier,
+                records,
+                sample_count,
+            )
+            written_count = write_training_data(
+                training_output,
+                training_samples(records),
+                metadata,
+            )
+            if written_count != sample_count:
+                raise RuntimeError(
+                    "training sample count changed during export"
+                )
+        return records
+
+    schedule = build_game_schedule(
+        games,
+        openings,
+        red_config=red_config,
+        black_config=black_config,
+    )
+    target_chunks = min(len(schedule), workers * 4)
+    chunk_size = (
+        len(schedule) + target_chunks - 1
+    ) // target_chunks
+    tasks = [
+        (index, schedule[start : start + chunk_size])
+        for index, start in enumerate(
+            range(0, len(schedule), chunk_size)
+        )
+    ]
+    training_context = None
+    training_directory = None
+    if training_output is not None:
+        training_output = Path(training_output)
+        training_output.parent.mkdir(parents=True, exist_ok=True)
+        training_context = tempfile.TemporaryDirectory(
+            dir=training_output.parent,
+            prefix=".{}.".format(training_output.name),
+        )
+        training_directory = training_context.name
+    settings = _WorkerSettings(
+        depth,
+        max_plies,
+        node_limit,
+        red_config,
+        black_config,
+        training_directory,
+    )
+    try:
+        with ProcessPoolExecutor(
+            max_workers=min(workers, len(tasks)),
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=_initialize_worker,
+            initargs=(settings,),
+        ) as executor:
+            results = list(executor.map(_play_worker_chunk, tasks))
+        results.sort(key=lambda result: result.chunk_index)
+        records = tuple(
+            record
+            for result in results
+            for record in result.records
+        )
+        if training_output is not None:
+            shard_paths = [
+                Path(result.training_path)
+                for result in results
+                if result.training_path is not None
+            ]
+            sample_count = training_sample_count(records)
+            metadata = training_metadata(
+                depth,
+                max_plies,
+                node_limit,
+                red_config.identifier,
+                black_config.identifier,
+                records,
+                sample_count,
+            )
+            written_count = _merge_training_shards(
+                shard_paths,
+                training_output,
+                metadata,
+            )
+            if written_count != sample_count:
+                raise RuntimeError(
+                    "merged training count does not match games"
+                )
+        return records
+    finally:
+        if training_context is not None:
+            training_context.cleanup()
+
+
 def summarize(records: Sequence[GameRecord]) -> dict:
     reasons = Counter(record.reason for record in records)
     opening_sources = Counter(
@@ -1055,6 +1286,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="write eligible positions and labels to a binary training file",
     )
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="parallel built-in self-play processes",
+    )
+    parser.add_argument(
         "--summarize",
         type=Path,
         help="read an existing per-game JSON report instead of playing",
@@ -1094,6 +1331,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.games < 1:
         print("error: games must be at least 1", file=sys.stderr)
         return 2
+    if args.workers < 1:
+        print("error: workers must be at least 1", file=sys.stderr)
+        return 2
     try:
         red_config = _engine_config(
             args.red_engine,
@@ -1112,14 +1352,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.synthetic_openings,
             args.synthetic_seed,
         )
-        if args.dump_training_data is not None and (
+        if (
+            args.dump_training_data is not None
+            or args.workers > 1
+        ) and (
             red_config.command is not None
             or black_config.command is not None
         ):
             raise ValueError(
-                "training data export currently requires built-in engines"
+                "parallel self-play and training export currently require "
+                "built-in engines"
             )
-        records = play_games(
+        records = play_games_parallel(
             args.games,
             args.depth,
             args.max_plies,
@@ -1127,6 +1371,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             black_config,
             openings,
             args.nodes_per_move,
+            args.workers,
+            args.dump_training_data,
         )
         if args.output is not None:
             write_report(
@@ -1136,27 +1382,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.max_plies,
                 args.nodes_per_move,
             )
-        sample_count = None
-        if args.dump_training_data is not None:
-            sample_count = training_sample_count(records)
-            metadata = training_metadata(
-                args.depth,
-                args.max_plies,
-                args.nodes_per_move,
-                red_config.identifier,
-                black_config.identifier,
-                records,
-                sample_count,
-            )
-            written_count = write_training_data(
-                args.dump_training_data,
-                training_samples(records),
-                metadata,
-            )
-            if written_count != sample_count:
-                raise RuntimeError(
-                    "training sample count changed during export"
-                )
+        sample_count = (
+            training_sample_count(records)
+            if args.dump_training_data is not None
+            else None
+        )
     except (OSError, RuntimeError, ValueError) as exc:
         print("error: {}".format(exc), file=sys.stderr)
         return 2
