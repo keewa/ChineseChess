@@ -115,6 +115,23 @@ class SearchRuleIntegrationTests(unittest.TestCase):
         )
         self.assertIsNone(searcher.probe(position.rebuild_position()))
 
+    def test_material_advantage_avoids_an_available_repetition_draw(self):
+        fen = (
+            "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/"
+            "P1P1P1P1P/1C5C1/4R4/RNBAKABNR w - - 0 1"
+        )
+        history = RuleHistory.from_fen(
+            fen,
+            ("h0g2", "h9g7", "g2h0", "g7h9"),
+        )
+        position = history.rebuild_position()
+
+        result = search(position, 4, rule_history=history)
+
+        self.assertIsNotNone(result.best_move)
+        self.assertGreater(result.score, 500)
+        self.assertNotEqual(result.best_move.coordinate(), "h0g2")
+
 
 if __name__ == "__main__":
     unittest.main()
