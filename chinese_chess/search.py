@@ -101,7 +101,7 @@ class _Search:
             self.evaluation = self.evaluator.new_context(position)
 
     def _score(self, position: Position) -> int:
-        if not self.updates_evaluation:
+        if self.evaluator is BASELINE_EVALUATOR:
             return evaluate_for_side(position)
         assert self.evaluation is not None
         return self.evaluation.score_for_side(position)

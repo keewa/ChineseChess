@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Dict, NamedTuple, Tuple
+
+import numpy as np
+
+from ..layout import BLACK, RED
+from .features import (
+    FEATURE_COUNT,
+    FEATURE_VERSION,
+    FEATURES_PER_PERSPECTIVE,
+)
+
+MODEL_FORMAT_VERSION = 1
+FEATURE_WIDTH = 128
+HIDDEN1_WIDTH = 16
+HIDDEN2_WIDTH = 32
+INPUT_WIDTH = FEATURE_WIDTH * 2
+PARAMETER_NAMES = (
+    "feature_weights",
+    "hidden1_weights",
+    "hidden1_bias",
+    "hidden2_weights",
+    "hidden2_bias",
+    "output_weights",
+    "output_bias",
+)
+
+
+class ForwardPass(NamedTuple):
+    inputs: np.ndarray
+    hidden1: np.ndarray
+    hidden2: np.ndarray
+    score: float
+
+
+class NNUEModel:
+    def __init__(
+        self,
+        feature_weights: np.ndarray,
+        hidden1_weights: np.ndarray,
+        hidden1_bias: np.ndarray,
+        hidden2_weights: np.ndarray,
+        hidden2_bias: np.ndarray,
+        output_weights: np.ndarray,
+        output_bias: np.ndarray,
+    ) -> None:
+        self.feature_weights = feature_weights
+        self.hidden1_weights = hidden1_weights
+        self.hidden1_bias = hidden1_bias
+        self.hidden2_weights = hidden2_weights
+        self.hidden2_bias = hidden2_bias
+        self.output_weights = output_weights
+        self.output_bias = output_bias
+        self._validate()
+        self.fingerprint = self._calculate_fingerprint()
+
+    @classmethod
+    def random(cls, seed: int = 0) -> "NNUEModel":
+        generator = np.random.default_rng(seed)
+        return cls(
+            generator.normal(
+                0.0,
+                0.05,
+                (FEATURE_COUNT, FEATURE_WIDTH),
+            ).astype(np.float32),
+            generator.normal(
+                0.0,
+                0.05,
+                (INPUT_WIDTH, HIDDEN1_WIDTH),
+            ).astype(np.float32),
+            np.zeros(HIDDEN1_WIDTH, dtype=np.float32),
+            generator.normal(
+                0.0,
+                0.05,
+                (HIDDEN1_WIDTH, HIDDEN2_WIDTH),
+            ).astype(np.float32),
+            np.zeros(HIDDEN2_WIDTH, dtype=np.float32),
+            generator.normal(
+                0.0,
+                0.05,
+                (HIDDEN2_WIDTH, 1),
+            ).astype(np.float32),
+            np.zeros(1, dtype=np.float32),
+        )
+
+    def _validate(self) -> None:
+        expected = {
+            "feature_weights": (FEATURE_COUNT, FEATURE_WIDTH),
+            "hidden1_weights": (INPUT_WIDTH, HIDDEN1_WIDTH),
+            "hidden1_bias": (HIDDEN1_WIDTH,),
+            "hidden2_weights": (HIDDEN1_WIDTH, HIDDEN2_WIDTH),
+            "hidden2_bias": (HIDDEN2_WIDTH,),
+            "output_weights": (HIDDEN2_WIDTH, 1),
+            "output_bias": (1,),
+        }
+        for name in PARAMETER_NAMES:
+            value = getattr(self, name)
+            if not isinstance(value, np.ndarray):
+                raise ValueError("{} must be a numpy array".format(name))
+            if value.shape != expected[name]:
+                raise ValueError("{} has an invalid shape".format(name))
+            if value.dtype.kind != "f" or value.dtype.itemsize != 4:
+                raise ValueError("{} must use float32 values".format(name))
+            if not np.isfinite(value).all():
+                raise ValueError("{} contains non-finite values".format(name))
+
+    def _calculate_fingerprint(self) -> str:
+        digest = hashlib.sha256()
+        for name in PARAMETER_NAMES:
+            value = getattr(self, name)
+            digest.update(name.encode("ascii"))
+            digest.update(str(value.shape).encode("ascii"))
+            digest.update(np.asarray(value, dtype="<f4").tobytes())
+        return digest.hexdigest()
+
+    def parameters(self) -> Dict[str, np.ndarray]:
+        return {
+            name: getattr(self, name)
+            for name in PARAMETER_NAMES
+        }
+
+    def freeze(self) -> "NNUEModel":
+        for value in self.parameters().values():
+            value.setflags(write=False)
+        return self
+
+    def forward(
+        self,
+        accumulators: np.ndarray,
+        side_to_move: int,
+    ) -> ForwardPass:
+        if side_to_move == RED:
+            order = (RED, BLACK)
+        elif side_to_move == BLACK:
+            order = (BLACK, RED)
+        else:
+            raise ValueError("invalid side to move")
+        inputs = accumulators[list(order)].reshape(-1)
+        hidden1 = np.maximum(
+            inputs @ self.hidden1_weights + self.hidden1_bias,
+            0.0,
+        )
+        hidden2 = np.maximum(
+            hidden1 @ self.hidden2_weights + self.hidden2_bias,
+            0.0,
+        )
+        output = hidden2 @ self.output_weights + self.output_bias
+        score = float(output[0])
+        return ForwardPass(inputs, hidden1, hidden2, score)
+
+    def score(
+        self,
+        accumulators: np.ndarray,
+        side_to_move: int,
+    ) -> float:
+        return self.forward(accumulators, side_to_move).score
+
+
+def _metadata_bytes() -> bytes:
+    metadata = {
+        "format": "chinese-chess-nnue",
+        "format_version": MODEL_FORMAT_VERSION,
+        "feature_version": FEATURE_VERSION,
+        "feature_count": FEATURE_COUNT,
+        "features_per_perspective": FEATURES_PER_PERSPECTIVE,
+        "feature_width": FEATURE_WIDTH,
+        "hidden1_width": HIDDEN1_WIDTH,
+        "hidden2_width": HIDDEN2_WIDTH,
+        "score_unit": "centipawn",
+        "score_perspective": "side_to_move",
+        "weight_dtype": "float32-little-endian",
+    }
+    return json.dumps(
+        metadata,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def save_model(path: Path, model: NNUEModel) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    arrays = {
+        name: np.asarray(value, dtype="<f4")
+        for name, value in model.parameters().items()
+    }
+    metadata = np.frombuffer(_metadata_bytes(), dtype=np.uint8)
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=path.parent,
+        prefix=".{}.".format(path.name),
+        suffix=".npz",
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            np.savez(stream, metadata=metadata, **arrays)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+
+def load_model(path: Path) -> NNUEModel:
+    with np.load(path, allow_pickle=False) as archive:
+        expected_keys = {"metadata", *PARAMETER_NAMES}
+        if set(archive.files) != expected_keys:
+            raise ValueError("model file has unexpected array names")
+        metadata_array = archive["metadata"]
+        try:
+            metadata = json.loads(
+                metadata_array.astype(np.uint8).tobytes().decode("utf-8")
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("invalid model metadata") from exc
+        if not isinstance(metadata, dict):
+            raise ValueError("model metadata must be an object")
+        if metadata.get("format") != "chinese-chess-nnue":
+            raise ValueError("invalid model format")
+        if metadata.get("format_version") != MODEL_FORMAT_VERSION:
+            raise ValueError("unsupported model format version")
+        if metadata.get("feature_version") != FEATURE_VERSION:
+            raise ValueError("model uses a different feature version")
+        arrays = {
+            name: np.array(archive[name], dtype=np.float32, copy=True)
+            for name in PARAMETER_NAMES
+        }
+    model = NNUEModel(**arrays)
+    return model.freeze()

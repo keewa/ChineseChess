@@ -1,0 +1,218 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from chinese_chess.layout import BLACK, RED, SQUARE_COUNT, iter_bits
+from chinese_chess.nnue import (
+    FEATURE_COUNT,
+    FEATURE_VERSION,
+    MODEL_FORMAT_VERSION,
+    NNUEEvaluator,
+    NNUEModel,
+    load_model,
+    save_model,
+)
+from chinese_chess.nnue.features import (
+    active_features,
+    feature_index,
+    full_accumulators,
+)
+from chinese_chess.nnue.evaluator import NNUE_SCORE_LIMIT
+from chinese_chess.position import Position, START_FEN
+from chinese_chess.search import search
+
+
+class FullNNUEContext:
+    def __init__(self, model):
+        self.model = model
+
+    def score_for_side(self, position):
+        accumulators = full_accumulators(
+            self.model.feature_weights,
+            position,
+        )
+        score = int(round(self.model.score(accumulators, position.side)))
+        return max(
+            -NNUE_SCORE_LIMIT,
+            min(NNUE_SCORE_LIMIT, score),
+        )
+
+    def push(self, move, captured):
+        pass
+
+    def pop(self):
+        pass
+
+
+class FullNNUEEvaluator:
+    stateful = False
+
+    def __init__(self, model):
+        self.model = model
+        self.identifier = "full_" + model.fingerprint[:16]
+
+    def new_context(self, position):
+        return FullNNUEContext(self.model)
+
+
+def flipped_position(position):
+    flipped_pieces = [0] * len(position.pieces)
+    for piece, mask in enumerate(position.pieces):
+        color = piece // 7
+        piece_type = piece % 7
+        target = (color ^ 1) * 7 + piece_type
+        for square_index in iter_bits(mask):
+            flipped_pieces[target] |= 1 << (
+                SQUARE_COUNT - 1 - square_index
+            )
+    return Position(flipped_pieces, position.side ^ 1)
+
+
+def integer_model(seed):
+    generator = np.random.default_rng(seed)
+
+    def weights(shape, low=-2, high=3):
+        return generator.integers(
+            low,
+            high,
+            shape,
+            dtype=np.int32,
+        ).astype(np.float32)
+
+    return NNUEModel(
+        weights((FEATURE_COUNT, 128)),
+        weights((256, 16), -1, 2),
+        np.zeros(16, dtype=np.float32),
+        weights((16, 32), -1, 2),
+        np.zeros(32, dtype=np.float32),
+        weights((32, 1), -1, 2),
+        np.zeros(1, dtype=np.float32),
+    )
+
+
+class NNUETests(unittest.TestCase):
+    def test_feature_ids_are_bounded_and_color_flip_symmetric(self):
+        ids = [
+            feature_index(piece, square, perspective)
+            for perspective in (RED, BLACK)
+            for piece in range(14)
+            for square in range(SQUARE_COUNT)
+        ]
+        self.assertEqual(FEATURE_COUNT, 1260)
+        self.assertEqual(min(ids), 0)
+        self.assertEqual(max(ids), FEATURE_COUNT - 1)
+
+        position = Position.from_fen(START_FEN)
+        flipped = flipped_position(position)
+        self.assertEqual(
+            sorted(active_features(position, RED)),
+            sorted(active_features(flipped, BLACK)),
+        )
+        self.assertEqual(
+            sorted(active_features(position, BLACK)),
+            sorted(active_features(flipped, RED)),
+        )
+
+    def test_model_file_round_trip_is_versioned_and_read_only(self):
+        model = NNUEModel.random(7)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "model.npz"
+            save_model(path, model)
+            loaded = load_model(path)
+
+            self.assertEqual(
+                loaded.fingerprint,
+                model.fingerprint,
+            )
+            for name, value in model.parameters().items():
+                np.testing.assert_array_equal(
+                    loaded.parameters()[name],
+                    value,
+                )
+                self.assertFalse(
+                    loaded.parameters()[name].flags.writeable
+                )
+            with np.load(path, allow_pickle=False) as archive:
+                self.assertEqual(
+                    archive["metadata"].dtype,
+                    np.uint8,
+                )
+            self.assertEqual(FEATURE_VERSION, 1)
+            self.assertEqual(MODEL_FORMAT_VERSION, 1)
+
+    def test_incremental_accumulators_match_a_full_rebuild(self):
+        model = NNUEModel.random(11)
+        evaluator = NNUEEvaluator(model)
+        position = Position.from_fen(
+            "CRH1k1e2/3ca4/4ea3/9/2hr5/9/9/4E4/4A4/4KA3 w - - 0 1"
+        )
+        context = evaluator.new_context(position)
+        root = full_accumulators(model.feature_weights, position)
+        np.testing.assert_array_equal(context.accumulators, root)
+
+        capture = next(
+            move
+            for move in position.legal_moves()
+            if position.piece_at(move.to_square) is not None
+        )
+        captured = position.piece_at(capture.to_square)
+        undo = position.push(capture)
+        context.push(capture, captured)
+
+        rebuilt = full_accumulators(model.feature_weights, position)
+        np.testing.assert_allclose(
+            context.accumulators,
+            rebuilt,
+            atol=1e-4,
+        )
+        self.assertEqual(
+            context.score_for_side(position),
+            int(round(model.score(rebuilt, position.side))),
+        )
+
+        context.pop()
+        position.pop(undo)
+        np.testing.assert_array_equal(context.accumulators, root)
+
+    def test_incremental_and_rebuilt_evaluators_search_identically(self):
+        model = integer_model(19)
+        position = Position.from_fen(
+            "5a3/3k5/3aR4/9/5r3/5h3/9/3A1A3/5K3/2EC2E2 w - - 0 1"
+        )
+        incremental = search(
+            Position.from_fen(position.fen()),
+            3,
+            evaluator=NNUEEvaluator(model),
+        )
+        rebuilt = search(
+            Position.from_fen(position.fen()),
+            3,
+            evaluator=FullNNUEEvaluator(model),
+        )
+
+        self.assertEqual(incremental, rebuilt)
+
+    def test_evaluation_contexts_and_weights_are_isolated(self):
+        model = NNUEModel.random(23)
+        evaluator = NNUEEvaluator(model)
+        position = Position.from_fen(START_FEN)
+        first = evaluator.new_context(position)
+        second = evaluator.new_context(position)
+        before = second.accumulators.copy()
+        move = next(
+            move
+            for move in position.legal_moves()
+            if position.piece_at(move.to_square) is None
+        )
+
+        first.push(move, None)
+
+        np.testing.assert_array_equal(second.accumulators, before)
+        with self.assertRaises(ValueError):
+            model.feature_weights[0, 0] = 1.0
+
+
+if __name__ == "__main__":
+    unittest.main()
