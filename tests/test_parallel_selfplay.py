@@ -8,7 +8,9 @@ from chinese_chess.selfplay import (
     BUILTIN_OPENINGS,
     EngineConfig,
     _build_parser,
+    balanced_opening_order,
     build_game_schedule,
+    plan_opening_splits,
     partition_openings,
     play_games_parallel,
 )
@@ -124,6 +126,52 @@ class ParallelSelfPlayTests(unittest.TestCase):
             {"train", "validation", "test"},
         )
         self.assertEqual(len(first), 100)
+
+    def test_family_holdout_and_balanced_coverage_are_explicit(self):
+        families = (
+            "central",
+            "immortal",
+            "flying",
+            "horse",
+            "advisor",
+        )
+        openings = [
+            Opening(
+                "{}_{:02d}".format(family, index),
+                ("h2e2",),
+                "start",
+                "test_source",
+                "",
+                family,
+            )
+            for family in families
+            for index in range(10)
+        ]
+
+        plan = plan_opening_splits(openings, seed=17)
+        held_out = plan.metadata["held_out_family"]
+        self.assertIn(held_out, families)
+        self.assertTrue(plan.metadata["has_holdout"])
+        for opening in openings:
+            split = plan.assignments[opening.name]
+            if opening.family == held_out:
+                self.assertEqual(split, "test")
+            else:
+                self.assertIn(
+                    split,
+                    {"train", "validation", "test"},
+                )
+        for family in families:
+            counts = plan.metadata["families"][family]
+            if family != held_out:
+                self.assertGreater(counts["train"], 0)
+                self.assertGreater(counts["validation"], 0)
+
+        ordered = balanced_opening_order(openings, seed=17)
+        self.assertEqual(
+            {opening.family for opening in ordered[: len(families)]},
+            set(families),
+        )
 
     def test_nnue_and_baseline_engines_can_be_swapped_in_parallel(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -33,10 +33,21 @@ from chinese_chess.nnue.training import (
 )
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.training_data import (
+    SPLIT_POLICY_VERSION,
     TrainingDataReader,
     TrainingSample,
     write_training_data,
 )
+
+
+def split_metadata(mapping):
+    return {
+        "opening_splits": mapping,
+        "split_policy": {
+            "version": SPLIT_POLICY_VERSION,
+            "held_out_family": "holdout-family",
+        },
+    }
 
 
 def training_sample(search_score=500, outcome=1):
@@ -154,11 +165,7 @@ class NNUETrainingTests(unittest.TestCase):
 
     def test_loader_keeps_the_fixed_opening_groups(self):
         sample = training_sample()
-        metadata = {
-            "opening_splits": {
-                "opening-a": "validation",
-            }
-        }
+        metadata = split_metadata({"opening-a": "validation"})
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "data.bin"
             write_training_data(path, [sample], metadata)
@@ -307,7 +314,7 @@ class NNUETrainingTests(unittest.TestCase):
 
     def test_dataset_hash_mismatch_reports_expected_and_actual(self):
         sample = training_sample()
-        metadata = {"opening_splits": {"opening-a": "train"}}
+        metadata = split_metadata({"opening-a": "train"})
         with tempfile.TemporaryDirectory() as directory:
             first = Path(directory) / "first.bin"
             second = Path(directory) / "second.bin"
@@ -335,12 +342,12 @@ class NNUETrainingTests(unittest.TestCase):
             opening_id="opening-validation",
             game_id="validation-game",
         )
-        metadata = {
-            "opening_splits": {
+        metadata = split_metadata(
+            {
                 "opening-a": "train",
                 "opening-validation": "validation",
             }
-        }
+        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             data_path = root / "data.bin"
@@ -441,12 +448,12 @@ class NNUETrainingTests(unittest.TestCase):
             opening_id="opening-validation",
             game_id="validation-game",
         )
-        metadata = {
-            "opening_splits": {
+        metadata = split_metadata(
+            {
                 "opening-a": "train",
                 "opening-validation": "validation",
             }
-        }
+        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             data_path = root / "data.bin"

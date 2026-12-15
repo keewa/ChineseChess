@@ -17,6 +17,7 @@ from .layout import (
 from .position import Position
 
 FORMAT_VERSION = 1
+SPLIT_POLICY_VERSION = "family_stratified_v2"
 MAGIC = b"CHNTRN01"
 HEADER = struct.Struct("<8sIIQII32s")
 RECORD = struct.Struct("<45sBHIibBBBHIII".replace(" ", ""))

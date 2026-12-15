@@ -41,6 +41,7 @@ from .training_data import (
     OUTCOME_DRAW,
     OUTCOME_LOSS,
     OUTCOME_WIN,
+    SPLIT_POLICY_VERSION,
     TrainingSample,
     TrainingDataReader,
     deduplicate_samples,
@@ -117,8 +118,6 @@ BUILTIN_OPENINGS = (
     Opening("central_pawn", ("c3c4", "c6c5")),
 )
 TRAINING_SEARCH_PROFILE = "baseline_search_v1"
-TRAIN_SPLIT_PERCENT = 70
-VALIDATION_SPLIT_PERCENT = 85
 
 
 class GameRecord:
@@ -923,6 +922,7 @@ def play_games_parallel(
     training_output: Optional[Path] = None,
     paired_schedule: bool = True,
     opening_splits: Optional[dict] = None,
+    split_policy: Optional[dict] = None,
 ) -> Tuple[GameRecord, ...]:
     if workers < 1:
         raise ValueError("workers must be at least 1")
@@ -955,6 +955,7 @@ def play_games_parallel(
                 records,
                 sample_count,
                 opening_splits,
+                split_policy,
             )
             write_training_data(
                 training_output,
@@ -1032,6 +1033,7 @@ def play_games_parallel(
                 records,
                 sample_count,
                 opening_splits,
+                split_policy,
             )
             _merge_training_shards(
                 shard_paths,
@@ -1152,6 +1154,7 @@ def build_report(
     node_limit: Optional[int] = None,
     mode: str = "comparison",
     opening_splits: Optional[dict] = None,
+    split_policy: Optional[dict] = None,
 ) -> dict:
     settings = {
         "mode": mode,
@@ -1161,6 +1164,8 @@ def build_report(
     }
     if opening_splits is not None:
         settings["opening_splits"] = dict(sorted(opening_splits.items()))
+    if split_policy is not None:
+        settings["split_policy"] = split_policy
     return {
         "settings": settings,
         "summary": summarize(records),
@@ -1176,6 +1181,7 @@ def write_report(
     node_limit: Optional[int] = None,
     mode: str = "comparison",
     opening_splits: Optional[dict] = None,
+    split_policy: Optional[dict] = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as stream:
@@ -1187,6 +1193,7 @@ def write_report(
                 node_limit,
                 mode,
                 opening_splits,
+                split_policy,
             ),
             stream,
             ensure_ascii=False,
@@ -1279,6 +1286,7 @@ def training_metadata(
     records: Sequence[GameRecord],
     sample_count: int,
     opening_splits: Optional[dict] = None,
+    split_policy: Optional[dict] = None,
 ) -> dict:
     eligible_games = sum(
         _training_eligible(record)
@@ -1310,31 +1318,147 @@ def training_metadata(
     }
     if opening_splits is not None:
         metadata["opening_splits"] = dict(sorted(opening_splits.items()))
+    if split_policy is not None:
+        metadata["split_policy"] = split_policy
     return metadata
+
+
+def _stable_opening_key(
+    seed: int,
+    *parts: str,
+) -> str:
+    return hashlib.sha256(
+        "{}:{}".format(seed, ":".join(parts)).encode("utf-8")
+    ).hexdigest()
+
+
+def _opening_family(opening: Opening) -> str:
+    return opening.family or opening.source or "unclassified"
+
+
+class OpeningSplitPlan(NamedTuple):
+    assignments: Dict[str, str]
+    metadata: dict
+
+
+def plan_opening_splits(
+    openings: Sequence[Opening],
+    seed: int = 20261215,
+) -> OpeningSplitPlan:
+    if not openings:
+        raise ValueError("at least one opening is required")
+    grouped: Dict[str, List[Opening]] = {}
+    for opening in openings:
+        grouped.setdefault(_opening_family(opening), []).append(opening)
+    families = sorted(grouped)
+    held_out_family = None
+    if len(families) >= 2:
+        held_out_family = min(
+            families,
+            key=lambda family: _stable_opening_key(
+                seed,
+                "holdout",
+                family,
+            ),
+        )
+
+    assignments: Dict[str, str] = {}
+    family_counts = {}
+    for family in families:
+        members = sorted(
+            grouped[family],
+            key=lambda opening: _stable_opening_key(
+                seed,
+                "member",
+                opening.source,
+                family,
+                opening.name,
+            ),
+        )
+        count = len(members)
+        if family == held_out_family:
+            validation_count = 0
+            test_count = count
+        elif count >= 3:
+            validation_count = max(1, round(count * 0.15))
+            test_count = max(1, round(count * 0.15))
+            if validation_count + test_count >= count:
+                validation_count = 1
+                test_count = 1
+        elif count == 2:
+            validation_count = 1
+            test_count = 0
+        else:
+            validation_count = 0
+            test_count = 0
+        train_count = count - validation_count - test_count
+        for index, opening in enumerate(members):
+            if index < validation_count:
+                split = "validation"
+            elif index < validation_count + test_count:
+                split = "test"
+            else:
+                split = "train"
+            assignments[opening.name] = split
+        family_counts[family] = {
+            "total": count,
+            "train": train_count,
+            "validation": validation_count,
+            "test": test_count,
+            "held_out": family == held_out_family,
+        }
+    metadata = {
+        "version": SPLIT_POLICY_VERSION,
+        "seed": seed,
+        "held_out_family": held_out_family,
+        "has_holdout": held_out_family is not None,
+        "families": family_counts,
+    }
+    return OpeningSplitPlan(assignments, metadata)
 
 
 def partition_openings(
     openings: Sequence[Opening],
     seed: int = 20261215,
 ) -> Dict[str, str]:
-    splits = {}
+    return plan_opening_splits(openings, seed).assignments
+
+
+def balanced_opening_order(
+    openings: Sequence[Opening],
+    seed: int = 20261215,
+) -> Tuple[Opening, ...]:
+    grouped: Dict[str, List[Opening]] = {}
     for opening in openings:
-        digest = hashlib.sha256(
-            "{}:{}:{}".format(
+        grouped.setdefault(_opening_family(opening), []).append(opening)
+    coverage = []
+    selected = set()
+    for family in sorted(grouped):
+        ordered = sorted(
+            grouped[family],
+            key=lambda opening: _stable_opening_key(
                 seed,
-                opening.source,
+                "family-order",
+                _opening_family(opening),
                 opening.name,
-            ).encode("utf-8")
-        ).digest()
-        bucket = int.from_bytes(digest[:4], "little") % 100
-        if bucket < TRAIN_SPLIT_PERCENT:
-            split = "train"
-        elif bucket < VALIDATION_SPLIT_PERCENT:
-            split = "validation"
-        else:
-            split = "test"
-        splits[opening.name] = split
-    return splits
+            ),
+        )
+        coverage.append(ordered[0])
+        selected.add(ordered[0].name)
+    remaining = sorted(
+        (
+            opening
+            for opening in openings
+            if opening.name not in selected
+        ),
+        key=lambda opening: _stable_opening_key(
+            seed,
+            "remaining-order",
+            _opening_family(opening),
+            opening.name,
+        ),
+    )
+    return tuple(coverage + remaining)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -1474,10 +1598,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.synthetic_openings,
             args.synthetic_seed,
         )
-        opening_splits = partition_openings(
+        split_plan = plan_opening_splits(
             openings,
             args.split_seed,
         )
+        opening_splits = split_plan.assignments
         if args.opening_split != "all":
             openings = tuple(
                 opening
@@ -1490,6 +1615,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         args.opening_split
                     )
                 )
+        if args.mode == "training":
+            openings = balanced_opening_order(
+                openings,
+                args.split_seed,
+            )
         if (
             args.dump_training_data is not None
             and args.mode != "training"
@@ -1533,6 +1663,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.dump_training_data,
             paired_schedule=args.mode == "comparison",
             opening_splits=selected_splits,
+            split_policy=split_plan.metadata,
         )
         if args.output is not None:
             write_report(
@@ -1543,6 +1674,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.nodes_per_move,
                 args.mode,
                 selected_splits,
+                split_plan.metadata,
             )
         sample_count = None
         training_report = None

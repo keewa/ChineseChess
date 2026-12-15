@@ -13,7 +13,12 @@ import numpy as np
 
 from ..layout import RED
 from ..search import MATE_DISTANCE_THRESHOLD
-from ..training_data import TrainingDataReader, TrainingSample, sha256_file
+from ..training_data import (
+    SPLIT_POLICY_VERSION,
+    TrainingDataReader,
+    TrainingSample,
+    sha256_file,
+)
 from .features import (
     PERSPECTIVES,
     active_features,
@@ -43,6 +48,12 @@ class SplitSamples(NamedTuple):
     train: Tuple[TrainingSample, ...]
     validation: Tuple[TrainingSample, ...]
     test: Tuple[TrainingSample, ...]
+    split_policy_versions: Tuple[str, ...]
+    held_out_families: Tuple[str, ...]
+
+    @property
+    def has_holdout(self) -> bool:
+        return bool(self.held_out_families)
 
 
 class DatasetFingerprint(NamedTuple):
@@ -60,6 +71,7 @@ def _zero_gradients(model: NNUEModel) -> Dict[str, np.ndarray]:
 
 def load_split_datasets(paths: Sequence[Path]) -> SplitSamples:
     groups = {"train": [], "validation": [], "test": []}
+    held_out_families = set()
     for path in paths:
         reader = TrainingDataReader(path)
         reader.verify_integrity()
@@ -68,6 +80,19 @@ def load_split_datasets(paths: Sequence[Path]) -> SplitSamples:
             raise ValueError(
                 "training data must contain fixed opening_splits metadata"
             )
+        split_policy = reader.metadata.get("split_policy")
+        if (
+            not isinstance(split_policy, dict)
+            or split_policy.get("version") != SPLIT_POLICY_VERSION
+        ):
+            raise ValueError(
+                "training data requires split policy {}".format(
+                    SPLIT_POLICY_VERSION
+                )
+            )
+        held_out_family = split_policy.get("held_out_family")
+        if held_out_family is not None:
+            held_out_families.add(str(held_out_family))
         for sample in reader:
             split = opening_splits.get(sample.opening_id)
             if split not in groups:
@@ -81,6 +106,8 @@ def load_split_datasets(paths: Sequence[Path]) -> SplitSamples:
         tuple(groups["train"]),
         tuple(groups["validation"]),
         tuple(groups["test"]),
+        (SPLIT_POLICY_VERSION,),
+        tuple(sorted(held_out_families)),
     )
 
 
@@ -741,6 +768,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     "only for smoke runs)"
                 ).format(validation_openings)
             )
+        if formal_validation and not splits.has_holdout:
+            raise ValueError(
+                "formal training requires a held-out opening family"
+            )
         if args.best_output is not None and not splits.validation:
             raise ValueError(
                 "best model selection requires a non-empty validation split"
@@ -860,6 +891,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "validation_samples": len(splits.validation),
                 "validation_openings": validation_openings,
                 "formal_validation": formal_validation,
+                "held_out_families": list(splits.held_out_families),
                 "test_samples_not_used": len(splits.test),
                 "completed_epoch": session.completed_epoch,
                 "best_validation_loss": session.best_validation_loss,
