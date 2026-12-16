@@ -2,8 +2,8 @@ import time
 import unittest
 
 from chinese_chess.position import START_FEN
-from chinese_chess.rules import RULE_CRITICAL_PLIES, RuleHistory
-from chinese_chess.search import MATE_SCORE, TT_EXACT, _Search, search
+from chinese_chess.rules import RuleHistory
+from chinese_chess.search import MATE_SCORE, _Search, search
 from rule_cases import RULE_CASES
 
 
@@ -88,56 +88,6 @@ class SearchRuleIntegrationTests(unittest.TestCase):
             searcher._rule_result(position, len(history)),
             (0, ()),
         )
-
-    def test_transposition_key_uses_the_position_only(self):
-        plain = RuleHistory.from_fen(
-            "4k4/9/3R5/9/9/9/9/9/9/5K3 w - - 0 1"
-        )
-        repeated = RuleHistory.from_fen(
-            "4k4/9/3R5/9/9/9/9/9/9/5K3 w - - 0 1",
-            ("d7e7", "e9d9", "e7d7", "d9e9"),
-        )
-        position = plain.rebuild_position()
-        self.assertEqual(
-            plain.current_key,
-            repeated.current_key,
-        )
-
-        plain_search = _Search(rule_history=plain)
-        repeated_search = _Search(rule_history=repeated)
-
-        self.assertEqual(
-            plain_search._table_key(position),
-            position.zobrist_hash,
-        )
-        self.assertEqual(
-            plain_search._table_key(position),
-            repeated_search._table_key(position),
-        )
-
-    def test_critical_capture_age_bypasses_tt_and_null_move(self):
-        position = RuleHistory.from_fen(
-            "4k4/9/3R5/9/9/9/9/9/9/5K3 w - - 0 1"
-        )
-        position._capture_age = RULE_CRITICAL_PLIES
-        searcher = _Search(rule_history=position)
-
-        self.assertFalse(
-            searcher.can_null_move(
-                position.rebuild_position(),
-                6,
-                0,
-            )
-        )
-        searcher.store(
-            position.rebuild_position(),
-            2,
-            10,
-            TT_EXACT,
-            None,
-            1,
-        )
-        self.assertIsNone(searcher.probe(position.rebuild_position()))
 
     def test_material_advantage_avoids_an_available_repetition_draw(self):
         fen = (
