@@ -18,8 +18,7 @@ from ..shard_data import (
     load_shard_catalog,
 )
 from ..training_data import (
-    SPLIT_POLICY_VERSION,
-    SUPPORTED_SPLIT_POLICY_VERSIONS,
+    DATASET_ROLES,
     TrainingDataReader,
     TrainingSample,
     sha256_file,
@@ -50,18 +49,9 @@ DEFAULT_LEARNING_RATE = 0.001
 CHECKPOINT_VERSION = 2
 
 
-class SplitSamples(NamedTuple):
+class TrainingDatasets(NamedTuple):
     train: Tuple[TrainingSample, ...]
     validation: Tuple[TrainingSample, ...]
-    test: Tuple[TrainingSample, ...]
-    split_policy_versions: Tuple[str, ...]
-    held_out_families: Tuple[str, ...]
-    development: Tuple[TrainingSample, ...]
-    heldout: Tuple[TrainingSample, ...]
-
-    @property
-    def has_holdout(self) -> bool:
-        return bool(self.held_out_families)
 
 
 class DatasetFingerprint(NamedTuple):
@@ -77,78 +67,46 @@ def _zero_gradients(model: NNUEModel) -> Dict[str, np.ndarray]:
     }
 
 
-def load_split_datasets(
+def _load_role_datasets(
     paths: Sequence[Path],
-    allow_heldout: bool = False,
-) -> SplitSamples:
-    groups = {
-        "train": [],
-        "validation": [],
-        "development": [],
-        "heldout": [],
-        "test": [],
-    }
-    held_out_families = set()
-    versions = set()
+    expected_role: str,
+) -> Tuple[TrainingSample, ...]:
+    if not paths:
+        raise ValueError(
+            "{} data requires at least one file".format(expected_role)
+        )
+    samples: List[TrainingSample] = []
     for path in paths:
         if is_shard_catalog(path):
-            metadata, samples = load_shard_catalog(path)
+            metadata, contents = load_shard_catalog(path)
         else:
             reader = TrainingDataReader(path)
             reader.verify_integrity()
             metadata = reader.metadata
-            samples = tuple(reader)
-        opening_splits = metadata.get("opening_splits")
-        if not isinstance(opening_splits, dict):
+            contents = tuple(reader)
+        role = metadata.get("dataset_role")
+        if role not in DATASET_ROLES:
             raise ValueError(
-                "training data must contain fixed opening_splits metadata"
+                "training data requires dataset_role train or validation"
             )
-        split_policy = metadata.get("split_policy")
-        version = (
-            split_policy.get("version")
-            if isinstance(split_policy, dict)
-            else None
-        )
-        if version not in SUPPORTED_SPLIT_POLICY_VERSIONS:
+        if role != expected_role:
             raise ValueError(
-                "training data requires a supported split policy; got {!r}".format(
-                    version
+                "expected {} data, got {} data".format(
+                    expected_role,
+                    role,
                 )
             )
-        versions.add(version)
-        held_out_family = split_policy.get("held_out_family")
-        if held_out_family is not None:
-            held_out_families.add(str(held_out_family))
-        elif (
-            split_policy.get("has_holdout") is True
-            and split_policy.get("heldout_scope")
-            == "representative_openings"
-        ):
-            held_out_families.add("representative_openings")
-        for sample in samples:
-            split = opening_splits.get(sample.opening_id)
-            if split not in groups:
-                raise ValueError(
-                    "opening is missing from the split mapping: {}".format(
-                        sample.opening_id
-                    )
-                )
-            groups[split].append(sample)
-    development = tuple(groups["development"])
-    heldout = tuple(groups["heldout"])
-    legacy_test = tuple(groups["test"])
-    if heldout and not allow_heldout:
-        raise ValueError(
-            "heldout samples require the final approval gate"
-        )
-    return SplitSamples(
-        tuple(groups["train"]),
-        tuple(groups["validation"]),
-        development + legacy_test + heldout,
-        tuple(sorted(versions)),
-        tuple(sorted(held_out_families)),
-        development,
-        heldout,
+        samples.extend(contents)
+    return tuple(samples)
+
+
+def load_training_datasets(
+    train_paths: Sequence[Path],
+    validation_paths: Sequence[Path],
+) -> TrainingDatasets:
+    return TrainingDatasets(
+        _load_role_datasets(train_paths, "train"),
+        _load_role_datasets(validation_paths, "validation"),
     )
 
 
@@ -806,6 +764,12 @@ def _positive_float(value: str) -> float:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Train a small NNUE model")
     parser.add_argument("--data", type=Path, action="append", required=True)
+    parser.add_argument(
+        "--validation-data",
+        type=Path,
+        action="append",
+        required=True,
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--resume", type=Path)
@@ -850,10 +814,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         if args.initial_model is not None and args.resume is not None:
             raise ValueError("--initial-model and --resume are mutually exclusive")
-        splits = load_split_datasets(args.data)
-        datasets = dataset_fingerprints(args.data)
+        datasets = load_training_datasets(
+            args.data,
+            args.validation_data,
+        )
+        dataset_fingerprints_current = dataset_fingerprints(
+            [*args.data, *args.validation_data]
+        )
         validation_openings = len(
-            {sample.opening_id for sample in splits.validation}
+            {sample.opening_id for sample in datasets.validation}
         )
         formal_validation = not args.allow_small_validation
         if formal_validation and validation_openings < 2:
@@ -864,15 +833,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     "only for smoke runs)"
                 ).format(validation_openings)
             )
-        if formal_validation and not splits.has_holdout:
-            raise ValueError(
-                "formal training requires a held-out opening family"
-            )
-        if args.best_output is not None and not splits.validation:
+        if args.best_output is not None and not datasets.validation:
             raise ValueError(
                 "best model selection requires a non-empty validation split"
             )
-        if args.patience is not None and not splits.validation:
+        if args.patience is not None and not datasets.validation:
             raise ValueError(
                 "early stopping requires a non-empty validation split"
             )
@@ -887,7 +852,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
         if args.resume is not None:
             loaded = load_checkpoint(args.resume)
-            validate_dataset_fingerprints(loaded.datasets, datasets)
+            validate_dataset_fingerprints(
+                loaded.datasets,
+                dataset_fingerprints_current,
+            )
             seed = loaded.seed
             batch_size = loaded.batch_size
             learning_rate = loaded.learning_rate
@@ -988,7 +956,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             batch_size,
             learning_rate,
             seed,
-            datasets,
+            dataset_fingerprints_current,
             patience,
         )
 
@@ -1002,8 +970,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         history = run_training_session(
             session,
-            splits.train,
-            splits.validation,
+            datasets.train,
+            datasets.validation,
             target_epochs,
             batch_size,
             save_periodic_checkpoint,
@@ -1024,12 +992,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(
         json.dumps(
             {
-                "train_samples": len(splits.train),
-                "validation_samples": len(splits.validation),
+                "train_samples": len(datasets.train),
+                "validation_samples": len(datasets.validation),
                 "validation_openings": validation_openings,
                 "formal_validation": formal_validation,
-                "held_out_families": list(splits.held_out_families),
-                "test_samples_not_used": len(splits.test),
                 "completed_epoch": session.completed_epoch,
                 "best_validation_loss": session.best_validation_loss,
                 "best_epoch": session.best_epoch,

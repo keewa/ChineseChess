@@ -13,7 +13,7 @@ from .position import Position
 from .training_data import TrainingDataError, TrainingSample
 
 SHARD_MAGIC = b"CHNSHRD1"
-CATALOG_VERSION = 1
+CATALOG_VERSION = 2
 CATALOG_FORMAT = "chinese-chess-shard-catalog"
 FRAME_HEADER = struct.Struct("<II")
 MAX_FRAME_BYTES = 128 * 1024 * 1024
@@ -249,7 +249,7 @@ def build_catalog_document(
     return {
         "format": CATALOG_FORMAT,
         "version": CATALOG_VERSION,
-        "split": job["split"],
+        "dataset_role": job["dataset_role"],
         "job_fingerprint": job["fingerprint"],
         "settings": {
             "depth": job["depth"],
@@ -259,8 +259,6 @@ def build_catalog_document(
             "search_profile": job["search_profile"],
             "ruleset": job["ruleset"],
         },
-        "opening_splits": job["opening_splits"],
-        "split_policy": job["split_policy"],
         "shards": list(shard_entries),
         "diagnostics": dict(diagnostics),
         "training_policy": (
@@ -336,8 +334,7 @@ def load_shard_catalog(
             seen_tasks.add(task_id)
             samples.extend(_packet_samples(packet))
     metadata = {
-        "opening_splits": document["opening_splits"],
-        "split_policy": document["split_policy"],
+        "dataset_role": document["dataset_role"],
         "settings": document["settings"],
         "samples": len(samples),
         "shard_catalog": True,

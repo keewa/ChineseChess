@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from chinese_chess.nnue.training import load_split_datasets
+from chinese_chess.nnue.training import load_training_datasets
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.layout import RED
 from chinese_chess.openings import Opening
@@ -29,7 +29,7 @@ from chinese_chess.shard_data import (
     sample_to_dict,
     write_json_atomic,
 )
-from chinese_chess.training_data import TrainingSample
+from chinese_chess.training_data import TrainingSample, write_training_data
 
 
 def sample(opening="opening-a", outcome=1, score=100):
@@ -198,7 +198,7 @@ class ShardDataTests(unittest.TestCase):
         retry = packet(0, sample("opening-a"))
         second = packet(1, sample("opening-b"))
         job = {
-            "split": "train",
+            "dataset_role": "train",
             "fingerprint": "job",
             "depth": 4,
             "max_plies": 300,
@@ -206,14 +206,6 @@ class ShardDataTests(unittest.TestCase):
             "engines": {"red": "builtin", "black": "builtin"},
             "search_profile": "baseline_search_v1",
             "ruleset": "simplified_anti_repetition_v1",
-            "opening_splits": {
-                "opening-a": "train",
-                "opening-b": "train",
-            },
-            "split_policy": {
-                "version": "family_stratified_v3",
-                "held_out_family": "holdout-family",
-            },
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -238,13 +230,23 @@ class ShardDataTests(unittest.TestCase):
                 ),
             )
             metadata, samples = load_shard_catalog(catalog)
-            splits = load_split_datasets([catalog])
+            validation_path = root / "validation.bin"
+            write_training_data(
+                validation_path,
+                [sample("validation-opening")],
+                {"dataset_role": "validation"},
+            )
+            datasets = load_training_datasets(
+                [catalog],
+                [validation_path],
+            )
 
         self.assertTrue(metadata["shard_catalog"])
+        self.assertEqual(metadata["dataset_role"], "train")
         self.assertEqual(len(samples), 2)
-        self.assertEqual(len(splits.train), 2)
+        self.assertEqual(len(datasets.train), 2)
         self.assertEqual(
-            [value.opening_id for value in splits.train],
+            [value.opening_id for value in datasets.train],
             ["opening-a", "opening-b"],
         )
 

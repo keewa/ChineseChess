@@ -18,7 +18,7 @@ from .features import (
     active_features,
 )
 from .model import NNUEModel, load_model
-from .training import evaluate_samples, load_split_datasets
+from .training import evaluate_samples, load_training_datasets
 
 
 def _frequency_summary(values: np.ndarray) -> dict:
@@ -249,6 +249,12 @@ def _build_parser() -> argparse.ArgumentParser:
         action="append",
         required=True,
     )
+    parser.add_argument(
+        "--validation-data",
+        type=Path,
+        action="append",
+        required=True,
+    )
     parser.add_argument("--model", type=Path)
     parser.add_argument(
         "--openings-file",
@@ -260,7 +266,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = _build_parser().parse_args(argv)
-    splits = load_split_datasets(args.data)
+    datasets = load_training_datasets(
+        args.data,
+        args.validation_data,
+    )
     model = load_model(args.model) if args.model is not None else None
     opening_families = None
     if args.openings_file is not None:
@@ -269,8 +278,8 @@ def main(argv=None) -> int:
             for opening in load_openings(args.openings_file)
         }
     report = diagnose_feature_coverage(
-        splits.train,
-        splits.validation,
+        datasets.train,
+        datasets.validation,
         model,
         opening_families,
     )

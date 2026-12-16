@@ -21,7 +21,6 @@ from .selfplay import (
     DEFAULT_ENGINE,
     GameSetup,
     balanced_opening_order,
-    plan_opening_splits,
     play_game,
 )
 from .shard_data import (
@@ -34,10 +33,15 @@ from .shard_data import (
     sha256_file,
     write_json_atomic,
 )
-from .training_data import OUTCOME_DRAW, OUTCOME_LOSS, OUTCOME_WIN
+from .training_data import (
+    DATASET_ROLES,
+    OUTCOME_DRAW,
+    OUTCOME_LOSS,
+    OUTCOME_WIN,
+)
 
 JOB_FORMAT = "chinese-chess-resumable-selfplay"
-JOB_VERSION = 1
+JOB_VERSION = 2
 CATALOG_NAME = "dataset.catalog.json"
 DIAGNOSTICS_NAME = "diagnostics.json"
 
@@ -102,9 +106,7 @@ def _task_filename(task_id: int) -> str:
 def initialize_job(
     job_dir: Path,
     openings_file: Path,
-    split: str,
-    split_policy: str,
-    split_seed: int,
+    dataset_role: str,
     depth: int,
     max_plies: int,
     nodes_per_move: Optional[int],
@@ -114,8 +116,8 @@ def initialize_job(
         raise ValueError("depth, max_plies and workers are out of range")
     if nodes_per_move is not None and nodes_per_move < 1:
         raise ValueError("nodes_per_move must be positive")
-    if split not in {"all", "train", "validation", "development"}:
-        raise ValueError("durable generation only accepts non-heldout splits")
+    if dataset_role not in DATASET_ROLES:
+        raise ValueError("unsupported dataset role")
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
     job_path = job_dir / "job.json"
@@ -130,25 +132,11 @@ def initialize_job(
         return job
 
     openings = load_openings(Path(openings_file))
-    plan = plan_opening_splits(openings, split_seed, split_policy)
-    selected = tuple(
-        opening
-        for opening in openings
-        if split == "all" or plan.assignments[opening.name] == split
-    )
-    if not selected:
-        raise ValueError("no openings belong to the requested split")
-    selected = balanced_opening_order(selected, split_seed)
+    selected = balanced_opening_order(openings)
     config = {
         "openings_file_sha256": _input_digest(Path(openings_file)),
-        "split": split,
+        "dataset_role": dataset_role,
         "selected_openings": [_opening_dict(opening) for opening in selected],
-        "opening_splits": {
-            opening.name: ("train" if split == "all" else split)
-            for opening in selected
-        },
-        "split_policy": plan.metadata,
-        "split_seed": split_seed,
         "depth": depth,
         "max_plies": max_plies,
         "nodes_per_move": nodes_per_move,
@@ -627,9 +615,11 @@ def _build_parser() -> argparse.ArgumentParser:
     start = commands.add_parser("start")
     start.add_argument("job_dir", type=Path)
     start.add_argument("--openings-file", type=Path, required=True)
-    start.add_argument("--split", choices=("train", "validation", "development"), required=True)
-    start.add_argument("--split-policy", required=True)
-    start.add_argument("--split-seed", type=int, required=True)
+    start.add_argument(
+        "--dataset-role",
+        choices=DATASET_ROLES,
+        required=True,
+    )
     start.add_argument("--depth", type=_positive_int, default=4)
     start.add_argument("--max-plies", type=_positive_int, default=300)
     start.add_argument("--nodes-per-move", type=_positive_int)
@@ -653,9 +643,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         initialize_job(
             args.job_dir,
             args.openings_file,
-            args.split,
-            args.split_policy,
-            args.split_seed,
+            args.dataset_role,
             args.depth,
             args.max_plies,
             args.nodes_per_move,

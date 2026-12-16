@@ -17,13 +17,7 @@ from .layout import (
 from .position import Position
 
 FORMAT_VERSION = 1
-SPLIT_POLICY_VERSION = "family_stratified_v3"
-REPRESENTATIVE_SPLIT_POLICY_VERSION = "frequency_stratified_v4"
-SUPPORTED_SPLIT_POLICY_VERSIONS = (
-    "family_stratified_v2",
-    "family_stratified_v3",
-    REPRESENTATIVE_SPLIT_POLICY_VERSION,
-)
+DATASET_ROLES = ("train", "validation")
 MAGIC = b"CHNTRN01"
 HEADER = struct.Struct("<8sIIQII32s")
 RECORD = struct.Struct("<45sBHIibBBBHIII".replace(" ", ""))

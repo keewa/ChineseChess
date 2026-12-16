@@ -230,6 +230,8 @@ class TrainingDataTests(unittest.TestCase):
                         "5",
                         "--mode",
                         "training",
+                        "--dataset-role",
+                        "train",
                         "--dump-training-data",
                         str(path),
                     ]
@@ -251,10 +253,7 @@ class TrainingDataTests(unittest.TestCase):
                 dataset.metadata["evaluator"],
                 "material_position_v1",
             )
-            self.assertIn(
-                "central_cannon_exchange",
-                dataset.metadata["opening_splits"],
-            )
+            self.assertEqual(dataset.metadata["dataset_role"], "train")
             self.assertEqual(manifest["data_file"], path.name)
             self.assertEqual(manifest["records"], 1)
             self.assertEqual(

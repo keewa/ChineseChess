@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 from .evaluation import BASELINE_EVALUATOR, PIECE_VALUES
-from .heldout_gate import validate_heldout_approval
 from .layout import (
     BLACK,
     CANNON,
@@ -40,13 +39,11 @@ from .rules import (
 )
 from .search import search
 from .training_data import (
+    DATASET_ROLES,
     FORMAT_VERSION,
     OUTCOME_DRAW,
     OUTCOME_LOSS,
     OUTCOME_WIN,
-    REPRESENTATIVE_SPLIT_POLICY_VERSION,
-    SPLIT_POLICY_VERSION,
-    SUPPORTED_SPLIT_POLICY_VERSIONS,
     TrainingSample,
     TrainingDataReader,
     deduplicate_samples,
@@ -940,14 +937,17 @@ def play_games_parallel(
     workers: int = 1,
     training_output: Optional[Path] = None,
     paired_schedule: bool = True,
-    opening_splits: Optional[dict] = None,
-    split_policy: Optional[dict] = None,
+    dataset_role: Optional[str] = None,
     required_coverage_families: Optional[Sequence[str]] = None,
     min_valid_games_per_family: int = 0,
     min_unique_positions_per_family: int = 0,
 ) -> Tuple[GameRecord, ...]:
     if workers < 1:
         raise ValueError("workers must be at least 1")
+    if dataset_role is not None and dataset_role not in DATASET_ROLES:
+        raise ValueError("unsupported dataset role")
+    if training_output is not None and dataset_role is None:
+        raise ValueError("training output requires a dataset role")
     if (
         min_valid_games_per_family > 0
         or min_unique_positions_per_family > 0
@@ -998,8 +998,7 @@ def play_games_parallel(
                 black_config.identifier,
                 records,
                 sample_count,
-                opening_splits,
-                split_policy,
+                dataset_role,
                 coverage,
             )
             write_training_data(
@@ -1095,8 +1094,7 @@ def play_games_parallel(
                 black_config.identifier,
                 records,
                 sample_count,
-                opening_splits,
-                split_policy,
+                dataset_role,
                 coverage,
             )
             _merge_training_shards(
@@ -1218,9 +1216,7 @@ def build_report(
     max_plies: int,
     node_limit: Optional[int] = None,
     mode: str = "comparison",
-    opening_splits: Optional[dict] = None,
-    split_policy: Optional[dict] = None,
-    heldout_approval: Optional[dict] = None,
+    dataset_role: Optional[str] = None,
 ) -> dict:
     settings = {
         "mode": mode,
@@ -1228,12 +1224,10 @@ def build_report(
         "max_plies": max_plies,
         "nodes_per_move": node_limit,
     }
-    if opening_splits is not None:
-        settings["opening_splits"] = dict(sorted(opening_splits.items()))
-    if split_policy is not None:
-        settings["split_policy"] = split_policy
-    if heldout_approval is not None:
-        settings["heldout_approval"] = heldout_approval
+    if dataset_role is not None:
+        if dataset_role not in DATASET_ROLES:
+            raise ValueError("unsupported dataset role")
+        settings["dataset_role"] = dataset_role
     return {
         "settings": settings,
         "summary": summarize(records),
@@ -1248,9 +1242,7 @@ def write_report(
     max_plies: int,
     node_limit: Optional[int] = None,
     mode: str = "comparison",
-    opening_splits: Optional[dict] = None,
-    split_policy: Optional[dict] = None,
-    heldout_approval: Optional[dict] = None,
+    dataset_role: Optional[str] = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as stream:
@@ -1261,9 +1253,7 @@ def write_report(
                 max_plies,
                 node_limit,
                 mode,
-                opening_splits,
-                split_policy,
-                heldout_approval,
+                dataset_role,
             ),
             stream,
             ensure_ascii=False,
@@ -1423,10 +1413,11 @@ def training_metadata(
     black_engine: str,
     records: Sequence[GameRecord],
     sample_count: int,
-    opening_splits: Optional[dict] = None,
-    split_policy: Optional[dict] = None,
+    dataset_role: Optional[str] = None,
     coverage: Optional[dict] = None,
 ) -> dict:
+    if dataset_role is not None and dataset_role not in DATASET_ROLES:
+        raise ValueError("unsupported dataset role")
     eligible_games = sum(
         _training_eligible(record)
         for record in records
@@ -1455,10 +1446,8 @@ def training_metadata(
         "excluded_games": len(records) - eligible_games,
         "samples": sample_count,
     }
-    if opening_splits is not None:
-        metadata["opening_splits"] = dict(sorted(opening_splits.items()))
-    if split_policy is not None:
-        metadata["split_policy"] = split_policy
+    if dataset_role is not None:
+        metadata["dataset_role"] = dataset_role
     if coverage is not None:
         metadata["coverage"] = coverage
     return metadata
@@ -1475,188 +1464,6 @@ def _stable_opening_key(
 
 def _opening_family(opening: Opening) -> str:
     return opening.family or "unclassified"
-
-
-class OpeningSplitPlan(NamedTuple):
-    assignments: Dict[str, str]
-    metadata: dict
-
-
-def plan_opening_splits(
-    openings: Sequence[Opening],
-    seed: int = 20261215,
-    policy: str = SPLIT_POLICY_VERSION,
-) -> OpeningSplitPlan:
-    if not openings:
-        raise ValueError("at least one opening is required")
-    if policy not in SUPPORTED_SPLIT_POLICY_VERSIONS:
-        raise ValueError("unsupported opening split policy")
-    grouped: Dict[str, List[Opening]] = {}
-    for opening in openings:
-        grouped.setdefault(_opening_family(opening), []).append(opening)
-    families = sorted(grouped)
-    if policy == REPRESENTATIVE_SPLIT_POLICY_VERSION:
-        assignments: Dict[str, str] = {}
-        family_counts = {}
-        for family in families:
-            members = sorted(
-                grouped[family],
-                key=lambda opening: _stable_opening_key(
-                    seed,
-                    "representative-member",
-                    opening.source,
-                    family,
-                    opening.name,
-                ),
-            )
-            count = len(members)
-            if count >= 4:
-                validation_count = max(1, int(count * 0.10 + 0.5))
-                development_count = max(1, int(count * 0.15 + 0.5))
-                heldout_count = max(1, int(count * 0.15 + 0.5))
-                while (
-                    validation_count
-                    + development_count
-                    + heldout_count
-                    >= count
-                ):
-                    largest = max(
-                        (
-                            ("validation", validation_count),
-                            ("development", development_count),
-                            ("heldout", heldout_count),
-                        ),
-                        key=lambda item: item[1],
-                    )[0]
-                    if largest == "validation":
-                        validation_count -= 1
-                    elif largest == "development":
-                        development_count -= 1
-                    else:
-                        heldout_count -= 1
-                train_count = (
-                    count
-                    - validation_count
-                    - development_count
-                    - heldout_count
-                )
-            elif count == 3:
-                train_count, validation_count = 1, 1
-                development_count, heldout_count = 1, 0
-            elif count == 2:
-                train_count, validation_count = 1, 1
-                development_count, heldout_count = 0, 0
-            else:
-                train_count, validation_count = 1, 0
-                development_count, heldout_count = 0, 0
-            boundaries = (
-                (validation_count, "validation"),
-                (development_count, "development"),
-                (heldout_count, "heldout"),
-                (train_count, "train"),
-            )
-            offset = 0
-            for amount, split in boundaries:
-                for opening in members[offset:offset + amount]:
-                    assignments[opening.name] = split
-                offset += amount
-            family_counts[family] = {
-                "total": count,
-                "train": train_count,
-                "validation": validation_count,
-                "development": development_count,
-                "heldout": heldout_count,
-                "held_out": False,
-            }
-        metadata = {
-            "version": REPRESENTATIVE_SPLIT_POLICY_VERSION,
-            "seed": seed,
-            "held_out_family": None,
-            "heldout_scope": "representative_openings",
-            "has_holdout": any(
-                counts["heldout"] > 0 for counts in family_counts.values()
-            ),
-            "families": family_counts,
-        }
-        return OpeningSplitPlan(assignments, metadata)
-
-    held_out_family = None
-    if len(families) >= 2:
-        held_out_family = min(
-            families,
-            key=lambda family: _stable_opening_key(
-                seed,
-                "holdout",
-                family,
-            ),
-        )
-
-    assignments: Dict[str, str] = {}
-    family_counts = {}
-    for family in families:
-        members = sorted(
-            grouped[family],
-            key=lambda opening: _stable_opening_key(
-                seed,
-                "member",
-                opening.source,
-                family,
-                opening.name,
-            ),
-        )
-        count = len(members)
-        if family == held_out_family:
-            validation_count = 0
-            development_count = count
-        elif count >= 3:
-            validation_count = max(1, round(count * 0.15))
-            development_count = max(1, round(count * 0.15))
-            if validation_count + development_count >= count:
-                validation_count = 1
-                development_count = 1
-        elif count == 2:
-            validation_count = 1
-            development_count = 0
-        else:
-            validation_count = 0
-            development_count = 0
-        train_count = count - validation_count - development_count
-        for index, opening in enumerate(members):
-            if index < validation_count:
-                split = "validation"
-            elif index < validation_count + development_count:
-                if family == held_out_family:
-                    split = "heldout"
-                else:
-                    split = "development"
-            else:
-                split = "train"
-            assignments[opening.name] = split
-        family_counts[family] = {
-            "total": count,
-            "train": train_count,
-            "validation": validation_count,
-            "development": development_count,
-            "heldout": (
-                count if family == held_out_family else 0
-            ),
-            "held_out": family == held_out_family,
-        }
-    metadata = {
-        "version": SPLIT_POLICY_VERSION,
-        "seed": seed,
-        "held_out_family": held_out_family,
-        "has_holdout": held_out_family is not None,
-        "families": family_counts,
-    }
-    return OpeningSplitPlan(assignments, metadata)
-
-
-def partition_openings(
-    openings: Sequence[Opening],
-    seed: int = 20261215,
-) -> Dict[str, str]:
-    return plan_opening_splits(openings, seed).assignments
 
 
 def balanced_opening_order(
@@ -1744,28 +1551,9 @@ def _build_parser() -> argparse.ArgumentParser:
         help="paired comparison games or unpaired training-data games",
     )
     parser.add_argument(
-        "--opening-split",
-        choices=(
-            "all",
-            "train",
-            "validation",
-            "development",
-            "heldout",
-            "test",
-        ),
-        default="all",
-        help="restrict selected openings to one fixed partition",
-    )
-    parser.add_argument("--split-seed", type=int, default=20261215)
-    parser.add_argument(
-        "--split-policy",
-        choices=SUPPORTED_SPLIT_POLICY_VERSIONS,
-        default=SPLIT_POLICY_VERSION,
-    )
-    parser.add_argument(
-        "--heldout-approval",
-        type=Path,
-        help="frozen evidence manifest required for final heldout comparison",
+        "--dataset-role",
+        choices=DATASET_ROLES,
+        help="dataset role for training-mode output",
     )
     parser.add_argument(
         "--require-valid-games-per-family",
@@ -1866,69 +1654,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.synthetic_openings,
             args.synthetic_seed,
         )
-        split_plan = plan_opening_splits(
-            openings,
-            args.split_seed,
-            args.split_policy,
-        )
-        opening_splits = split_plan.assignments
-        if args.opening_split != "all":
-            if args.opening_split == "test":
-                openings = tuple(
-                    opening
-                    for opening in openings
-                    if opening_splits[opening.name]
-                    in {"development", "test"}
-                )
-            else:
-                openings = tuple(
-                    opening
-                    for opening in openings
-                    if opening_splits[opening.name] == args.opening_split
-                )
-            if not openings:
-                raise ValueError(
-                    "no openings belong to the {} split".format(
-                        args.opening_split
-                    )
-                )
-        if args.mode == "training":
-            openings = balanced_opening_order(
-                openings,
-                args.split_seed,
-            )
-        heldout_approval = None
-        if args.opening_split == "heldout":
-            if args.mode != "comparison":
-                raise ValueError(
-                    "heldout openings are comparison-only"
-                )
-            if args.heldout_approval is None:
-                raise ValueError(
-                    "--opening-split heldout requires --heldout-approval"
-                )
-            heldout_approval = validate_heldout_approval(
-                args.heldout_approval,
-                [
-                    (
-                        Path(red_config.nnue_model)
-                        if red_config.nnue_model is not None
-                        else None
-                    ),
-                    (
-                        Path(black_config.nnue_model)
-                        if black_config.nnue_model is not None
-                        else None
-                    ),
-                ],
-                args.depth,
-                args.max_plies,
-                args.nodes_per_move,
-            )
-        elif args.heldout_approval is not None:
+        if args.mode == "training" and args.dataset_role is None:
             raise ValueError(
-                "--heldout-approval is only valid for the heldout split"
+                "training mode requires --dataset-role"
             )
+        if args.mode == "comparison" and args.dataset_role is not None:
+            raise ValueError(
+                "--dataset-role is only valid for training mode"
+            )
+        if args.mode == "training":
+            openings = balanced_opening_order(openings)
         coverage_requested = (
             args.require_valid_games_per_family > 0
             or args.require_unique_positions_per_family > 0
@@ -1941,10 +1676,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if args.dump_training_data is None:
                 raise ValueError(
                     "coverage requirements need --dump-training-data"
-                )
-            if args.opening_split not in ("train", "validation"):
-                raise ValueError(
-                    "coverage checks require train or validation split"
                 )
             if args.games is not None and args.games != len(openings):
                 raise ValueError(
@@ -1984,11 +1715,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "training data export currently requires the baseline "
                 "evaluator"
             )
-        selected_splits = (
-            opening_splits
-            if args.mode == "training"
-            else None
-        )
         records = play_games_parallel(
             games,
             args.depth,
@@ -2000,8 +1726,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.workers,
             args.dump_training_data,
             paired_schedule=args.mode == "comparison",
-            opening_splits=selected_splits,
-            split_policy=split_plan.metadata,
+            dataset_role=args.dataset_role,
             required_coverage_families=required_families,
             min_valid_games_per_family=(
                 args.require_valid_games_per_family
@@ -2018,9 +1743,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.max_plies,
                 args.nodes_per_move,
                 args.mode,
-                selected_splits,
-                split_plan.metadata,
-                heldout_approval,
+                args.dataset_role,
             )
         sample_count = None
         training_report = None

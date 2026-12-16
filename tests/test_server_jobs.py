@@ -54,9 +54,6 @@ class ServerJobTests(unittest.TestCase):
             job = initialize_comparison(
                 job_dir,
                 Path("data/openings/wxf_real"),
-                "validation",
-                "frequency_stratified_v4",
-                20261216,
                 1,
                 20,
                 None,

@@ -47,7 +47,6 @@ from .selfplay import (
     EngineConfig,
     GameSetup,
     balanced_opening_order,
-    plan_opening_splits,
     play_game,
 )
 from .shard_data import (
@@ -57,6 +56,7 @@ from .shard_data import (
     sha256_file,
     write_json_atomic,
 )
+from .training_data import DATASET_ROLES
 
 SERVER_JOB_FORMAT = "chinese-chess-server-job"
 SERVER_JOB_VERSION = 1
@@ -83,22 +83,9 @@ def _engine_dict(
     }
 
 
-def _selected_openings(
-    openings_file: Path,
-    split: str,
-    policy: str,
-    seed: int,
-):
+def _ordered_openings(openings_file: Path):
     openings = load_openings(Path(openings_file))
-    plan = plan_opening_splits(openings, seed, policy)
-    selected = tuple(
-        opening
-        for opening in openings
-        if split == "all" or plan.assignments[opening.name] == split
-    )
-    if not selected:
-        raise ValueError("no openings belong to the requested split")
-    return balanced_opening_order(selected, seed), plan.metadata
+    return balanced_opening_order(openings)
 
 
 def _write_new_job(job_dir: Path, kind: str, config: dict) -> dict:
@@ -123,9 +110,6 @@ def _write_new_job(job_dir: Path, kind: str, config: dict) -> dict:
 def initialize_comparison(
     job_dir: Path,
     openings_file: Path,
-    split: str,
-    policy: str,
-    seed: int,
     depth: int,
     max_plies: int,
     nodes_per_move: Optional[int],
@@ -133,16 +117,9 @@ def initialize_comparison(
     engine_b: dict,
     workers: int,
 ) -> dict:
-    selected, split_metadata = _selected_openings(
-        openings_file,
-        split,
-        policy,
-        seed,
-    )
+    selected = _ordered_openings(openings_file)
     config = {
         "selected_openings": [_opening_dict(opening) for opening in selected],
-        "split": split,
-        "split_policy": split_metadata,
         "depth": depth,
         "max_plies": max_plies,
         "nodes_per_move": nodes_per_move,
@@ -538,9 +515,6 @@ def _build_parser() -> argparse.ArgumentParser:
     compare = commands.add_parser("comparison")
     compare.add_argument("job_dir", type=Path)
     compare.add_argument("--openings-file", type=Path, required=True)
-    compare.add_argument("--split", default="development")
-    compare.add_argument("--split-policy", default="frequency_stratified_v4")
-    compare.add_argument("--split-seed", type=int, default=20261216)
     compare.add_argument("--depth", type=_positive, default=4)
     compare.add_argument("--max-plies", type=_positive, default=300)
     compare.add_argument("--nodes-per-move", type=_positive)
@@ -562,9 +536,11 @@ def _build_parser() -> argparse.ArgumentParser:
     data = commands.add_parser("data")
     data.add_argument("job_dir", type=Path)
     data.add_argument("--openings-file", type=Path, required=True)
-    data.add_argument("--split", required=True)
-    data.add_argument("--split-policy", required=True)
-    data.add_argument("--split-seed", type=int, required=True)
+    data.add_argument(
+        "--dataset-role",
+        choices=DATASET_ROLES,
+        required=True,
+    )
     data.add_argument("--depth", type=_positive, default=4)
     data.add_argument("--max-plies", type=_positive, default=300)
     data.add_argument("--workers", type=int, default=40)
@@ -577,9 +553,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         initialize_comparison(
             args.job_dir,
             args.openings_file,
-            args.split,
-            args.split_policy,
-            args.split_seed,
             args.depth,
             args.max_plies,
             args.nodes_per_move,
@@ -592,9 +565,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         initialize_selfplay_job(
             args.job_dir,
             args.openings_file,
-            args.split,
-            args.split_policy,
-            args.split_seed,
+            args.dataset_role,
             args.depth,
             args.max_plies,
             None,

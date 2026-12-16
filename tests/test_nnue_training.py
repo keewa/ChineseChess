@@ -23,7 +23,7 @@ from chinese_chess.nnue.training import (
     dataset_fingerprints,
     evaluate_samples,
     load_checkpoint,
-    load_split_datasets,
+    load_training_datasets,
     loss_and_output_gradient,
     main,
     run_training_session,
@@ -33,21 +33,14 @@ from chinese_chess.nnue.training import (
 )
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.training_data import (
-    SPLIT_POLICY_VERSION,
     TrainingDataReader,
     TrainingSample,
     write_training_data,
 )
 
 
-def split_metadata(mapping):
-    return {
-        "opening_splits": mapping,
-        "split_policy": {
-            "version": SPLIT_POLICY_VERSION,
-            "held_out_family": "holdout-family",
-        },
-    }
+def dataset_metadata(role):
+    return {"dataset_role": role}
 
 
 def training_sample(search_score=500, outcome=1):
@@ -225,51 +218,57 @@ class NNUETrainingTests(unittest.TestCase):
             )
             self.assertEqual(served_score, expected)
 
-    def test_loader_keeps_the_fixed_opening_groups(self):
+    def test_loader_keeps_train_and_validation_separate(self):
         sample = training_sample()
-        metadata = split_metadata({"opening-a": "validation"})
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "data.bin"
-            write_training_data(path, [sample], metadata)
-            splits = load_split_datasets([path])
+            root = Path(directory)
+            train_path = root / "train.bin"
+            validation_path = root / "validation.bin"
+            write_training_data(
+                train_path,
+                [sample],
+                dataset_metadata("train"),
+            )
+            write_training_data(
+                validation_path,
+                [sample],
+                dataset_metadata("validation"),
+            )
+            datasets = load_training_datasets(
+                [train_path],
+                [validation_path],
+            )
 
-            self.assertEqual(len(splits.train), 0)
-            self.assertEqual(len(splits.validation), 1)
-            self.assertEqual(len(splits.test), 0)
+            self.assertEqual(len(datasets.train), 1)
+            self.assertEqual(len(datasets.validation), 1)
             self.assertEqual(
-                TrainingDataReader(path).metadata["samples"],
+                TrainingDataReader(train_path).metadata["samples"],
                 1,
             )
 
-    def test_loader_refuses_heldout_samples(self):
+    def test_loader_rejects_missing_or_mismatched_dataset_role(self):
         sample = training_sample()
-        metadata = split_metadata({"opening-a": "heldout"})
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "heldout.bin"
-            write_training_data(path, [sample], metadata)
-            with self.assertRaisesRegex(ValueError, "approval gate"):
-                load_split_datasets([path])
+            root = Path(directory)
+            missing = root / "missing.bin"
+            train_path = root / "train.bin"
+            validation_path = root / "validation.bin"
+            write_training_data(missing, [sample], {})
+            write_training_data(
+                train_path,
+                [sample],
+                dataset_metadata("train"),
+            )
+            write_training_data(
+                validation_path,
+                [sample],
+                dataset_metadata("validation"),
+            )
 
-    def test_representative_split_satisfies_formal_holdout_metadata(self):
-        sample = training_sample()
-        metadata = split_metadata({"opening-a": "train"})
-        metadata["split_policy"] = {
-            "version": "frequency_stratified_v4",
-            "has_holdout": True,
-            "held_out_family": None,
-            "heldout_scope": "representative_openings",
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "data.bin"
-            write_training_data(path, [sample], metadata)
-            splits = load_split_datasets([path])
-
-        self.assertEqual(len(splits.train), 1)
-        self.assertTrue(splits.has_holdout)
-        self.assertEqual(
-            splits.held_out_families,
-            ("representative_openings",),
-        )
+            with self.assertRaisesRegex(ValueError, "dataset_role"):
+                load_training_datasets([missing], [validation_path])
+            with self.assertRaisesRegex(ValueError, "expected validation"):
+                load_training_datasets([train_path], [train_path])
 
     def test_resumed_training_matches_uninterrupted_training(self):
         samples = [
@@ -406,7 +405,7 @@ class NNUETrainingTests(unittest.TestCase):
 
     def test_dataset_hash_mismatch_reports_expected_and_actual(self):
         sample = training_sample()
-        metadata = split_metadata({"opening-a": "train"})
+        metadata = dataset_metadata("train")
         with tempfile.TemporaryDirectory() as directory:
             first = Path(directory) / "first.bin"
             second = Path(directory) / "second.bin"
@@ -434,28 +433,30 @@ class NNUETrainingTests(unittest.TestCase):
             opening_id="opening-validation",
             game_id="validation-game",
         )
-        metadata = split_metadata(
-            {
-                "opening-a": "train",
-                "opening-validation": "validation",
-            }
-        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            data_path = root / "data.bin"
+            data_path = root / "train.bin"
+            validation_path = root / "validation.bin"
             checkpoint = root / "training.npz"
             output = root / "model.npz"
             best_output = root / "best.npz"
             write_training_data(
                 data_path,
-                [train_sample, validation_sample],
-                metadata,
+                [train_sample],
+                dataset_metadata("train"),
+            )
+            write_training_data(
+                validation_path,
+                [validation_sample],
+                dataset_metadata("validation"),
             )
             with redirect_stderr(io.StringIO()):
                 formal_code = main(
                     [
                         "--data",
                         str(data_path),
+                        "--validation-data",
+                        str(validation_path),
                         "--output",
                         str(output),
                         "--epochs",
@@ -468,6 +469,8 @@ class NNUETrainingTests(unittest.TestCase):
                     [
                         "--data",
                         str(data_path),
+                        "--validation-data",
+                        str(validation_path),
                         "--checkpoint",
                         str(checkpoint),
                         "--output",
@@ -503,6 +506,8 @@ class NNUETrainingTests(unittest.TestCase):
                     [
                         "--data",
                         str(data_path),
+                        "--validation-data",
+                        str(validation_path),
                         "--resume",
                         str(checkpoint),
                         "--output",
@@ -525,6 +530,8 @@ class NNUETrainingTests(unittest.TestCase):
                     [
                         "--data",
                         str(data_path),
+                        "--validation-data",
+                        str(validation_path),
                         "--resume",
                         str(checkpoint),
                         "--output",
@@ -544,22 +551,22 @@ class NNUETrainingTests(unittest.TestCase):
             opening_id="opening-validation",
             game_id="validation-game",
         )
-        metadata = split_metadata(
-            {
-                "opening-a": "train",
-                "opening-validation": "validation",
-            }
-        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            data_path = root / "data.bin"
+            data_path = root / "train.bin"
+            validation_path = root / "validation.bin"
             continuous_path = root / "continuous.npz"
             resumed_path = root / "resumed.npz"
             checkpoint_path = root / "training.npz"
             write_training_data(
                 data_path,
-                [train_sample, validation_sample],
-                metadata,
+                [train_sample],
+                dataset_metadata("train"),
+            )
+            write_training_data(
+                validation_path,
+                [validation_sample],
+                dataset_metadata("validation"),
             )
             environment = os.environ.copy()
             environment.update(
@@ -579,6 +586,8 @@ class NNUETrainingTests(unittest.TestCase):
                         "chinese_chess.nnue.training",
                         "--data",
                         str(data_path),
+                        "--validation-data",
+                        str(validation_path),
                         "--allow-small-validation",
                         *arguments,
                     ],

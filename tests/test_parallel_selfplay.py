@@ -13,8 +13,6 @@ from chinese_chess.selfplay import (
     _build_parser,
     balanced_opening_order,
     build_game_schedule,
-    plan_opening_splits,
-    partition_openings,
     play_games_parallel,
     training_coverage,
     validate_training_coverage,
@@ -105,9 +103,7 @@ class ParallelSelfPlayTests(unittest.TestCase):
                     openings=(BUILTIN_OPENINGS[0],),
                     training_output=output,
                     paired_schedule=False,
-                    opening_splits={
-                        BUILTIN_OPENINGS[0].name: "train",
-                    },
+                    dataset_role="train",
                     required_coverage_families=("unclassified",),
                     min_valid_games_per_family=1,
                     min_unique_positions_per_family=1,
@@ -131,6 +127,7 @@ class ParallelSelfPlayTests(unittest.TestCase):
                 max_plies=20,
                 workers=2,
                 training_output=path,
+                dataset_role="train",
             )
             dataset = read_training_data(path)
             manifest_path = Path(str(path) + ".manifest.json")
@@ -140,6 +137,7 @@ class ParallelSelfPlayTests(unittest.TestCase):
                 tuple(map(deterministic_result, serial)),
             )
             self.assertEqual(dataset.metadata["games"], 4)
+            self.assertEqual(dataset.metadata["dataset_role"], "train")
             self.assertEqual(
                 dataset.metadata["samples"],
                 len(dataset.samples),
@@ -149,6 +147,28 @@ class ParallelSelfPlayTests(unittest.TestCase):
                 list(Path(directory).glob(".training.bin.*")),
                 [],
             )
+
+    def test_training_output_requires_a_train_or_validation_role(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "dataset.bin"
+            with self.assertRaisesRegex(ValueError, "dataset role"):
+                play_games_parallel(
+                    1,
+                    1,
+                    max_plies=2,
+                    training_output=output,
+                    paired_schedule=False,
+                )
+            with self.assertRaisesRegex(ValueError, "dataset role"):
+                play_games_parallel(
+                    1,
+                    1,
+                    max_plies=2,
+                    training_output=output,
+                    paired_schedule=False,
+                    dataset_role="development",
+                )
+            self.assertFalse(output.exists())
 
     def test_parser_accepts_parallel_workers(self):
         args = _build_parser().parse_args(["--workers", "3"])
@@ -181,30 +201,7 @@ class ParallelSelfPlayTests(unittest.TestCase):
             {opening.name for opening in BUILTIN_OPENINGS},
         )
 
-    def test_opening_partition_is_deterministic_and_covers_all_groups(self):
-        openings = [
-            Opening(
-                "opening_{:03d}".format(index),
-                ("h2e2",),
-                "start",
-                "synthetic",
-                "",
-                "test",
-            )
-            for index in range(100)
-        ]
-
-        first = partition_openings(openings)
-        second = partition_openings(openings)
-
-        self.assertEqual(first, second)
-        self.assertEqual(
-            set(first.values()),
-            {"train", "validation", "development"},
-        )
-        self.assertEqual(len(first), 100)
-
-    def test_family_holdout_and_balanced_coverage_are_explicit(self):
+    def test_balanced_opening_order_covers_families(self):
         families = (
             "central",
             "immortal",
@@ -225,100 +222,11 @@ class ParallelSelfPlayTests(unittest.TestCase):
             for index in range(10)
         ]
 
-        plan = plan_opening_splits(openings, seed=17)
-        held_out = plan.metadata["held_out_family"]
-        self.assertIn(held_out, families)
-        self.assertTrue(plan.metadata["has_holdout"])
-        for opening in openings:
-            split = plan.assignments[opening.name]
-            if opening.family == held_out:
-                self.assertEqual(split, "heldout")
-            else:
-                self.assertIn(
-                    split,
-                    {"train", "validation", "development"},
-                )
-        for family in families:
-            counts = plan.metadata["families"][family]
-            if family != held_out:
-                self.assertGreater(counts["train"], 0)
-                self.assertGreater(counts["validation"], 0)
-
         ordered = balanced_opening_order(openings, seed=17)
         self.assertEqual(
             {opening.family for opening in ordered[: len(families)]},
             set(families),
         )
-
-    def test_representative_split_keeps_family_frequency_in_every_partition(self):
-        family_sizes = {
-            "central": 100,
-            "immortal": 20,
-            "horse": 10,
-        }
-        openings = [
-            Opening(
-                "{}_{:03d}".format(family, index),
-                ("h2e2",),
-                "start",
-                "test_source",
-                "",
-                family,
-            )
-            for family, size in family_sizes.items()
-            for index in range(size)
-        ]
-
-        plan = plan_opening_splits(
-            openings,
-            seed=17,
-            policy="frequency_stratified_v4",
-        )
-
-        self.assertEqual(
-            plan.metadata["version"],
-            "frequency_stratified_v4",
-        )
-        self.assertIsNone(plan.metadata["held_out_family"])
-        self.assertEqual(
-            plan.metadata["heldout_scope"],
-            "representative_openings",
-        )
-        self.assertTrue(plan.metadata["has_holdout"])
-        self.assertEqual(
-            set(plan.assignments),
-            {opening.name for opening in openings},
-        )
-        for family in family_sizes:
-            counts = plan.metadata["families"][family]
-            self.assertGreater(counts["train"], 0)
-            self.assertGreater(counts["validation"], 0)
-            self.assertGreater(counts["development"], 0)
-            self.assertGreater(counts["heldout"], 0)
-            self.assertEqual(
-                counts["train"],
-                max(
-                    counts[key]
-                    for key in (
-                        "train",
-                        "validation",
-                        "development",
-                        "heldout",
-                    )
-                ),
-            )
-            self.assertEqual(
-                sum(
-                    counts[key]
-                    for key in (
-                        "train",
-                        "validation",
-                        "development",
-                        "heldout",
-                    )
-                ),
-                counts["total"],
-            )
 
     def test_nnue_and_baseline_engines_can_be_swapped_in_parallel(self):
         with tempfile.TemporaryDirectory() as directory:
