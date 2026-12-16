@@ -3,6 +3,7 @@ from time import perf_counter
 
 from chinese_chess.evaluation import evaluate_for_side
 from chinese_chess.position import Position, START_FEN
+from chinese_chess.rules import RuleHistory
 from chinese_chess.search import (
     INFINITY,
     MATE_SCORE,
@@ -220,6 +221,23 @@ class SearchTests(unittest.TestCase):
         self.assertLess(result.score, -MATE_SCORE + 1_000)
         self.assertEqual(result.depth, 6)
         self.assertEqual(position.fen(), before)
+
+    def test_full_window_search_keeps_a_late_quiet_mating_move(self):
+        fen = (
+            "r1bakabnr/7R1/9/p1p1C1p1p/2c6/9/"
+            "P3P3c/2C5B/4N4/1RBAKA3 b - - 0 12"
+        )
+        root = Position.from_fen(fen)
+
+        result = search(root, 6)
+
+        self.assertIsNotNone(result.best_move)
+        self.assertNotEqual(result.best_move.coordinate(), "i3i5")
+
+        history = RuleHistory.from_fen(fen, ("i3i5",))
+        after_retreat = history.rebuild_position()
+        reply = search(after_retreat, 5, rule_history=history)
+        self.assertGreaterEqual(reply.score, MATE_SCORE - 1_000)
 
     def test_depth_one_prefers_capturing_a_free_rook(self):
         position = Position.from_fen(

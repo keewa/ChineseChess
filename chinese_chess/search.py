@@ -438,6 +438,7 @@ class _Search:
             return self.quiescence(position, alpha, beta, ply)
 
         original_alpha = alpha
+        zero_window = beta - alpha == 1
         entry = self.probe(position)
         tt_move = entry.best_move if entry is not None else None
         if (
@@ -562,6 +563,8 @@ class _Search:
 
                 can_reduce = (
                     not first_legal_move
+                    and ply > 0
+                    and zero_window
                     and depth >= LATE_MOVE_REDUCTION_MIN_DEPTH
                     and move_index >= LATE_MOVE_REDUCTION_MIN_INDEX
                     and not node_in_check
