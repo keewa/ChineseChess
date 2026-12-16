@@ -17,12 +17,12 @@ from .selfplay import (
     _WorkerSettings,
     _WORKER_PLAYERS,
     _initialize_worker,
+    all_training_samples,
     DEFAULT_ENGINE,
     GameSetup,
     balanced_opening_order,
     plan_opening_splits,
     play_game,
-    training_samples,
 )
 from .shard_data import (
     append_packet,
@@ -307,14 +307,10 @@ def _supervisor_alive(job_dir: Path, token: str) -> bool:
 
 
 def _packet_for_record(task_id: int, opening: Opening, record) -> dict:
-    samples = (
-        list(training_samples([record]))
-        if record.formal_data_eligible
-        and record.winner is not None
-        and not record.touched_simplified_rule
-        else []
-    )
-    if record.winner is None:
+    samples = list(all_training_samples(record))
+    if record.reason == "unresolved":
+        result = "unresolved"
+    elif record.winner is None:
         result = "draw"
     elif record.winner == 0:
         result = "red"
@@ -330,6 +326,13 @@ def _packet_for_record(task_id: int, opening: Opening, record) -> dict:
         "result": result,
         "formal_data_eligible": record.formal_data_eligible,
         "touched_simplified_rule": record.touched_simplified_rule,
+        "outcome_labeled": record.reason != "unresolved",
+        "search_label_scope": (
+            "rule_sensitive"
+            if record.touched_simplified_rule
+            or record.reason in {"natural_limit_draw", "repetition_draw"}
+            else "standard"
+        ),
         "samples": [
             sample_to_dict(sample) for sample in samples
         ],

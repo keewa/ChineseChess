@@ -1284,51 +1284,59 @@ def training_samples(
     for record in records:
         if not _training_eligible(record):
             continue
-        if len(record.moves) != len(record.move_records):
-            raise ValueError("game record is missing move search scores")
-        position = Position.from_fen(record.start_fen)
-        for sequence_index, (coordinate, move_record) in enumerate(
-            zip(record.moves, record.move_records)
-        ):
-            if move_record.side != position.side:
-                raise ValueError("move record side does not match position")
-            move = next(
-                (
-                    candidate
-                    for candidate in position.legal_moves()
-                    if candidate.coordinate() == coordinate
-                ),
-                None,
+        yield from _game_samples(record)
+
+
+def all_training_samples(record: GameRecord) -> Iterator[TrainingSample]:
+    """Yield every played position regardless of how the game terminated."""
+    yield from _game_samples(record)
+
+
+def _game_samples(record: GameRecord) -> Iterator[TrainingSample]:
+    if len(record.moves) != len(record.move_records):
+        raise ValueError("game record is missing move search scores")
+    position = Position.from_fen(record.start_fen)
+    for sequence_index, (coordinate, move_record) in enumerate(
+        zip(record.moves, record.move_records)
+    ):
+        if move_record.side != position.side:
+            raise ValueError("move record side does not match position")
+        move = next(
+            (
+                candidate
+                for candidate in position.legal_moves()
+                if candidate.coordinate() == coordinate
+            ),
+            None,
+        )
+        if move is None:
+            raise ValueError(
+                "game record contains illegal move {}".format(coordinate)
             )
-            if move is None:
-                raise ValueError(
-                    "game record contains illegal move {}".format(coordinate)
-                )
-            if position.side == record.winner:
-                outcome = OUTCOME_WIN
-            else:
-                outcome = OUTCOME_LOSS
-            yield TrainingSample(
-                Position(
-                    list(position.pieces),
-                    position.side,
-                    position.halfmove_clock,
-                    position.fullmove_number,
-                ),
-                outcome,
-                move_record.score,
-                move_record.depth,
-                move_record.nodes,
-                sequence_index,
-                move.from_square,
-                move.to_square,
-                record.opening,
-                record.game_id,
-            )
-            captured = position.piece_at(move.to_square)
-            position.push(move)
-        if len(position.legal_moves()) != 0:
-            raise ValueError("formal game record does not end in checkmate")
+        if record.winner is None:
+            outcome = OUTCOME_DRAW
+        elif position.side == record.winner:
+            outcome = OUTCOME_WIN
+        else:
+            outcome = OUTCOME_LOSS
+        yield TrainingSample(
+            Position(
+                list(position.pieces),
+                position.side,
+                position.halfmove_clock,
+                position.fullmove_number,
+            ),
+            outcome,
+            move_record.score,
+            move_record.depth,
+            move_record.nodes,
+            sequence_index,
+            move.from_square,
+            move.to_square,
+            record.opening,
+            record.game_id,
+        )
+        position.push(move)
 
 
 def _training_eligible(record: GameRecord) -> bool:

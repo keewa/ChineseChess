@@ -5,13 +5,18 @@ from pathlib import Path
 
 from chinese_chess.nnue.training import load_split_datasets
 from chinese_chess.position import Position, START_FEN
+from chinese_chess.layout import RED
+from chinese_chess.openings import Opening
 from chinese_chess.resumable_selfplay import (
     _claim_next,
     _counts,
     _finish_task,
     _release_claims,
     _state_directory,
+    _packet_for_record,
 )
+from chinese_chess.rules import RULESET_SIMPLIFIED
+from chinese_chess.selfplay import GameRecord, MoveRecord, all_training_samples
 from chinese_chess.shard_data import (
     FRAME_HEADER,
     append_packet,
@@ -58,6 +63,66 @@ def packet(task_id, training_sample):
 
 
 class ShardDataTests(unittest.TestCase):
+    def test_draw_and_unresolved_games_keep_score_samples_and_only_mask_outcome(self):
+        position = Position.from_fen(START_FEN)
+        move = position.legal_moves()[0]
+        move_record = MoveRecord(RED, move.coordinate(), 4, 12, 100, 1, "builtin")
+        opening = Opening("test", (), START_FEN, "test", "", "test")
+        draw = GameRecord(
+            (move.coordinate(),),
+            None,
+            "natural_limit_draw",
+            RULESET_SIMPLIFIED,
+            False,
+            False,
+            "draw-game",
+            "test",
+            "test",
+            "",
+            "test",
+            "standard",
+            START_FEN,
+            (),
+            None,
+            "builtin",
+            "builtin",
+            (move_record,),
+        )
+        unresolved = GameRecord(
+            (move.coordinate(),),
+            None,
+            "unresolved",
+            RULESET_SIMPLIFIED,
+            False,
+            False,
+            "unresolved-game",
+            "test",
+            "test",
+            "",
+            "test",
+            "standard",
+            START_FEN,
+            (),
+            None,
+            "builtin",
+            "builtin",
+            (move_record,),
+        )
+
+        draw_samples = list(all_training_samples(draw))
+        unresolved_samples = list(all_training_samples(unresolved))
+        draw_packet = _packet_for_record(0, opening, draw)
+        unresolved_packet = _packet_for_record(1, opening, unresolved)
+
+        self.assertEqual(len(draw_samples), 1)
+        self.assertEqual(draw_samples[0].outcome, 0)
+        self.assertEqual(len(unresolved_samples), 1)
+        self.assertTrue(draw_packet["outcome_labeled"])
+        self.assertEqual(draw_packet["search_label_scope"], "rule_sensitive")
+        self.assertEqual(len(draw_packet["samples"]), 1)
+        self.assertFalse(unresolved_packet["outcome_labeled"])
+        self.assertEqual(len(unresolved_packet["samples"]), 1)
+
     def test_atomic_task_claims_allow_retry_without_duplicate_training(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

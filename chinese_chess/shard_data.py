@@ -158,6 +158,8 @@ def diagnose_packets(packets: Iterable[dict]) -> dict:
     eligible_games_by_family = Counter()
     sample_occurrences_by_family = Counter()
     occurrences = 0
+    outcome_labeled_samples = 0
+    rule_sensitive_samples = 0
     for task_id in sorted(unique_packets):
         packet = unique_packets[task_id]
         reason = str(packet.get("reason", "unknown"))
@@ -166,16 +168,30 @@ def diagnose_packets(packets: Iterable[dict]) -> dict:
         family = str(packet.get("opening_family") or "unclassified")
         raw_games_by_family[family] += 1
         samples = _packet_samples(packet)
+        outcome_labeled = bool(
+            packet.get(
+                "outcome_labeled",
+                packet.get("winner") is not None,
+            )
+        )
+        rule_sensitive = (
+            packet.get("search_label_scope") == "rule_sensitive"
+        )
         if packet.get("formal_data_eligible") and packet.get("winner") is not None:
             eligible_games_by_family[family] += 1
         for sample in samples:
             occurrences += 1
+            if outcome_labeled:
+                outcome_labeled_samples += 1
+            if rule_sensitive:
+                rule_sensitive_samples += 1
             sample_occurrences_by_family[family] += 1
             entry = labels.setdefault(
                 _position_key(sample),
                 {"outcomes": set(), "scores": set(), "count": 0},
             )
-            entry["outcomes"].add(sample.outcome)
+            if outcome_labeled:
+                entry["outcomes"].add(sample.outcome)
             entry["scores"].add(sample.search_score)
             entry["count"] += 1
 
@@ -198,6 +214,9 @@ def diagnose_packets(packets: Iterable[dict]) -> dict:
         "results": dict(sorted(results.items())),
         "termination_reasons": dict(sorted(reasons.items())),
         "sample_occurrences": occurrences,
+        "score_labeled_samples": occurrences,
+        "outcome_labeled_samples": outcome_labeled_samples,
+        "rule_sensitive_score_samples": rule_sensitive_samples,
         "unique_positions": len(labels),
         "repeated_position_occurrences": repeated_occurrences,
         "natural_duplicate_occurrences": occurrences - len(labels),
@@ -212,7 +231,10 @@ def diagnose_packets(packets: Iterable[dict]) -> dict:
             for family in families
         },
         "policy": (
-            "Diagnostics only: natural repeated positions are retained. "
+            "All played positions are retained for score supervision; "
+            "outcome labels are masked on unresolved games and rule-boundary "
+            "scores are flagged but not discarded. Natural repeated positions "
+            "are retained. "
             "A repeated task id is treated as an interrupted write retry "
             "and only its first complete packet is used for training."
         ),
