@@ -826,6 +826,16 @@ def _build_parser() -> argparse.ArgumentParser:
         type=_positive_float,
     )
     parser.add_argument("--seed", type=int)
+    parser.add_argument(
+        "--hidden1-width",
+        type=_positive_int,
+        default=16,
+    )
+    parser.add_argument(
+        "--hidden2-width",
+        type=_positive_int,
+        default=32,
+    )
     return parser
 
 
@@ -916,6 +926,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         args.patience,
                     )
                 )
+            if (
+                args.hidden1_width != loaded.session.model.hidden1_width
+                or args.hidden2_width != loaded.session.model.hidden2_width
+            ):
+                raise ValueError(
+                    "resume hidden layer widths do not match checkpoint"
+                )
             session = loaded.session
         else:
             seed = args.seed if args.seed is not None else 0
@@ -936,7 +953,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
             patience = args.patience
             session = TrainingSession.new(
-                NNUEModel.random(seed),
+                NNUEModel.random(
+                    seed,
+                    args.hidden1_width,
+                    args.hidden2_width,
+                ),
                 learning_rate,
                 seed,
             )

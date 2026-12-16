@@ -79,6 +79,36 @@ def objective(model, sample):
 
 
 class NNUETrainingTests(unittest.TestCase):
+    def test_custom_hidden_widths_roundtrip_and_train(self):
+        sample = training_sample()
+        model = NNUEModel.random(19, hidden1_width=24, hidden2_width=40)
+        self.assertEqual(model.hidden1_width, 24)
+        self.assertEqual(model.hidden2_width, 40)
+        train_model(
+            model,
+            [sample],
+            epochs=1,
+            batch_size=1,
+            learning_rate=0.001,
+        )
+        accumulators = full_accumulators(
+            model.feature_weights,
+            sample.position,
+        )
+        forward = model.forward(accumulators, sample.position.side)
+        self.assertEqual(forward.hidden1.shape, (24,))
+        self.assertEqual(forward.hidden2.shape, (40,))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wide.npz"
+            save_model(path, model)
+            loaded = load_model(path)
+        self.assertEqual(loaded.hidden1_width, 24)
+        self.assertEqual(loaded.hidden2_width, 40)
+        self.assertEqual(
+            loaded.fingerprint,
+            NNUEModel(**model.parameters()).fingerprint,
+        )
+
     def test_backpropagation_matches_finite_differences(self):
         model = NNUEModel.random(5)
         sample = training_sample()
