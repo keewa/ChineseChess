@@ -114,7 +114,7 @@ def initialize_job(
         raise ValueError("depth, max_plies and workers are out of range")
     if nodes_per_move is not None and nodes_per_move < 1:
         raise ValueError("nodes_per_move must be positive")
-    if split not in {"train", "validation", "development"}:
+    if split not in {"all", "train", "validation", "development"}:
         raise ValueError("durable generation only accepts non-heldout splits")
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -134,7 +134,7 @@ def initialize_job(
     selected = tuple(
         opening
         for opening in openings
-        if plan.assignments[opening.name] == split
+        if split == "all" or plan.assignments[opening.name] == split
     )
     if not selected:
         raise ValueError("no openings belong to the requested split")
@@ -144,7 +144,8 @@ def initialize_job(
         "split": split,
         "selected_openings": [_opening_dict(opening) for opening in selected],
         "opening_splits": {
-            opening.name: split for opening in selected
+            opening.name: ("train" if split == "all" else split)
+            for opening in selected
         },
         "split_policy": plan.metadata,
         "split_seed": split_seed,
