@@ -43,6 +43,7 @@ from .training_data import (
     OUTCOME_DRAW,
     OUTCOME_LOSS,
     OUTCOME_WIN,
+    REPRESENTATIVE_SPLIT_POLICY_VERSION,
     SPLIT_POLICY_VERSION,
     SUPPORTED_SPLIT_POLICY_VERSIONS,
     TrainingSample,
@@ -1462,13 +1463,101 @@ class OpeningSplitPlan(NamedTuple):
 def plan_opening_splits(
     openings: Sequence[Opening],
     seed: int = 20261215,
+    policy: str = SPLIT_POLICY_VERSION,
 ) -> OpeningSplitPlan:
     if not openings:
         raise ValueError("at least one opening is required")
+    if policy not in SUPPORTED_SPLIT_POLICY_VERSIONS:
+        raise ValueError("unsupported opening split policy")
     grouped: Dict[str, List[Opening]] = {}
     for opening in openings:
         grouped.setdefault(_opening_family(opening), []).append(opening)
     families = sorted(grouped)
+    if policy == REPRESENTATIVE_SPLIT_POLICY_VERSION:
+        assignments: Dict[str, str] = {}
+        family_counts = {}
+        for family in families:
+            members = sorted(
+                grouped[family],
+                key=lambda opening: _stable_opening_key(
+                    seed,
+                    "representative-member",
+                    opening.source,
+                    family,
+                    opening.name,
+                ),
+            )
+            count = len(members)
+            if count >= 4:
+                validation_count = max(1, int(count * 0.10 + 0.5))
+                development_count = max(1, int(count * 0.15 + 0.5))
+                heldout_count = max(1, int(count * 0.15 + 0.5))
+                while (
+                    validation_count
+                    + development_count
+                    + heldout_count
+                    >= count
+                ):
+                    largest = max(
+                        (
+                            ("validation", validation_count),
+                            ("development", development_count),
+                            ("heldout", heldout_count),
+                        ),
+                        key=lambda item: item[1],
+                    )[0]
+                    if largest == "validation":
+                        validation_count -= 1
+                    elif largest == "development":
+                        development_count -= 1
+                    else:
+                        heldout_count -= 1
+                train_count = (
+                    count
+                    - validation_count
+                    - development_count
+                    - heldout_count
+                )
+            elif count == 3:
+                train_count, validation_count = 1, 1
+                development_count, heldout_count = 1, 0
+            elif count == 2:
+                train_count, validation_count = 1, 1
+                development_count, heldout_count = 0, 0
+            else:
+                train_count, validation_count = 1, 0
+                development_count, heldout_count = 0, 0
+            boundaries = (
+                (validation_count, "validation"),
+                (development_count, "development"),
+                (heldout_count, "heldout"),
+                (train_count, "train"),
+            )
+            offset = 0
+            for amount, split in boundaries:
+                for opening in members[offset:offset + amount]:
+                    assignments[opening.name] = split
+                offset += amount
+            family_counts[family] = {
+                "total": count,
+                "train": train_count,
+                "validation": validation_count,
+                "development": development_count,
+                "heldout": heldout_count,
+                "held_out": False,
+            }
+        metadata = {
+            "version": REPRESENTATIVE_SPLIT_POLICY_VERSION,
+            "seed": seed,
+            "held_out_family": None,
+            "heldout_scope": "representative_openings",
+            "has_holdout": any(
+                counts["heldout"] > 0 for counts in family_counts.values()
+            ),
+            "families": family_counts,
+        }
+        return OpeningSplitPlan(assignments, metadata)
+
     held_out_family = None
     if len(families) >= 2:
         held_out_family = min(
@@ -1647,6 +1736,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--split-seed", type=int, default=20261215)
     parser.add_argument(
+        "--split-policy",
+        choices=SUPPORTED_SPLIT_POLICY_VERSIONS,
+        default=SPLIT_POLICY_VERSION,
+    )
+    parser.add_argument(
         "--heldout-approval",
         type=Path,
         help="frozen evidence manifest required for final heldout comparison",
@@ -1753,6 +1847,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         split_plan = plan_opening_splits(
             openings,
             args.split_seed,
+            args.split_policy,
         )
         opening_splits = split_plan.assignments
         if args.opening_split != "all":

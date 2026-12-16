@@ -220,6 +220,27 @@ class NNUETrainingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "approval gate"):
                 load_split_datasets([path])
 
+    def test_representative_split_satisfies_formal_holdout_metadata(self):
+        sample = training_sample()
+        metadata = split_metadata({"opening-a": "train"})
+        metadata["split_policy"] = {
+            "version": "frequency_stratified_v4",
+            "has_holdout": True,
+            "held_out_family": None,
+            "heldout_scope": "representative_openings",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data.bin"
+            write_training_data(path, [sample], metadata)
+            splits = load_split_datasets([path])
+
+        self.assertEqual(len(splits.train), 1)
+        self.assertTrue(splits.has_holdout)
+        self.assertEqual(
+            splits.held_out_families,
+            ("representative_openings",),
+        )
+
     def test_resumed_training_matches_uninterrupted_training(self):
         samples = [
             training_sample(300, 1),

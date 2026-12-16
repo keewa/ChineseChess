@@ -250,6 +250,76 @@ class ParallelSelfPlayTests(unittest.TestCase):
             set(families),
         )
 
+    def test_representative_split_keeps_family_frequency_in_every_partition(self):
+        family_sizes = {
+            "central": 100,
+            "immortal": 20,
+            "horse": 10,
+        }
+        openings = [
+            Opening(
+                "{}_{:03d}".format(family, index),
+                ("h2e2",),
+                "start",
+                "test_source",
+                "",
+                family,
+            )
+            for family, size in family_sizes.items()
+            for index in range(size)
+        ]
+
+        plan = plan_opening_splits(
+            openings,
+            seed=17,
+            policy="frequency_stratified_v4",
+        )
+
+        self.assertEqual(
+            plan.metadata["version"],
+            "frequency_stratified_v4",
+        )
+        self.assertIsNone(plan.metadata["held_out_family"])
+        self.assertEqual(
+            plan.metadata["heldout_scope"],
+            "representative_openings",
+        )
+        self.assertTrue(plan.metadata["has_holdout"])
+        self.assertEqual(
+            set(plan.assignments),
+            {opening.name for opening in openings},
+        )
+        for family in family_sizes:
+            counts = plan.metadata["families"][family]
+            self.assertGreater(counts["train"], 0)
+            self.assertGreater(counts["validation"], 0)
+            self.assertGreater(counts["development"], 0)
+            self.assertGreater(counts["heldout"], 0)
+            self.assertEqual(
+                counts["train"],
+                max(
+                    counts[key]
+                    for key in (
+                        "train",
+                        "validation",
+                        "development",
+                        "heldout",
+                    )
+                ),
+            )
+            self.assertEqual(
+                sum(
+                    counts[key]
+                    for key in (
+                        "train",
+                        "validation",
+                        "development",
+                        "heldout",
+                    )
+                ),
+                counts["total"],
+            )
+
     def test_nnue_and_baseline_engines_can_be_swapped_in_parallel(self):
         with tempfile.TemporaryDirectory() as directory:
             model_path = Path(directory) / "model.npz"

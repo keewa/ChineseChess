@@ -7,6 +7,7 @@ from chinese_chess.opening_catalog import (
     REQUIRED_PLIES,
     classify_opening,
     iter_iccs_games,
+    sample_weighted_catalog,
     select_wxf_catalog,
 )
 from chinese_chess.openings import load_openings
@@ -107,6 +108,62 @@ class OpeningCatalogTests(unittest.TestCase):
         self.assertEqual(manifest["scan_report"]["duplicate_position"], 1)
         self.assertEqual(manifest["source_commit"], "abc123")
         self.assertEqual(len(manifest["source_file_sha256"]), 64)
+
+    def test_weighted_selection_follows_popularity_with_small_coverage_floor(self):
+        openings = load_openings(ROOT / "data" / "openings" / "wxf_real")
+        repeated = next(
+            opening
+            for opening in openings
+            if classify_opening(opening.moves)
+            == "central_cannon_vs_screen_horse"
+        )
+        text = "".join(iccs_game(opening._asdict()) for opening in openings)
+        text += "".join(iccs_game(repeated._asdict()) for _ in range(30))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "games.pgns"
+            source.write_text(text, encoding="utf-8")
+            first = sample_weighted_catalog(
+                source,
+                root / "first.json",
+                total=35,
+                coverage_fraction=0.20,
+                max_games=500,
+                seed=7,
+            )
+            second = sample_weighted_catalog(
+                source,
+                root / "second.json",
+                total=35,
+                coverage_fraction=0.20,
+                max_games=500,
+                seed=7,
+            )
+
+        self.assertEqual(len(first.openings), 35)
+        self.assertEqual(
+            [opening.name for opening in first.openings],
+            [opening.name for opening in second.openings],
+        )
+        self.assertTrue(
+            all(value == 1 for value in first.manifest["coverage_counts"].values())
+        )
+        natural = first.manifest["natural_counts"]
+        self.assertGreater(
+            natural["central_cannon_vs_screen_horse"],
+            natural["horse_opening"],
+        )
+        self.assertEqual(
+            first.manifest["observed_occurrences"][
+                "central_cannon_vs_screen_horse"
+            ],
+            sum(
+                classify_opening(opening.moves)
+                == "central_cannon_vs_screen_horse"
+                for opening in openings
+            )
+            + 30,
+        )
 
 
 if __name__ == "__main__":

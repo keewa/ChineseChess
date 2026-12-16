@@ -1,0 +1,188 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from chinese_chess.nnue.training import load_split_datasets
+from chinese_chess.position import Position, START_FEN
+from chinese_chess.resumable_selfplay import (
+    _claim_next,
+    _counts,
+    _finish_task,
+    _release_claims,
+    _state_directory,
+)
+from chinese_chess.shard_data import (
+    FRAME_HEADER,
+    append_packet,
+    build_catalog_document,
+    create_shard,
+    diagnose_packets,
+    load_shard_catalog,
+    read_shard,
+    sample_from_dict,
+    sample_to_dict,
+    write_json_atomic,
+)
+from chinese_chess.training_data import TrainingSample
+
+
+def sample(opening="opening-a", outcome=1, score=100):
+    return TrainingSample(
+        Position.from_fen(START_FEN),
+        outcome,
+        score,
+        4,
+        100,
+        0,
+        1,
+        2,
+        opening,
+        opening + "-game",
+    )
+
+
+def packet(task_id, training_sample):
+    return {
+        "task_id": task_id,
+        "opening_id": training_sample.opening_id,
+        "opening_family": "test",
+        "game_id": training_sample.game_id,
+        "reason": "no_legal_moves",
+        "winner": 1,
+        "result": "red",
+        "formal_data_eligible": True,
+        "touched_simplified_rule": False,
+        "samples": [sample_to_dict(training_sample)],
+    }
+
+
+class ShardDataTests(unittest.TestCase):
+    def test_atomic_task_claims_allow_retry_without_duplicate_training(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("claims", "done", "failed", "attempts"):
+                _state_directory(root, name)
+
+            first = _claim_next(root, 1, 2)
+            second = _claim_next(root, 2, 2)
+            self.assertEqual(first, (0, 1))
+            self.assertEqual(second, (1, 1))
+            self.assertIsNone(_claim_next(root, 3, 2))
+
+            _finish_task(root, 0)
+            self.assertEqual(
+                _counts(root, 2),
+                {"done": 1, "running": 1, "pending": 0},
+            )
+            _release_claims(root, 3, slot=2)
+            self.assertEqual(_claim_next(root, 3, 2), (1, 2))
+
+            _release_claims(root, 2, slot=3)
+            self.assertEqual(
+                _counts(root, 2),
+                {"done": 1, "running": 0, "pending": 0, "failed": 1},
+            )
+
+    def test_sample_roundtrip_uses_fen_and_keeps_labels(self):
+        original = sample(outcome=-1, score=-321)
+        restored = sample_from_dict(sample_to_dict(original))
+        self.assertEqual(restored.position.fen(), original.position.fen())
+        self.assertEqual(restored.outcome, -1)
+        self.assertEqual(restored.search_score, -321)
+
+    def test_framed_shard_ignores_only_an_incomplete_tail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "worker.shard"
+            create_shard(path)
+            with path.open("ab", buffering=0) as stream:
+                append_packet(stream, packet(0, sample()))
+            with path.open("ab") as stream:
+                stream.write(FRAME_HEADER.pack(999, 0))
+                stream.write(b"partial")
+
+            contents = read_shard(path)
+
+        self.assertEqual(len(contents.packets), 1)
+        self.assertEqual(len(contents.warnings), 1)
+        self.assertIn("incomplete", contents.warnings[0])
+
+    def test_diagnostics_keep_natural_repeats_but_drop_retry_packet_for_training(self):
+        first = packet(0, sample(outcome=1, score=100))
+        retry = packet(0, sample(outcome=1, score=100))
+        second = packet(1, sample("opening-b", outcome=-1, score=80))
+        diagnostics = diagnose_packets([first, retry, second])
+
+        self.assertEqual(diagnostics["task_records"], 3)
+        self.assertEqual(diagnostics["unique_tasks"], 2)
+        self.assertEqual(diagnostics["accidental_duplicate_task_records"], 1)
+        self.assertEqual(diagnostics["sample_occurrences"], 2)
+        self.assertEqual(diagnostics["unique_positions"], 1)
+        self.assertEqual(diagnostics["natural_duplicate_occurrences"], 1)
+        self.assertEqual(
+            diagnostics["positions_with_conflicting_outcomes"],
+            1,
+        )
+        self.assertEqual(
+            diagnostics["positions_with_conflicting_search_scores"],
+            1,
+        )
+
+    def test_catalog_training_loader_preserves_repeats_and_ignores_task_retry(self):
+        first = packet(0, sample("opening-a"))
+        retry = packet(0, sample("opening-a"))
+        second = packet(1, sample("opening-b"))
+        job = {
+            "split": "train",
+            "fingerprint": "job",
+            "depth": 4,
+            "max_plies": 300,
+            "nodes_per_move": None,
+            "engines": {"red": "builtin", "black": "builtin"},
+            "search_profile": "baseline_search_v1",
+            "ruleset": "simplified_anti_repetition_v1",
+            "opening_splits": {
+                "opening-a": "train",
+                "opening-b": "train",
+            },
+            "split_policy": {
+                "version": "family_stratified_v3",
+                "held_out_family": "holdout-family",
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shard = root / "shards" / "worker.shard"
+            create_shard(shard)
+            with shard.open("ab", buffering=0) as stream:
+                for value in (first, retry, second):
+                    append_packet(stream, value)
+            catalog = root / "dataset.catalog.json"
+            write_json_atomic(
+                catalog,
+                build_catalog_document(
+                    job,
+                    [{
+                        "path": "shards/worker.shard",
+                        "sha256": __import__(
+                            "chinese_chess.shard_data",
+                            fromlist=["sha256_file"],
+                        ).sha256_file(shard),
+                    }],
+                    diagnose_packets([first, retry, second]),
+                ),
+            )
+            metadata, samples = load_shard_catalog(catalog)
+            splits = load_split_datasets([catalog])
+
+        self.assertTrue(metadata["shard_catalog"])
+        self.assertEqual(len(samples), 2)
+        self.assertEqual(len(splits.train), 2)
+        self.assertEqual(
+            [value.opening_id for value in splits.train],
+            ["opening-a", "opening-b"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

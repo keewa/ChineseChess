@@ -13,6 +13,10 @@ import numpy as np
 
 from ..layout import RED
 from ..search import MATE_DISTANCE_THRESHOLD
+from ..shard_data import (
+    is_shard_catalog,
+    load_shard_catalog,
+)
 from ..training_data import (
     SPLIT_POLICY_VERSION,
     SUPPORTED_SPLIT_POLICY_VERSIONS,
@@ -86,14 +90,19 @@ def load_split_datasets(
     held_out_families = set()
     versions = set()
     for path in paths:
-        reader = TrainingDataReader(path)
-        reader.verify_integrity()
-        opening_splits = reader.metadata.get("opening_splits")
+        if is_shard_catalog(path):
+            metadata, samples = load_shard_catalog(path)
+        else:
+            reader = TrainingDataReader(path)
+            reader.verify_integrity()
+            metadata = reader.metadata
+            samples = tuple(reader)
+        opening_splits = metadata.get("opening_splits")
         if not isinstance(opening_splits, dict):
             raise ValueError(
                 "training data must contain fixed opening_splits metadata"
             )
-        split_policy = reader.metadata.get("split_policy")
+        split_policy = metadata.get("split_policy")
         version = (
             split_policy.get("version")
             if isinstance(split_policy, dict)
@@ -109,7 +118,13 @@ def load_split_datasets(
         held_out_family = split_policy.get("held_out_family")
         if held_out_family is not None:
             held_out_families.add(str(held_out_family))
-        for sample in reader:
+        elif (
+            split_policy.get("has_holdout") is True
+            and split_policy.get("heldout_scope")
+            == "representative_openings"
+        ):
+            held_out_families.add("representative_openings")
+        for sample in samples:
             split = opening_splits.get(sample.opening_id)
             if split not in groups:
                 raise ValueError(
@@ -542,12 +557,17 @@ def dataset_fingerprints(paths: Sequence[Path]) -> Tuple[DatasetFingerprint, ...
     fingerprints = []
     for path in paths:
         size = Path(path).stat().st_size
-        reader = TrainingDataReader(path)
+        if is_shard_catalog(path):
+            _, samples = load_shard_catalog(path)
+            records = len(samples)
+        else:
+            reader = TrainingDataReader(path)
+            records = reader.record_count
         fingerprints.append(
             DatasetFingerprint(
                 sha256_file(path),
                 size,
-                reader.record_count,
+                records,
             )
         )
     return tuple(fingerprints)
