@@ -1,0 +1,33 @@
+ChineseChess/
+├─ chinese_chess/         程序源码
+├─ tests/                 自动测试
+├─ docs/                  设计文档和 Agent 训练接手说明
+├─ assets/                图标等程序资源
+├─ data/                  小型、可追溯的原始开局
+└─ local/                 本机生成物和外部来源
+   ├─ datasets/           训练数据
+   ├─ models/             界面当前默认模型
+   ├─ openings/           扩展后的开局池
+   ├─ runs/               当前训练现场
+   ├─ sources/            原始外部棋谱
+   └─ scratch/            旧试验和临时文件
+
+
+U 盘迁移：
+
+必须复制：
+  local/models/
+  local/datasets/
+  local/openings/
+  local/runs/20261215-d4-full-train/
+
+不需要复制：
+  local/scratch/
+  local/sources/wxf/
+  local/sources/qp-corpus/.git/
+  .workbuddy/
+  __pycache__/*.pyc
+
+可选复制：
+  local/sources/qp-corpus/CGLemon-PGN/wxf/ICCS/WXF-41743games.pgns
+  仅在另一台机器需要离线重新抽取开局时复制。
