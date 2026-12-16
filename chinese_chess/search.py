@@ -264,8 +264,11 @@ class _Search:
         position: Position,
         depth: int,
         beta: int,
+        previous_was_null: bool = False,
     ) -> bool:
         if depth < NULL_MOVE_MIN_DEPTH:
+            return False
+        if previous_was_null:
             return False
         if self._rule_critical():
             return False
@@ -435,6 +438,7 @@ class _Search:
         extensions_left: int = MAX_EXTENSIONS_PER_LINE,
         in_check: Optional[bool] = None,
         recapture_square: Optional[int] = None,
+        previous_was_null: bool = False,
     ) -> Tuple[int, Tuple[Move, ...]]:
         self.nodes += 1
         self.check_stop()
@@ -468,7 +472,12 @@ class _Search:
         if not moves:
             return -MATE_SCORE + ply, ()
 
-        if self.can_null_move(position, depth, beta):
+        if self.can_null_move(
+            position,
+            depth,
+            beta,
+            previous_was_null,
+        ):
             if not self.has_legal_move(position, moves):
                 return -MATE_SCORE + ply, ()
             null_mover = position.side
@@ -485,6 +494,7 @@ class _Search:
                     extensions_left=extensions_left,
                     in_check=False,
                     recapture_square=None,
+                    previous_was_null=True,
                 )
             finally:
                 if self.rule_history is not None:
@@ -594,6 +604,7 @@ class _Search:
                         extensions_left=child_extensions,
                         in_check=gives_check,
                         recapture_square=child_recapture,
+                        previous_was_null=False,
                     )
                     score = -child_score
                     if score > alpha:
@@ -606,6 +617,7 @@ class _Search:
                             extensions_left=child_extensions,
                             in_check=gives_check,
                             recapture_square=child_recapture,
+                            previous_was_null=False,
                         )
                         score = -child_score
                 elif first_legal_move:
@@ -618,6 +630,7 @@ class _Search:
                         extensions_left=child_extensions,
                         in_check=gives_check,
                         recapture_square=child_recapture,
+                        previous_was_null=False,
                     )
                     score = -child_score
                 else:
@@ -630,6 +643,7 @@ class _Search:
                         extensions_left=child_extensions,
                         in_check=gives_check,
                         recapture_square=child_recapture,
+                        previous_was_null=False,
                     )
                     score = -child_score
                     if alpha < score < beta:
@@ -642,6 +656,7 @@ class _Search:
                             extensions_left=child_extensions,
                             in_check=gives_check,
                             recapture_square=child_recapture,
+                            previous_was_null=False,
                         )
                         score = -child_score
             finally:
