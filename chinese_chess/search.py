@@ -454,6 +454,7 @@ class _Search:
             and entry.depth >= depth
             and entry.extensions_left == extensions_left
             and entry.recapture_square == recapture_square
+            and zero_window
         ):
             score = self._score_from_table(entry.score, ply)
             if entry.bound == TT_EXACT:
