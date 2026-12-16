@@ -6,6 +6,7 @@ from chinese_chess.position import Position, START_FEN
 from chinese_chess.search import (
     INFINITY,
     MATE_SCORE,
+    MAX_EXTENSIONS_PER_LINE,
     MAX_QUIESCENCE_PLY,
     _Search,
     search,
@@ -96,6 +97,54 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(ordered[1], killer_move)
         self.assertEqual(ordered[2], history_move)
 
+    def test_recapture_context_extends_the_reply_depth_and_records_its_square(self):
+        position = Position.from_fen(
+            "4k4/9/9/4P4/3r5/3R5/9/9/9/4K4 w - - 0 1"
+        )
+        capture = next(
+            move
+            for move in position.legal_moves()
+            if position.piece_at(move.to_square) is not None
+        )
+        calls = []
+
+        class RecordingSearch(_Search):
+            def negamax(self, *args, **kwargs):
+                depth = args[1]
+                extensions_left = kwargs.get(
+                    "extensions_left",
+                    MAX_EXTENSIONS_PER_LINE,
+                )
+                recapture_square = kwargs.get("recapture_square")
+                calls.append(
+                    (
+                        depth,
+                        extensions_left,
+                        recapture_square,
+                    )
+                )
+                return super().negamax(*args, **kwargs)
+
+        searcher = RecordingSearch()
+        searcher.negamax(
+            position,
+            2,
+            -INFINITY,
+            INFINITY,
+            0,
+            extensions_left=1,
+            recapture_square=capture.to_square,
+        )
+
+        self.assertIn(
+            (
+                2,
+                0,
+                capture.to_square,
+            ),
+            calls,
+        )
+
     def test_transposition_table_reuses_an_exact_result(self):
         position = Position.from_fen(START_FEN)
         searcher = _Search()
@@ -157,6 +206,20 @@ class SearchTests(unittest.TestCase):
 
         self.assertIsNotNone(result.best_move)
         self.assertNotEqual(result.best_move.coordinate(), "c0c1")
+
+    def test_extensions_find_a_forcing_mate_within_base_depth_six(self):
+        position = Position.from_fen(
+            "r1baka1r1/4n4/2N1b4/p2RC3p/2P4n1/9/"
+            "P3P1p1c/7RN/4A4/2BAK4 b - - 1 19"
+        )
+        before = position.fen()
+
+        result = search(position, 6)
+
+        self.assertIsNotNone(result.best_move)
+        self.assertLess(result.score, -MATE_SCORE + 1_000)
+        self.assertEqual(result.depth, 6)
+        self.assertEqual(position.fen(), before)
 
     def test_depth_one_prefers_capturing_a_free_rook(self):
         position = Position.from_fen(

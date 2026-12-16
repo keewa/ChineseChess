@@ -1513,7 +1513,7 @@ class ChessApp:
         )
 
         self.screen.blit(
-            self.small_font.render("最大层数", True, MUTED),
+            self.small_font.render("基础层数", True, MUTED),
             self.depth_label_pos,
         )
         self._draw_button(self.depth_minus_button, "−")

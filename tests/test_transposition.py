@@ -25,7 +25,17 @@ class NoTableSearch(ExactSearch):
     def probe(self, position):
         return None
 
-    def store(self, position, depth, score, bound, best_move, ply):
+    def store(
+        self,
+        position,
+        depth,
+        score,
+        bound,
+        best_move,
+        ply,
+        extensions_left=0,
+        recapture_square=None,
+    ):
         pass
 
 
@@ -139,6 +149,51 @@ class TranspositionTests(unittest.TestCase):
         searcher.store(position, 1, 999, TT_EXACT, None, 0)
 
         score, _ = searcher.negamax(position, 2, -INFINITY, INFINITY, 0)
+
+        self.assertNotEqual(score, 999)
+        self.assertGreater(searcher.nodes, 1)
+
+    def test_entries_are_not_reused_with_a_different_extension_budget(self):
+        position = Position.from_fen(START_FEN)
+        searcher = _Search()
+        searcher.store(
+            position,
+            2,
+            999,
+            TT_EXACT,
+            None,
+            0,
+            extensions_left=0,
+        )
+
+        score, _ = searcher.negamax(position, 2, -INFINITY, INFINITY, 0)
+
+        self.assertNotEqual(score, 999)
+        self.assertGreater(searcher.nodes, 1)
+
+    def test_entries_are_not_reused_with_a_different_recapture_square(self):
+        position = Position.from_fen(START_FEN)
+        searcher = _Search()
+        searcher.store(
+            position,
+            2,
+            999,
+            TT_EXACT,
+            None,
+            0,
+            extensions_left=0,
+            recapture_square=0,
+        )
+
+        score, _ = searcher.negamax(
+            position,
+            2,
+            -INFINITY,
+            INFINITY,
+            0,
+            extensions_left=0,
+            recapture_square=None,
+        )
 
         self.assertNotEqual(score, 999)
         self.assertGreater(searcher.nodes, 1)

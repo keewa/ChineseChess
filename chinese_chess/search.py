@@ -33,6 +33,10 @@ TT_MOVE_BONUS = 1_500_000
 MAX_QUIESCENCE_PLY = 8
 NULL_MOVE_MIN_DEPTH = 4
 NULL_MOVE_REDUCTION = 2
+MAX_EXTENSIONS_PER_LINE = 1
+LATE_MOVE_REDUCTION_MIN_DEPTH = 4
+LATE_MOVE_REDUCTION_MIN_INDEX = 4
+LATE_MOVE_REDUCTION_PLIES = 1
 TRANSPOSITION_TABLE_SIZE = 1 << 18
 MATE_DISTANCE_THRESHOLD = MATE_SCORE - 1_000
 TT_EXACT = 0
@@ -66,6 +70,8 @@ class _TranspositionEntry(NamedTuple):
     score: int
     bound: int
     best_move: Optional[Move]
+    extensions_left: int = MAX_EXTENSIONS_PER_LINE
+    recapture_square: Optional[int] = None
 
 
 class _Search:
@@ -198,6 +204,8 @@ class _Search:
         bound: int,
         best_move: Optional[Move],
         ply: int,
+        extensions_left: int = MAX_EXTENSIONS_PER_LINE,
+        recapture_square: Optional[int] = None,
     ) -> None:
         if self._rule_critical():
             return
@@ -207,19 +215,22 @@ class _Search:
         if (
             old_entry is not None
             and old_entry.key != key
-            and old_entry.depth > depth
+            and (old_entry.depth, old_entry.extensions_left)
+            > (depth, extensions_left)
         ):
             return
         if (
             old_entry is not None
             and old_entry.key == key
-            and old_entry.depth > depth
+            and (old_entry.depth, old_entry.extensions_left)
+            > (depth, extensions_left)
         ):
             return
         if (
             old_entry is not None
             and old_entry.key == key
             and old_entry.depth == depth
+            and old_entry.extensions_left == extensions_left
             and old_entry.bound == TT_EXACT
             and bound != TT_EXACT
         ):
@@ -230,6 +241,8 @@ class _Search:
             self._score_to_table(score, ply),
             bound,
             best_move,
+            extensions_left,
+            recapture_square,
         )
 
     def _score_to_table(self, score: int, ply: int) -> int:
@@ -303,7 +316,13 @@ class _Search:
                 position.pop(undo)
         return False
 
-    def record_cutoff(self, position: Position, move: Move, depth: int, ply: int) -> None:
+    def record_cutoff(
+        self,
+        position: Position,
+        move: Move,
+        depth: int,
+        ply: int,
+    ) -> None:
         if position.piece_at(move.to_square) is not None:
             return
 
@@ -405,6 +424,9 @@ class _Search:
         beta: int,
         ply: int,
         root_best: Optional[Move] = None,
+        extensions_left: int = MAX_EXTENSIONS_PER_LINE,
+        in_check: Optional[bool] = None,
+        recapture_square: Optional[int] = None,
     ) -> Tuple[int, Tuple[Move, ...]]:
         self.nodes += 1
         self.check_stop()
@@ -418,7 +440,12 @@ class _Search:
         original_alpha = alpha
         entry = self.probe(position)
         tt_move = entry.best_move if entry is not None else None
-        if entry is not None and entry.depth >= depth:
+        if (
+            entry is not None
+            and entry.depth >= depth
+            and entry.extensions_left == extensions_left
+            and entry.recapture_square == recapture_square
+        ):
             score = self._score_from_table(entry.score, ply)
             if entry.bound == TT_EXACT:
                 return score, ()
@@ -445,6 +472,9 @@ class _Search:
                     -beta,
                     -beta + 1,
                     ply + 1,
+                    extensions_left=extensions_left,
+                    in_check=False,
+                    recapture_square=None,
                 )
             finally:
                 if self.rule_history is not None:
@@ -459,16 +489,31 @@ class _Search:
                     TT_LOWER,
                     None,
                     ply,
+                    extensions_left,
+                    recapture_square=None,
                 )
                 return score, ()
 
-        moves = self.order_moves(position, moves, ply, root_best, tt_move)
+        if in_check is None:
+            node_in_check = position.is_in_check(position.side)
+        else:
+            node_in_check = in_check
+        moves = self.order_moves(
+            position,
+            moves,
+            ply,
+            root_best,
+            tt_move,
+        )
 
         best_score = -INFINITY
         best_variation: Tuple[Move, ...] = ()
         legal_move_found = False
+        searched_moves = 0
         moving_color = position.side
         enemy_king_bit = 1 << position.king_square(moving_color ^ 1)
+        killers = self._killer_moves(ply)
+        rule_critical = self._rule_critical()
         for move in moves:
             if enemy_king_bit & (1 << move.to_square):
                 continue
@@ -490,24 +535,103 @@ class _Search:
             try:
                 if position.is_in_check(moving_color):
                     continue
-                first_legal_move = not legal_move_found
+                first_legal_move = searched_moves == 0
+                move_index = searched_moves
                 legal_move_found = True
-                if first_legal_move:
-                    child_score, child_variation = self.negamax(
-                        position,
-                        depth - 1,
-                        -beta,
-                        -alpha,
-                        ply + 1,
-                    )
+                searched_moves += 1
+                gives_check = position.is_in_check(position.side)
+                immediate_recapture = (
+                    recapture_square is not None
+                    and undo[1] is not None
+                    and move.to_square == recapture_square
+                )
+                if (
+                    (gives_check or immediate_recapture)
+                    and extensions_left > 0
+                ):
+                    child_depth = depth
+                    child_extensions = extensions_left - 1
                 else:
+                    child_depth = depth - 1
+                    child_extensions = extensions_left
+                child_recapture = (
+                    move.to_square
+                    if undo[1] is not None
+                    else None
+                )
+
+                can_reduce = (
+                    not first_legal_move
+                    and depth >= LATE_MOVE_REDUCTION_MIN_DEPTH
+                    and move_index >= LATE_MOVE_REDUCTION_MIN_INDEX
+                    and not node_in_check
+                    and not gives_check
+                    and undo[1] is None
+                    and not rule_critical
+                    and move != tt_move
+                    and move != killers[0]
+                    and move != killers[1]
+                )
+                if can_reduce:
                     child_score, child_variation = self.negamax(
                         position,
-                        depth - 1,
+                        child_depth - LATE_MOVE_REDUCTION_PLIES,
                         -alpha - 1,
                         -alpha,
                         ply + 1,
+                        extensions_left=child_extensions,
+                        in_check=gives_check,
+                        recapture_square=child_recapture,
                     )
+                    score = -child_score
+                    if score > alpha:
+                        child_score, child_variation = self.negamax(
+                            position,
+                            child_depth,
+                            -beta,
+                            -alpha,
+                            ply + 1,
+                            extensions_left=child_extensions,
+                            in_check=gives_check,
+                            recapture_square=child_recapture,
+                        )
+                        score = -child_score
+                elif first_legal_move:
+                    child_score, child_variation = self.negamax(
+                        position,
+                        child_depth,
+                        -beta,
+                        -alpha,
+                        ply + 1,
+                        extensions_left=child_extensions,
+                        in_check=gives_check,
+                        recapture_square=child_recapture,
+                    )
+                    score = -child_score
+                else:
+                    child_score, child_variation = self.negamax(
+                        position,
+                        child_depth,
+                        -alpha - 1,
+                        -alpha,
+                        ply + 1,
+                        extensions_left=child_extensions,
+                        in_check=gives_check,
+                        recapture_square=child_recapture,
+                    )
+                    score = -child_score
+                    if alpha < score < beta:
+                        child_score, child_variation = self.negamax(
+                            position,
+                            child_depth,
+                            -beta,
+                            -alpha,
+                            ply + 1,
+                            extensions_left=child_extensions,
+                            in_check=gives_check,
+                            recapture_square=child_recapture,
+                        )
+                        score = -child_score
             finally:
                 if self.rule_history is not None:
                     self.rule_history.pop()
@@ -520,50 +644,18 @@ class _Search:
                 else:
                     position.pop(undo)
 
-            score = -child_score
-            if not first_legal_move and alpha < score < beta:
-                undo = position.push(move)
-                if self.updates_evaluation:
-                    assert self.evaluation is not None
-                    try:
-                        self.evaluation.push(move, undo[1])
-                    except BaseException:
-                        position.pop(undo)
-                        raise
-                if self.rule_history is not None:
-                    self.rule_history.record_move(
-                        position,
-                        move,
-                        undo[1],
-                        compute_check=False,
-                    )
-                try:
-                    child_score, child_variation = self.negamax(
-                        position,
-                        depth - 1,
-                        -beta,
-                        -alpha,
-                        ply + 1,
-                    )
-                finally:
-                    if self.rule_history is not None:
-                        self.rule_history.pop()
-                    if self.updates_evaluation:
-                        assert self.evaluation is not None
-                        try:
-                            self.evaluation.pop()
-                        finally:
-                            position.pop(undo)
-                    else:
-                        position.pop(undo)
-                score = -child_score
             if score > best_score:
                 best_score = score
                 best_variation = (move,) + child_variation
             if score > alpha:
                 alpha = score
             if alpha >= beta:
-                self.record_cutoff(position, move, depth, ply)
+                self.record_cutoff(
+                    position,
+                    move,
+                    depth,
+                    ply,
+                )
                 break
 
         if not legal_move_found:
@@ -583,6 +675,8 @@ class _Search:
             bound,
             best_move,
             ply,
+            extensions_left,
+            recapture_square,
         )
         return best_score, best_variation
 
