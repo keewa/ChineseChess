@@ -18,6 +18,7 @@ from typing import Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 from .evaluation import BASELINE_EVALUATOR, PIECE_VALUES
 from .heldout_gate import validate_heldout_approval
 from .layout import (
+    BLACK,
     CANNON,
     HORSE,
     PIECES_PER_SIDE,
@@ -682,6 +683,8 @@ def play_game(
     red_player: Optional[Player] = None,
     black_player: Optional[Player] = None,
     node_limit: Optional[int] = None,
+    red_depth: Optional[int] = None,
+    black_depth: Optional[int] = None,
 ) -> GameRecord:
     if depth < 1:
         raise ValueError("depth must be at least 1")
@@ -689,6 +692,10 @@ def play_game(
         raise ValueError("max plies must be at least 1")
     if node_limit is not None and node_limit < 1:
         raise ValueError("node limit must be at least 1")
+    if red_depth is not None and red_depth < 1:
+        raise ValueError("red depth must be at least 1")
+    if black_depth is not None and black_depth < 1:
+        raise ValueError("black depth must be at least 1")
 
     created_red = red_player is None
     created_black = black_player is None
@@ -717,10 +724,17 @@ def play_game(
                     move_records=move_records,
                 )
             player = red_player if position.side == RED else black_player
+            move_depth = (
+                red_depth
+                if position.side == RED and red_depth is not None
+                else black_depth
+                if position.side == BLACK and black_depth is not None
+                else depth
+            )
             decision = player.choose(
                 position,
                 history,
-                depth,
+                move_depth,
                 node_limit,
             )
             if decision.move is None or decision.record is None:

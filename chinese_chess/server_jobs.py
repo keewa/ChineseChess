@@ -71,10 +71,15 @@ def _engine(value: dict) -> EngineConfig:
     )
 
 
-def _engine_dict(name: str, model: Optional[Path]) -> dict:
+def _engine_dict(
+    name: str,
+    model: Optional[Path],
+    depth: Optional[int] = None,
+) -> dict:
     return {
         "name": name,
         "nnue_model": str(Path(model).resolve()) if model else None,
+        "depth": depth,
     }
 
 
@@ -194,6 +199,8 @@ def _comparison_packet(
         "plies": len(record.moves),
         "engine_a": job["engine_a"]["name"],
         "engine_b": job["engine_b"]["name"],
+        "a_depth": job["engine_a"].get("depth") or job["depth"],
+        "b_depth": job["engine_b"].get("depth") or job["depth"],
         "a_nnue_fingerprint": _model_fingerprint(job["engine_a"]),
         "b_nnue_fingerprint": _model_fingerprint(job["engine_b"]),
     }
@@ -269,6 +276,16 @@ def _comparison_worker_main(
                 _WORKER_PLAYERS[red],
                 _WORKER_PLAYERS[black],
                 settings.node_limit,
+                red_depth=(
+                    job["engine_a"].get("depth")
+                    if a_is_red
+                    else job["engine_b"].get("depth")
+                ),
+                black_depth=(
+                    job["engine_b"].get("depth")
+                    if a_is_red
+                    else job["engine_a"].get("depth")
+                ),
             )
             append_packet(stream, _comparison_packet(job, task_id, record))
             _finish_task(job_dir, task_id)
@@ -529,8 +546,10 @@ def _build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--nodes-per-move", type=_positive)
     compare.add_argument("--a-name", default="candidate")
     compare.add_argument("--a-nnue-model", type=Path)
+    compare.add_argument("--a-depth", type=_positive)
     compare.add_argument("--b-name", default="builtin")
     compare.add_argument("--b-nnue-model", type=Path)
+    compare.add_argument("--b-depth", type=_positive)
     compare.add_argument("--workers", type=int, default=40)
     train = commands.add_parser("training")
     train.add_argument("job_dir", type=Path)
@@ -564,8 +583,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.depth,
             args.max_plies,
             args.nodes_per_move,
-            _engine_dict(args.a_name, args.a_nnue_model),
-            _engine_dict(args.b_name, args.b_nnue_model),
+            _engine_dict(args.a_name, args.a_nnue_model, args.a_depth),
+            _engine_dict(args.b_name, args.b_nnue_model, args.b_depth),
             args.workers,
         )
         result = run_job(args.job_dir)
