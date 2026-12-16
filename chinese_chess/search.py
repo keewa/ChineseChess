@@ -344,14 +344,21 @@ class _Search:
         beta: int,
         ply: int,
         quiescence_ply: int = 0,
+        check_cycle_path: Tuple[int, ...] = (),
     ) -> Tuple[int, Tuple[Move, ...]]:
         self.nodes += 1
         self.check_stop()
         self._prepare_evaluation(position)
 
         in_check = position.is_in_check(position.side)
-        if quiescence_ply >= MAX_QUIESCENCE_PLY:
+        if quiescence_ply >= MAX_QUIESCENCE_PLY and not in_check:
             return self._score(position), ()
+        next_check_cycle_path = check_cycle_path
+        if quiescence_ply >= MAX_QUIESCENCE_PLY:
+            key = self._table_key(position)
+            if key in check_cycle_path:
+                return 0, ()
+            next_check_cycle_path = check_cycle_path + (key,)
 
         best_score = -INFINITY
         best_variation: Tuple[Move, ...] = ()
@@ -390,6 +397,7 @@ class _Search:
                     -alpha,
                     ply + 1,
                     quiescence_ply + 1,
+                    next_check_cycle_path,
                 )
             finally:
                 if self.updates_evaluation:
