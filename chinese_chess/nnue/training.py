@@ -35,6 +35,7 @@ from .model import (
     MODEL_FORMAT_VERSION,
     PARAMETER_NAMES,
     NNUEModel,
+    load_model,
     save_model,
 )
 
@@ -808,6 +809,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--resume", type=Path)
+    parser.add_argument(
+        "--initial-model",
+        type=Path,
+        help="start a fresh optimizer from these weights",
+    )
     parser.add_argument("--save-every", type=_positive_int)
     parser.add_argument("--best-output", type=Path)
     parser.add_argument("--patience", type=_positive_int)
@@ -842,6 +848,8 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
+        if args.initial_model is not None and args.resume is not None:
+            raise ValueError("--initial-model and --resume are mutually exclusive")
         splits = load_split_datasets(args.data)
         datasets = dataset_fingerprints(args.data)
         validation_openings = len(
@@ -935,6 +943,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
             session = loaded.session
         else:
+            initial_model = (
+                NNUEModel(**{
+                    name: np.array(value, dtype=np.float32, copy=True)
+                    for name, value in load_model(
+                        args.initial_model
+                    ).parameters().items()
+                })
+                if args.initial_model is not None
+                else None
+            )
             seed = args.seed if args.seed is not None else 0
             batch_size = (
                 args.batch_size
@@ -953,7 +971,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
             patience = args.patience
             session = TrainingSession.new(
-                NNUEModel.random(
+                initial_model
+                if initial_model is not None
+                else NNUEModel.random(
                     seed,
                     args.hidden1_width,
                     args.hidden2_width,
