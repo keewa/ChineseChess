@@ -68,6 +68,11 @@ MAX_SEARCH_DEPTH = 64
 MIN_TIME_LIMIT = 0.0
 MAX_TIME_LIMIT = 60.0
 TIME_LIMIT_STEP = 0.5
+SEAT_TOP = 104
+SEAT_HEIGHT = 76
+SEAT_GAP = 8
+SEAT_BUTTON_HEIGHT = 27
+HISTORY_ROW_HEIGHT = 22
 
 RED_PIECE_TEXT = ("帅", "仕", "相", "马", "车", "炮", "兵")
 BLACK_PIECE_TEXT = ("将", "士", "象", "马", "车", "炮", "卒")
@@ -78,6 +83,7 @@ WOOD_DARK = (105, 73, 43)
 PANEL = (216, 210, 200)
 PANEL_ELEVATED = (232, 226, 215)
 PANEL_BORDER = (179, 173, 164)
+SEAT_IDLE = (222, 217, 208)
 TEXT = (37, 38, 42)
 MUTED = (92, 88, 82)
 RED_COLOR = (184, 45, 43)
@@ -121,14 +127,24 @@ def _font(size: int, bold: bool = False) -> pygame.font.Font:
     return pygame.font.SysFont(None, size, bold=bold)
 
 
-def _square_center(row: int, col: int) -> Tuple[int, int]:
+def _square_center(
+    row: int,
+    col: int,
+    flipped: bool = False,
+) -> Tuple[int, int]:
+    display_row = row if flipped else BOARD_HEIGHT - 1 - row
+    display_col = BOARD_WIDTH - 1 - col if flipped else col
     return (
-        BOARD_LEFT + col * CELL_SIZE,
-        BOARD_TOP + (BOARD_HEIGHT - 1 - row) * CELL_SIZE,
+        BOARD_LEFT + display_col * CELL_SIZE,
+        BOARD_TOP + display_row * CELL_SIZE,
     )
 
 
-def _screen_to_square(x: int, y: int) -> Optional[Tuple[int, int]]:
+def _screen_to_square(
+    x: int,
+    y: int,
+    flipped: bool = False,
+) -> Optional[Tuple[int, int]]:
     col_float = (x - BOARD_LEFT) / CELL_SIZE
     screen_row_float = (y - BOARD_TOP) / CELL_SIZE
     col = round(col_float)
@@ -139,6 +155,8 @@ def _screen_to_square(x: int, y: int) -> Optional[Tuple[int, int]]:
         return None
     if abs(y - (BOARD_TOP + screen_row * CELL_SIZE)) > CELL_SIZE * 0.42:
         return None
+    if flipped:
+        return screen_row, BOARD_WIDTH - 1 - col
     return BOARD_HEIGHT - 1 - screen_row, col
 
 
@@ -284,7 +302,6 @@ class ChessApp:
             pygame.SRCALPHA,
         )
         self.piece_sprites = self._build_piece_sprites()
-        self.engine = engine if engine is not None else EngineClient()
         if nnue_model is not None:
             self.nnue_model = Path(nnue_model).resolve()
             if not self.nnue_model.is_file():
@@ -295,7 +312,24 @@ class ChessApp:
             self.nnue_model = DEFAULT_NNUE_MODEL.resolve()
         else:
             self.nnue_model = None
-        self.evaluator_mode = "baseline"
+        self._provided_engine = engine
+        self.engine = engine if engine is not None else EngineClient()
+        self.engines: Dict[int, object] = {BLACK: self.engine}
+        self._applied_evaluator = {BLACK: "baseline"}
+        if engine is not None:
+            self.engines[RED] = engine
+            self._applied_evaluator[RED] = "baseline"
+        self.side_is_computer = {RED: False, BLACK: True}
+        self.side_evaluator = {RED: "baseline", BLACK: "baseline"}
+        self._engine_search_id: Optional[int] = None
+        self._active_engine_side: Optional[int] = None
+        self.board_flipped = False
+        self.paused = False
+        self.history_follow_latest = True
+        self.history_first_row = 0
+        self.history_visible_rows = 1
+        self.history_viewport = pygame.Rect(PANEL_LEFT, 0, 0, 0)
+        self.history_latest_button = pygame.Rect(0, 0, 0, 0)
         self.sound_styles = {
             "classic": sound if sound is not None else SoundBank(),
             "wood": sound if sound is not None else WoodSoundBank(),
@@ -356,7 +390,7 @@ class ChessApp:
             TOGGLE_SEGMENT_WIDTH,
             CONTROL_HEIGHT,
         )
-        button_top = PANEL_BOTTOM - 59
+        button_top = PANEL_BOTTOM - 53
         footer_button_width = 96
         footer_button_gap = 10
         self.undo_button = pygame.Rect(
@@ -395,25 +429,108 @@ class ChessApp:
             82,
             CONTROL_HEIGHT,
         )
-        evaluator_left = self.load_button.right + 8
-        self.evaluator_baseline_button = pygame.Rect(
-            evaluator_left,
+        self.flip_button = pygame.Rect(
+            self.load_button.right + 8,
             CONTROL_TOP,
-            TOGGLE_SEGMENT_WIDTH,
+            82,
             CONTROL_HEIGHT,
         )
-        self.evaluator_nnue_button = pygame.Rect(
-            self.evaluator_baseline_button.right + TOGGLE_SEGMENT_GAP,
-            CONTROL_TOP,
-            TOGGLE_SEGMENT_WIDTH,
-            CONTROL_HEIGHT,
-        )
+        inner_width = PANEL_RIGHT - 16 - PANEL_LEFT
+        seat_width = (inner_width - SEAT_GAP) // 2
+        self.seat_cards = {
+            RED: pygame.Rect(PANEL_LEFT, SEAT_TOP, seat_width, SEAT_HEIGHT),
+            BLACK: pygame.Rect(
+                PANEL_LEFT + seat_width + SEAT_GAP,
+                SEAT_TOP,
+                seat_width,
+                SEAT_HEIGHT,
+            ),
+        }
+        self.controller_buttons: Dict[int, Dict[bool, pygame.Rect]] = {}
+        self.evaluator_buttons: Dict[int, Dict[str, pygame.Rect]] = {}
+        seat_button_width = 58
+        for side, card in self.seat_cards.items():
+            computer_rect = pygame.Rect(
+                card.right - 10 - seat_button_width,
+                card.top + 8,
+                seat_button_width,
+                SEAT_BUTTON_HEIGHT,
+            )
+            human_rect = pygame.Rect(
+                computer_rect.left - 3 - seat_button_width,
+                computer_rect.top,
+                seat_button_width,
+                SEAT_BUTTON_HEIGHT,
+            )
+            self.controller_buttons[side] = {
+                False: human_rect,
+                True: computer_rect,
+            }
+            network_rect = pygame.Rect(
+                card.right - 10 - seat_button_width,
+                card.top + 42,
+                seat_button_width,
+                SEAT_BUTTON_HEIGHT,
+            )
+            baseline_rect = pygame.Rect(
+                network_rect.left - 3 - seat_button_width,
+                network_rect.top,
+                seat_button_width,
+                SEAT_BUTTON_HEIGHT,
+            )
+            self.evaluator_buttons[side] = {
+                "baseline": baseline_rect,
+                "nnue": network_rect,
+            }
         self.copy_button_text = "复制诊断"
         self.loaded_game: Optional[Opening] = None
         self.reset_game()
 
+    def _engine_for(self, side: int) -> object:
+        engine = self.engines.get(side)
+        if engine is not None:
+            return engine
+        mode = self.side_evaluator[side]
+        model = self.nnue_model if mode == "nnue" else None
+        engine = EngineClient(nnue_model=model)
+        self.engines[side] = engine
+        self._applied_evaluator[side] = mode
+        return engine
+
+    def _cancel_current_search(self) -> None:
+        side = self._active_engine_side
+        if side is not None:
+            engine = self.engines.get(side)
+            if engine is not None:
+                engine.cancel_search()
+        self.awaiting_engine = False
+        self._engine_search_id = None
+        self._active_engine_side = None
+        self.current_search_trace = None
+        self.engine_info = {}
+
+    def _stop_current_search(self) -> None:
+        side = self._active_engine_side
+        if side is not None:
+            self.engines[side].cancel_search()
+
+    def toggle_pause(self) -> None:
+        if self.game_over:
+            return
+        if self.paused:
+            self.paused = False
+            self._maybe_start_computer_search()
+            return
+        self.paused = True
+        if self.awaiting_engine:
+            self._stop_current_search()
+
+    def _reset_history_view(self) -> None:
+        self.history_follow_latest = True
+        self.history_first_row = 0
+
     def reset_game(self) -> None:
-        self.engine.cancel_search()
+        self._cancel_current_search()
         self.position = Position.from_fen(START_FEN)
         self.rule_history = RuleHistory(self.position)
         self.rule_set = RULESET_SIMPLIFIED
@@ -434,7 +551,9 @@ class ChessApp:
         self.redo_stack: List[_GameSnapshot] = []
         self.copy_button_text = "复制诊断"
         self.loaded_game = None
-        self.status = "红方走棋"
+        self.status = ""
+        self._reset_history_view()
+        self._maybe_start_computer_search()
 
     def load_game_file(self, path: Optional[Path] = None) -> bool:
         selected = _choose_game_file() if path is None else path
@@ -489,7 +608,7 @@ class ChessApp:
                 GAME_REPETITION_LIMIT,
             )
 
-        self.engine.cancel_search()
+        self._cancel_current_search()
         self.position = position
         self.rule_history = rule_history
         self.rule_set = RULESET_SIMPLIFIED
@@ -510,20 +629,19 @@ class ChessApp:
         self.redo_stack = []
         self.copy_button_text = "复制诊断"
         self.loaded_game = opening
+        self._reset_history_view()
         if decision is not None:
             self.status = self._rule_status(decision)
-        elif position.side == RED:
+        elif not self.side_is_computer[position.side]:
             self.status = "已载入：{} · 红方走棋".format(opening.name)
         else:
-            self._start_engine_search()
+            self._maybe_start_computer_search()
 
     def undo_move(self) -> None:
         if not self.history:
             return
         self.redo_stack.append(self._game_snapshot())
-        self.engine.cancel_search()
-        self.awaiting_engine = False
-        self.current_search_trace = None
+        self._cancel_current_search()
         remove_count = (
             2
             if self.position.side == RED and len(self.history) >= 2
@@ -569,7 +687,11 @@ class ChessApp:
             if history_tuple[: len(trace.history_prefix)] == trace.history_prefix
         ]
         self.copy_button_text = "复制诊断"
-        self.status = "红方走棋"
+        self.status = ""
+        self._reset_history_view()
+        if self.side_is_computer[self.position.side]:
+            self.paused = True
+        self._maybe_start_computer_search()
 
     def _game_snapshot(self) -> _GameSnapshot:
         return _GameSnapshot(
@@ -609,14 +731,21 @@ class ChessApp:
         self.search_root_fen = self.position.fen()
         self.search_side = snapshot.search_side
         self.copy_button_text = "复制诊断"
-        self.awaiting_engine = snapshot.awaiting_engine
-        if self.awaiting_engine:
-            self._start_engine_search()
-        else:
-            self.status = snapshot.status
+        self.awaiting_engine = False
+        self._active_engine_side = None
+        self._engine_search_id = None
+        self.status = snapshot.status
+        self._reset_history_view()
+        self._maybe_start_computer_search()
 
     def handle_square_click(self, row: int, col: int) -> None:
-        if self.game_over or self.awaiting_engine or self.position.side != RED:
+        side = self.position.side
+        if (
+            self.game_over
+            or self.paused
+            or self.awaiting_engine
+            or self.side_is_computer[side]
+        ):
             return
         clicked_index = row * BOARD_WIDTH + col
         for move in self.selected_targets:
@@ -625,7 +754,7 @@ class ChessApp:
                 return
 
         piece = self.position.piece_at(clicked_index)
-        if piece is not None and piece // PIECES_PER_SIDE == RED:
+        if piece is not None and piece // PIECES_PER_SIDE == side:
             self.selected = (row, col)
             self.selected_targets = [
                 move
@@ -654,7 +783,8 @@ class ChessApp:
         if self._evaluate_after_move():
             return
         self.sound.play("capture" if captured_piece is not None else "move")
-        self._start_engine_search()
+        self.status = ""
+        self._maybe_start_computer_search()
 
     def _side_name(self, side: int) -> str:
         return "红方" if side == RED else "黑方"
@@ -691,35 +821,79 @@ class ChessApp:
         self.rule_decision = decision
         self.game_over = True
         self.awaiting_engine = False
+        self._active_engine_side = None
+        self._engine_search_id = None
         self.status = self._rule_status(decision)
         self.sound.play("win")
         return True
 
+    def _maybe_start_computer_search(self) -> None:
+        if (
+            not self.game_over
+            and not self.paused
+            and not self.awaiting_engine
+            and self.side_is_computer[self.position.side]
+        ):
+            self._start_engine_search()
+
     def _start_engine_search(self) -> None:
-        self.awaiting_engine = True
-        self.status = "引擎思考中"
-        self.engine_info = {}
-        self.search_root_fen = self.position.fen()
-        self.search_side = self.position.side
-        self.current_search_trace = SearchTrace(
+        if self.paused or self.game_over:
+            return
+        side = self.position.side
+        mode = self.side_evaluator[side]
+        if mode == "nnue" and self.nnue_model is None:
+            self.status = "切换评估失败：缺少网络模型"
+            return
+        engine = self._engine_for(side)
+        if self._applied_evaluator.get(side) != mode:
+            model = self.nnue_model if mode == "nnue" else None
+            try:
+                engine.set_evaluator(model)
+            except Exception as exc:
+                self.status = "切换评估失败：{}".format(exc)
+                return
+            self._applied_evaluator[side] = mode
+
+        trace = SearchTrace(
             self.history,
-            self.search_root_fen,
-            self.search_side,
+            self.position.fen(),
+            side,
             self.search_depth,
             self.time_limit,
         )
+        self.awaiting_engine = True
+        self.status = ""
+        self.engine_info = {}
+        self.search_root_fen = self.position.fen()
+        self.search_side = side
+        self.current_search_trace = trace
+        self._active_engine_side = side
         effective_depth = self.search_depth if self.search_depth > 0 else MAX_SEARCH_DEPTH
         time_limit = self.time_limit if self.time_limit > 0 else None
-        self.engine.start_search(
+        self._engine_search_id = engine.start_search(
             self.history,
             depth=effective_depth,
             time_limit=time_limit,
         )
 
     def process_engine_events(self) -> None:
-        for event in self.engine.poll_events():
-            if event.kind == "info":
-                if self.awaiting_engine:
+        seen = set()
+        for engine in self.engines.values():
+            if id(engine) in seen:
+                continue
+            seen.add(id(engine))
+            for event in engine.poll_events():
+                if not self.awaiting_engine:
+                    continue
+                active = self.engines.get(self._active_engine_side)
+                if engine is not active:
+                    continue
+                if (
+                    event.search_id is not None
+                    and event.search_id != self._engine_search_id
+                ):
+                    continue
+                if event.kind == "info":
                     if self.current_search_trace is not None:
                         self.current_search_trace.info_lines.append(event.line)
                     info = _parse_info(event.line)
@@ -728,10 +902,10 @@ class ChessApp:
                         root = Position.from_fen(self.search_root_fen)
                         info["pv_cn"] = translate_move_sequence(root, raw_pv)
                     self.engine_info = info
-            elif event.kind == "error":
-                self.status = event.line.replace("info string error: ", "")
-            elif event.kind == "bestmove":
-                self._apply_engine_bestmove(event)
+                elif event.kind == "error":
+                    self.status = event.line.replace("info string error: ", "")
+                elif event.kind == "bestmove":
+                    self._apply_engine_bestmove(event)
 
     def _finish_current_search(self, event: EngineEvent) -> None:
         if self.current_search_trace is None:
@@ -745,6 +919,11 @@ class ChessApp:
     def _apply_engine_bestmove(self, event: EngineEvent) -> None:
         if not self.awaiting_engine:
             return
+        if (
+            event.search_id is not None
+            and event.search_id != self._engine_search_id
+        ):
+            return
         self._finish_current_search(event)
         parts = event.line.split()
         if len(parts) < 2 or parts[1] == "none":
@@ -754,6 +933,8 @@ class ChessApp:
             )
             self.game_over = True
             self.awaiting_engine = False
+            self._active_engine_side = None
+            self._engine_search_id = None
             self.status = self._rule_status(self.rule_decision)
             self.sound.play("win")
             return
@@ -765,6 +946,8 @@ class ChessApp:
         )
         if move is None:
             self.awaiting_engine = False
+            self._active_engine_side = None
+            self._engine_search_id = None
             self.status = "引擎返回了非法着法：{}".format(coordinate)
             return
 
@@ -780,10 +963,13 @@ class ChessApp:
         self.history_notation.append(notation)
         self.last_move = move
         self.awaiting_engine = False
+        self._active_engine_side = None
+        self._engine_search_id = None
         if self._evaluate_after_move():
             return
         self.sound.play("capture" if captured_piece is not None else "move")
-        self.status = "红方走棋"
+        self.status = ""
+        self._maybe_start_computer_search()
 
     def _set_sound_style(self, style: str) -> None:
         if style not in self.sound_styles:
@@ -792,8 +978,29 @@ class ChessApp:
         self.sound = self.sound_styles[style]
         self.sound.play("move")
 
-    def _set_evaluator(self, mode: str) -> None:
-        if mode not in ("baseline", "nnue") or mode == self.evaluator_mode:
+    def set_side_controller(self, side: int, is_computer: bool) -> None:
+        if self.side_is_computer[side] == is_computer:
+            return
+        restart_needed = self._active_engine_side == side
+        if restart_needed:
+            self._cancel_current_search()
+        self.side_is_computer[side] = is_computer
+        if self.position.side == side:
+            self.selected = None
+            self.selected_targets = []
+        if not self.game_over:
+            self.status = ""
+        if is_computer:
+            self._maybe_start_computer_search()
+
+    def _set_side_evaluator(self, side: int, mode: str) -> None:
+        if mode not in ("baseline", "nnue"):
+            return
+        if self.side_evaluator[side] == mode:
+            return
+        if not self.side_is_computer[side]:
+            return
+        if self.paused and self.awaiting_engine:
             return
         model_path = self.nnue_model if mode == "nnue" else None
         if mode == "nnue" and (
@@ -802,24 +1009,51 @@ class ChessApp:
             model_path = _choose_nnue_model()
             if model_path is None:
                 return
-        restart_search = self.awaiting_engine
+        old_mode = self.side_evaluator[side]
+        restart_search = self._active_engine_side == side
+        self.side_evaluator[side] = mode
         try:
-            self.engine.set_evaluator(model_path)
+            engine = self._engine_for(side)
+            if self._applied_evaluator.get(side) != mode:
+                if restart_search:
+                    self._cancel_current_search()
+                engine.set_evaluator(model_path)
+                self._applied_evaluator[side] = mode
+                for other_side, other_engine in self.engines.items():
+                    if other_engine is engine:
+                        self._applied_evaluator[other_side] = mode
         except Exception as exc:
-            if mode == "nnue":
-                self.nnue_model = None
+            self.side_evaluator[side] = old_mode
             self.status = "切换评估失败：{}".format(exc)
             return
         self.nnue_model = model_path if mode == "nnue" else self.nnue_model
-        self.evaluator_mode = mode
         if restart_search:
+            self._cancel_current_search()
             self._start_engine_search()
-        else:
-            self.status = (
-                "评估器：传统"
-                if mode == "baseline"
-                else "评估器：网络"
-            )
+        elif not self.game_over:
+            self.status = ""
+
+    def toggle_board(self) -> None:
+        self.board_flipped = not self.board_flipped
+        self.selected = None
+        self.selected_targets = []
+
+    def _history_row_count(self) -> int:
+        rounds = (len(self.history_notation) + 1) // 2
+        return (rounds + 1) // 2
+
+    def _scroll_history(self, pages: int) -> None:
+        total_rows = self._history_row_count()
+        visible_rows = max(1, self.history_visible_rows)
+        max_first = max(0, total_rows - visible_rows)
+        first = max_first if self.history_follow_latest else self.history_first_row
+        first = min(max_first, max(0, first + pages * visible_rows))
+        self.history_first_row = first
+        self.history_follow_latest = first == max_first
+
+    def _show_latest_history(self) -> None:
+        self.history_follow_latest = True
+        self.history_first_row = 0
 
     def diagnostic_report(self) -> str:
         return build_diagnostic_report(
@@ -867,9 +1101,23 @@ class ChessApp:
                 self.redo_move()
             elif event.key == pygame.K_o and event.mod & pygame.KMOD_CTRL:
                 self.load_game_file()
-            elif event.key == pygame.K_SPACE and self.awaiting_engine:
-                self.status = "正在停止搜索"
-                self.engine.cancel_search()
+            elif event.key == pygame.K_SPACE:
+                self.toggle_pause()
+            elif event.key == pygame.K_PAGEUP:
+                self._scroll_history(-1)
+            elif event.key == pygame.K_PAGEDOWN:
+                self._scroll_history(1)
+            elif event.key == pygame.K_HOME:
+                self.history_follow_latest = False
+                self.history_first_row = 0
+            elif event.key == pygame.K_END:
+                self._show_latest_history()
+        elif event.type == pygame.MOUSEWHEEL:
+            if (
+                self.history_viewport.collidepoint(pygame.mouse.get_pos())
+                and self._history_row_count() > self.history_visible_rows
+            ):
+                self._scroll_history(-1 if event.y > 0 else 1)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if self.undo_button.collidepoint(event.pos):
                 self.undo_move()
@@ -883,10 +1131,30 @@ class ChessApp:
             if self.load_button.collidepoint(event.pos):
                 self.load_game_file()
                 return
-            if self.stop_button.collidepoint(event.pos) and self.awaiting_engine:
-                self.status = "正在停止搜索"
-                self.engine.cancel_search()
+            if self.stop_button.collidepoint(event.pos):
+                self.toggle_pause()
                 return
+            if self.flip_button.collidepoint(event.pos):
+                self.toggle_board()
+                return
+            if (
+                not self.history_follow_latest
+                and self.history_latest_button.collidepoint(event.pos)
+            ):
+                self._show_latest_history()
+                return
+            for side in (RED, BLACK):
+                if self.controller_buttons[side][False].collidepoint(event.pos):
+                    self.set_side_controller(side, False)
+                    return
+                if self.controller_buttons[side][True].collidepoint(event.pos):
+                    self.set_side_controller(side, True)
+                    return
+                if self.side_is_computer[side]:
+                    for mode, rect in self.evaluator_buttons[side].items():
+                        if rect.collidepoint(event.pos):
+                            self._set_side_evaluator(side, mode)
+                            return
             if self.copy_diagnostics_button.collidepoint(event.pos):
                 self.copy_diagnostics()
                 return
@@ -922,13 +1190,7 @@ class ChessApp:
             if self.sound_wood_button.collidepoint(event.pos):
                 self._set_sound_style("wood")
                 return
-            if self.evaluator_baseline_button.collidepoint(event.pos):
-                self._set_evaluator("baseline")
-                return
-            if self.evaluator_nnue_button.collidepoint(event.pos):
-                self._set_evaluator("nnue")
-                return
-            square = _screen_to_square(*event.pos)
+            square = _screen_to_square(*event.pos, flipped=self.board_flipped)
             if square is not None:
                 self.handle_square_click(*square)
 
@@ -937,6 +1199,9 @@ class ChessApp:
         self._draw_board()
         self._draw_panel()
         self._draw_debug_panel()
+
+    def _board_center(self, row: int, col: int) -> Tuple[int, int]:
+        return _square_center(row, col, flipped=self.board_flipped)
 
     def _draw_board(self) -> None:
         pygame.draw.rect(
@@ -988,22 +1253,27 @@ class ChessApp:
             pygame.draw.line(
                 self.screen,
                 WOOD_DARK,
-                _square_center(row_a, 3),
-                _square_center(row_b, 5),
+                self._board_center(row_a, 3),
+                self._board_center(row_b, 5),
                 2,
             )
             pygame.draw.line(
                 self.screen,
                 WOOD_DARK,
-                _square_center(row_a, 5),
-                _square_center(row_b, 3),
+                self._board_center(row_a, 5),
+                self._board_center(row_b, 3),
                 2,
             )
         river_y = BOARD_TOP + 4 * CELL_SIZE + CELL_SIZE // 2
-        for text, center_x in (
-            ("楚河", BOARD_LEFT + 2 * CELL_SIZE),
-            ("汉界", BOARD_LEFT + 6 * CELL_SIZE),
-        ):
+        river_labels = (
+            (("汉界", BOARD_LEFT + 2 * CELL_SIZE), ("楚河", BOARD_LEFT + 6 * CELL_SIZE))
+            if self.board_flipped
+            else (
+                ("楚河", BOARD_LEFT + 2 * CELL_SIZE),
+                ("汉界", BOARD_LEFT + 6 * CELL_SIZE),
+            )
+        )
+        for text, center_x in river_labels:
             spacing = 12
             widths = [self.river_font.size(character)[0] for character in text]
             x = center_x - (sum(widths) + spacing) // 2
@@ -1030,7 +1300,7 @@ class ChessApp:
             return
 
         to_row, to_col = divmod(self.last_move.to_square, BOARD_WIDTH)
-        target = _square_center(to_row, to_col)
+        target = self._board_center(to_row, to_col)
         for radius, alpha in ((36, 18), (33, 30), (30, 48)):
             pygame.draw.circle(
                 layer,
@@ -1047,7 +1317,7 @@ class ChessApp:
         )
 
         from_row, from_col = divmod(self.last_move.from_square, BOARD_WIDTH)
-        origin = _square_center(from_row, from_col)
+        origin = self._board_center(from_row, from_col)
         pygame.draw.circle(
             layer,
             HALO_WHITE + (82,),
@@ -1075,11 +1345,11 @@ class ChessApp:
                 pygame.draw.circle(
                     layer,
                     HINT_GREEN + (HINT_DOT_ALPHA,),
-                    _square_center(row, col),
+                    self._board_center(row, col),
                     HINT_DOT_RADIUS,
                 )
             else:
-                center = _square_center(row, col)
+                center = self._board_center(row, col)
                 for radius, alpha in ((33, 12), (30, 24), (27, 42)):
                     pygame.draw.circle(
                         layer,
@@ -1098,7 +1368,7 @@ class ChessApp:
     def _draw_selection_shadow(self, layer: pygame.Surface) -> None:
         if self.selected is None:
             return
-        center = _square_center(*self.selected)
+        center = self._board_center(*self.selected)
         pygame.draw.ellipse(
             layer,
             (20, 10, 2, 48),
@@ -1123,7 +1393,7 @@ class ChessApp:
                 if square_index == selected_index:
                     continue
                 row, col = divmod(square_index, BOARD_WIDTH)
-                center = _square_center(row, col)
+                center = self._board_center(row, col)
                 self._draw_piece(center, color, piece_type)
 
         if self.selected is not None:
@@ -1132,7 +1402,7 @@ class ChessApp:
             if piece is not None:
                 color = piece // PIECES_PER_SIDE
                 piece_type = piece % PIECES_PER_SIDE
-                center = _square_center(*self.selected)
+                center = self._board_center(*self.selected)
                 self._draw_piece(
                     (center[0], center[1] - 7),
                     color,
@@ -1236,18 +1506,24 @@ class ChessApp:
             title.get_rect(midleft=(PANEL_LEFT, HEADER_CENTER)),
         )
         self._draw_button(self.load_button, "载入")
-        self._draw_evaluator_control()
+        self._draw_button(
+            self.flip_button,
+            "翻转",
+            selected=self.board_flipped,
+        )
         self._draw_sound_control()
-        self._draw_label("状态", self.status, 96)
-        if self.engine_info:
-            self._draw_score(146)
-            pv_cn = self.engine_info.get("pv_cn", ())
-            self._draw_main_variation(pv_cn, 226, 2, 8)
-            recent_top = 316
+        self._draw_seat_cards()
+        abnormal_status = (
+            self.status
+            and not self.status.startswith("已载入")
+        )
+        if self.game_over or abnormal_status:
+            self._draw_status(192)
         else:
-            recent_top = 160
-
-        self._draw_recent_moves(recent_top)
+            self._draw_score(192)
+            pv_cn = self.engine_info.get("pv_cn", ())
+            self._draw_main_variation(pv_cn, 230, 2, 8)
+        self._draw_history(324)
         self._draw_button(
             self.undo_button,
             "悔棋",
@@ -1259,7 +1535,72 @@ class ChessApp:
             enabled=bool(self.redo_stack),
         )
         self._draw_button(self.reset_button, "重开 (R)")
-        self._draw_button(self.stop_button, "停止 (空格)")
+        self._draw_button(
+            self.stop_button,
+            "继续 (空格)" if self.paused else "暂停 (空格)",
+            enabled=not self.game_over,
+            selected=self.paused and not self.game_over,
+        )
+
+    def _draw_seat_cards(self) -> None:
+        tick = pygame.time.get_ticks()
+        for side, card in self.seat_cards.items():
+            active = not self.game_over and self.position.side == side
+            fill = PANEL_ELEVATED if active else SEAT_IDLE
+            border = (
+                RED_COLOR if side == RED else BLACK_COLOR
+            ) if active else PANEL_BORDER
+            pygame.draw.rect(self.screen, fill, card, border_radius=9)
+            pygame.draw.rect(
+                self.screen,
+                border,
+                card,
+                3 if active else 1,
+                border_radius=9,
+            )
+            side_color = RED_COLOR if side == RED else TEXT
+            label = self.body_font.render(self._side_name(side), True, side_color)
+            self.screen.blit(label, (card.left + 12, card.top + 9))
+            if (
+                active
+                and self.side_is_computer[side]
+                and self.awaiting_engine
+            ):
+                phase = (tick // 300) % 3
+                for index in range(3):
+                    dot_color = border if index == phase else PANEL_BORDER
+                    pygame.draw.circle(
+                        self.screen,
+                        dot_color,
+                        (card.left + 58 + index * 8, card.top + 23),
+                        2,
+                    )
+            computer = self.side_is_computer[side]
+            self._draw_button(
+                self.controller_buttons[side][False],
+                "玩家",
+                selected=not computer,
+            )
+            self._draw_button(
+                self.controller_buttons[side][True],
+                "电脑",
+                selected=computer,
+            )
+            if computer:
+                for mode, text in (("baseline", "传统"), ("nnue", "网络")):
+                    self._draw_button(
+                        self.evaluator_buttons[side][mode],
+                        text,
+                        selected=self.side_evaluator[side] == mode,
+                    )
+
+    def _draw_status(self, top: int) -> None:
+        color = RED_COLOR if self.game_over else MUTED
+        surface = self.body_font.render(self.status, True, color)
+        max_width = PANEL_RIGHT - 16 - PANEL_LEFT
+        if surface.get_width() > max_width:
+            surface = self.small_font.render(self.status, True, color)
+        self.screen.blit(surface, (PANEL_LEFT, top))
 
     def _red_score(self, score: int) -> int:
         return score if self.search_side == RED else -score
@@ -1277,13 +1618,16 @@ class ChessApp:
         return "均势 0", 0, SCORE_EVEN_BG, MUTED
 
     def _draw_score(self, top: int) -> None:
+        badge = pygame.Rect(PANEL_LEFT + 88, top, 224, 30)
+        label = self.small_font.render("局面评估", True, MUTED)
         self.screen.blit(
-            self.small_font.render("局面评估", True, MUTED),
-            (PANEL_LEFT, top),
+            label,
+            label.get_rect(midleft=(PANEL_LEFT, badge.centery)),
         )
+        if not self.engine_info:
+            return
         text, _, background, foreground = self._score_display()
-        badge = pygame.Rect(PANEL_LEFT, top + 23, 224, 34)
-        pygame.draw.rect(self.screen, background, badge, border_radius=17)
+        pygame.draw.rect(self.screen, background, badge, border_radius=15)
         surface = self.body_font.render(text, True, foreground)
         self.screen.blit(surface, surface.get_rect(center=badge.center))
 
@@ -1320,11 +1664,7 @@ class ChessApp:
             (PANEL_LEFT, top),
         )
         if not moves:
-            self.screen.blit(
-                self.body_font.render("—", True, MUTED),
-                (PANEL_LEFT, top + 24),
-            )
-            return 1
+            return 0
 
         displayed_moves = moves[:max_moves]
         all_lines = self._layout_notation(displayed_moves, highlight_first=True)
@@ -1339,7 +1679,7 @@ class ChessApp:
 
         for row, line in enumerate(visible_lines):
             x = PANEL_LEFT
-            y = top + 24 + row * 29
+            y = top + 31 + row * 29
             for index, move, token_width in line:
                 surface = self.body_font.render(move.text, True, TEXT)
                 text_width = surface.get_width()
@@ -1381,31 +1721,138 @@ class ChessApp:
                 )
         return len(visible_lines)
 
-    def _draw_recent_moves(self, top: int) -> None:
+    def _current_round_number(self) -> int:
+        move_count = len(self.history_notation)
+        if self.game_over:
+            return max(1, (move_count + 1) // 2)
+        return move_count // 2 + 1
+
+    def _draw_history(self, top: int) -> None:
         self.screen.blit(
-            self.small_font.render("最近着法", True, MUTED),
+            self.small_font.render("棋谱", True, MUTED),
             (PANEL_LEFT, top),
         )
-        moves: Sequence[ChineseMove] = tuple(self.history_notation)
-        if not moves:
-            moves = (ChineseMove("尚未走棋", RED),)
+
         content_top = top + 24
-        bottom_limit = self.undo_button.top - 10
-        available_height = bottom_limit - content_top
-        max_lines = max(
-            1,
-            1
-            + (available_height - self.body_font.get_height()) // 29,
+        bottom_limit = self.undo_button.top - 8
+        self.history_viewport = pygame.Rect(
+            PANEL_LEFT,
+            content_top,
+            PANEL_RIGHT - 16 - PANEL_LEFT,
+            max(HISTORY_ROW_HEIGHT, bottom_limit - content_top),
         )
-        lines = self._layout_notation(moves)[-max_lines:]
-        for row, line in enumerate(lines):
-            x = PANEL_LEFT
-            y = content_top + row * 29
-            for _, move, _ in line:
-                color = PANEL_RED_TEXT if move.side == RED else TEXT
-                surface = self.body_font.render(move.text, True, color)
-                self.screen.blit(surface, (x, y))
-                x += surface.get_width() + 15
+        visible_rows = max(
+            1,
+            self.history_viewport.height // HISTORY_ROW_HEIGHT,
+        )
+        self.history_visible_rows = visible_rows
+        moves = self.history_notation
+        round_count = (len(moves) + 1) // 2
+        total_rows = (round_count + 1) // 2
+        max_first = max(0, total_rows - visible_rows)
+        if self.history_follow_latest:
+            first_row = max_first
+            self.history_first_row = first_row
+        else:
+            first_row = min(max_first, max(0, self.history_first_row))
+            self.history_first_row = first_row
+            if first_row == max_first:
+                self.history_follow_latest = True
+
+        browsing = not self.history_follow_latest and total_rows > visible_rows
+        round_text = "当前 {} 回合".format(self._current_round_number())
+        round_surface = self.small_font.render(round_text, True, MUTED)
+        if browsing:
+            self.history_latest_button = pygame.Rect(
+                PANEL_RIGHT - 16 - 88,
+                top - 3,
+                88,
+                25,
+            )
+            round_right = self.history_latest_button.left - 8
+            self._draw_button(
+                self.history_latest_button,
+                "回到最新",
+                selected=True,
+            )
+        else:
+            self.history_latest_button = pygame.Rect(0, 0, 0, 0)
+            round_right = PANEL_RIGHT - 16
+        self.screen.blit(
+            round_surface,
+            (round_right - round_surface.get_width(), top),
+        )
+
+        if not moves:
+            return
+
+        inner_width = self.history_viewport.width
+        block_gap = 8
+        block_width = (inner_width - block_gap) // 2
+        current_round = self._current_round_number()
+        visible_end = min(total_rows, first_row + visible_rows)
+        for display_row, row_index in enumerate(
+            range(first_row, visible_end)
+        ):
+            y = content_top + display_row * HISTORY_ROW_HEIGHT
+            for block in range(2):
+                round_index = row_index * 2 + block
+                if round_index >= round_count:
+                    continue
+                x = PANEL_LEFT + block * (block_width + block_gap)
+                round_number = round_index + 1
+                if round_number == current_round:
+                    pygame.draw.rect(
+                        self.screen,
+                        PANEL_ELEVATED,
+                        (x - 3, y - 1, block_width, HISTORY_ROW_HEIGHT),
+                        border_radius=4,
+                    )
+                number_surface = self.small_font.render(
+                    "{}.".format(round_number),
+                    True,
+                    MUTED,
+                )
+                self.screen.blit(
+                    number_surface,
+                    (x, y + 1),
+                )
+                for ply, offset in ((0, 34), (1, 112)):
+                    move_index = round_index * 2 + ply
+                    if move_index >= len(moves):
+                        continue
+                    move = moves[move_index]
+                    color = PANEL_RED_TEXT if ply == 0 else TEXT
+                    surface = self.small_font.render(move.text, True, color)
+                    self.screen.blit(surface, (x + offset, y + 1))
+
+        if total_rows > visible_rows:
+            track = pygame.Rect(
+                PANEL_RIGHT - 11,
+                content_top,
+                3,
+                visible_rows * HISTORY_ROW_HEIGHT - 2,
+            )
+            pygame.draw.rect(
+                self.screen,
+                PANEL_BORDER,
+                track,
+                border_radius=2,
+            )
+            thumb_height = max(
+                24,
+                round(track.height * visible_rows / total_rows),
+            )
+            travel = track.height - thumb_height
+            thumb_top = track.top + round(
+                travel * first_row / max(1, max_first)
+            )
+            pygame.draw.rect(
+                self.screen,
+                MUTED,
+                (track.left, thumb_top, track.width, thumb_height),
+                border_radius=2,
+            )
 
     def _draw_label(self, label: str, value: str, top: int) -> None:
         label_surface = self.small_font.render(label, True, MUTED)
@@ -1491,6 +1938,13 @@ class ChessApp:
             previous_time = cumulative_time
         return rows, previous_nodes, previous_time
 
+    def _display_search_trace(self) -> Optional[SearchTrace]:
+        if self.current_search_trace is not None:
+            return self.current_search_trace
+        if self.search_traces:
+            return self.search_traces[-1]
+        return None
+
     def _draw_debug_panel(self) -> None:
         panel_rect = pygame.Rect(
             DEBUG_PANEL_LEFT - PANEL_MARGIN,
@@ -1507,10 +1961,22 @@ class ChessApp:
             border_radius=12,
         )
         title = self.title_font.render("搜索调试", True, TEXT)
-        self.screen.blit(
-            title,
-            title.get_rect(midleft=(DEBUG_PANEL_LEFT, HEADER_CENTER)),
+        title_rect = title.get_rect(
+            midleft=(DEBUG_PANEL_LEFT, HEADER_CENTER)
         )
+        self.screen.blit(title, title_rect)
+        if self.awaiting_engine and self._active_engine_side is not None:
+            accent = (
+                RED_COLOR
+                if self._active_engine_side == RED
+                else BLACK_COLOR
+            )
+            pygame.draw.circle(
+                self.screen,
+                accent,
+                (title_rect.right + 12, title_rect.centery),
+                4,
+            )
 
         self.screen.blit(
             self.small_font.render("基础层数", True, MUTED),
@@ -1563,16 +2029,9 @@ class ChessApp:
             (DEBUG_PANEL_RIGHT - 16, table_top + 22),
         )
 
-        trace = self.current_search_trace
-        if trace is None and self.search_traces:
-            trace = self.search_traces[-1]
+        trace = self._display_search_trace()
         all_rows, total_nodes, total_time = self._iteration_metrics(trace)
         rows = all_rows[-8:]
-        if not rows:
-            self.screen.blit(
-                self.small_font.render("尚无搜索记录", True, MUTED),
-                (DEBUG_PANEL_LEFT, table_top + 32),
-            )
         if rows:
             latest_row = len(rows) - 1
             pygame.draw.rect(
@@ -1654,18 +2113,6 @@ class ChessApp:
             selected=self.sound_style == "wood",
         )
 
-    def _draw_evaluator_control(self) -> None:
-        self._draw_button(
-            self.evaluator_baseline_button,
-            "传统",
-            selected=self.evaluator_mode == "baseline",
-        )
-        self._draw_button(
-            self.evaluator_nnue_button,
-            "网络",
-            selected=self.evaluator_mode == "nnue",
-        )
-
     def run(self) -> None:
         try:
             while self.running:
@@ -1676,7 +2123,12 @@ class ChessApp:
                 pygame.display.flip()
                 self.clock.tick(60)
         finally:
-            self.engine.close()
+            seen = set()
+            for engine in self.engines.values():
+                if id(engine) in seen:
+                    continue
+                seen.add(id(engine))
+                engine.close()
             pygame.quit()
 
 

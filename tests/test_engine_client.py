@@ -22,11 +22,14 @@ class EngineClientTests(unittest.TestCase):
     def test_search_returns_info_and_bestmove(self):
         engine = EngineClient()
         try:
-            engine.start_search((), depth=1)
+            search_id = engine.start_search((), depth=1)
             events = self._poll_until_bestmove(engine)
             self.assertTrue(any(event.kind == "info" for event in events))
             bestmove = [event for event in events if event.kind == "bestmove"]
             self.assertEqual(len(bestmove), 1)
+            self.assertTrue(
+                all(event.search_id == search_id for event in events)
+            )
             self.assertRegex(bestmove[0].line, r"^bestmove [a-i][0-9][a-i][0-9]$")
         finally:
             engine.close()

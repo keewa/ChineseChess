@@ -12,6 +12,7 @@ from typing import List, NamedTuple, Optional, Sequence, Tuple
 class EngineEvent(NamedTuple):
     kind: str
     line: str
+    search_id: Optional[int] = None
 
 
 class EngineClient:
@@ -25,8 +26,10 @@ class EngineClient:
         self._messages: "queue.Queue[Optional[str]]" = queue.Queue()
         self._searching = False
         self._suppress_output = False
+        self._next_search_id = 0
+        self._active_search_id: Optional[int] = None
         self._pending_search: Optional[
-            Tuple[Tuple[str, ...], int, Optional[float]]
+            Tuple[int, Tuple[str, ...], int, Optional[float]]
         ] = None
         self._closed = True
         self.process = None
@@ -41,8 +44,9 @@ class EngineClient:
         self._messages: "queue.Queue[Optional[str]]" = queue.Queue()
         self._searching = False
         self._suppress_output = False
+        self._active_search_id = None
         self._pending_search: Optional[
-            Tuple[Tuple[str, ...], int, Optional[float]]
+            Tuple[int, Tuple[str, ...], int, Optional[float]]
         ] = None
         self._closed = False
         self.nnue_model = nnue_model
@@ -121,20 +125,27 @@ class EngineClient:
         moves: Sequence[str],
         depth: int = 3,
         time_limit: Optional[float] = None,
-    ) -> None:
-        search = (tuple(moves), depth, time_limit)
+    ) -> int:
+        self._next_search_id += 1
+        search = (
+            self._next_search_id,
+            tuple(moves),
+            depth,
+            time_limit,
+        )
         if self._searching:
             self._pending_search = search
             self._suppress_output = True
             self.send("stop")
-            return
+            return search[0]
         self._launch_search(search)
+        return search[0]
 
     def _launch_search(
         self,
-        search: Tuple[Tuple[str, ...], int, Optional[float]],
+        search: Tuple[int, Tuple[str, ...], int, Optional[float]],
     ) -> None:
-        moves, depth, time_limit = search
+        search_id, moves, depth, time_limit = search
         position = "position startpos"
         if moves:
             position += " moves " + " ".join(moves)
@@ -145,6 +156,7 @@ class EngineClient:
         self.send(command)
         self._searching = True
         self._suppress_output = False
+        self._active_search_id = search_id
 
     def cancel_search(self) -> None:
         self._pending_search = None
@@ -188,6 +200,8 @@ class EngineClient:
                 break
             if line.startswith("bestmove ") or line == "nobestmove":
                 self._searching = False
+                search_id = self._active_search_id
+                self._active_search_id = None
                 if self._suppress_output:
                     self._suppress_output = False
                     if self._pending_search is not None:
@@ -195,10 +209,12 @@ class EngineClient:
                         self._pending_search = None
                         self._launch_search(pending)
                     continue
-                events.append(EngineEvent("bestmove", line))
+                events.append(EngineEvent("bestmove", line, search_id))
             elif line.startswith("info depth "):
                 if not self._suppress_output:
-                    events.append(EngineEvent("info", line))
+                    events.append(
+                        EngineEvent("info", line, self._active_search_id)
+                    )
             elif line.startswith("info string error:"):
                 events.append(EngineEvent("error", line))
         return events
@@ -234,6 +250,7 @@ class EngineClient:
         self.process = None
         self._searching = False
         self._suppress_output = False
+        self._active_search_id = None
         self._pending_search = None
 
     def close(self) -> None:

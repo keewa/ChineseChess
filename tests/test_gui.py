@@ -18,10 +18,13 @@ from chinese_chess.gui import (
     MAX_TIME_LIMIT,
     MIN_SEARCH_DEPTH,
     ChessApp,
+    _screen_to_square,
+    _square_center,
 )
 from chinese_chess.diagnostics import SearchTrace
-from chinese_chess.layout import BLACK, BOARD_WIDTH
+from chinese_chess.layout import BLACK, BOARD_WIDTH, RED
 from chinese_chess.engine_client import EngineEvent
+from chinese_chess.notation import ChineseMove
 from chinese_chess.openings import load_single_opening, opening_position
 from chinese_chess.position import START_FEN
 
@@ -41,13 +44,23 @@ class FakeEngine:
         self.started = []
         self.cancelled = 0
         self.events = []
+        self.search_calls = 0
+        self.evaluators = []
+        self.evaluator = None
 
     def start_search(self, moves, depth=3, time_limit=None):
+        self.search_calls += 1
         self.searching = True
         self.started.append((tuple(moves), depth, time_limit))
+        return self.search_calls
 
     def cancel_search(self):
         self.cancelled += 1
+        self.searching = False
+
+    def set_evaluator(self, nnue_model):
+        self.evaluator = nnue_model
+        self.evaluators.append(nnue_model)
         self.searching = False
 
     def poll_events(self):
@@ -63,6 +76,14 @@ class GuiTests(unittest.TestCase):
     def test_app_icon_asset_is_available(self):
         self.assertTrue(APP_ICON_PATH.exists())
         self.assertTrue((APP_ICON_PATH.parent / "app-icon.ico").exists())
+
+    def test_flipped_board_keeps_mouse_and_logical_squares_aligned(self):
+        for row, col in ((0, 0), (0, 8), (9, 0), (9, 8), (4, 3)):
+            center = _square_center(row, col, flipped=True)
+            self.assertEqual(
+                _screen_to_square(*center, flipped=True),
+                (row, col),
+            )
 
     def test_all_piece_styles_are_pre_rendered(self):
         engine = FakeEngine()
@@ -218,6 +239,71 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(app.history, [])
             self.assertEqual(app.position.fen(), START_FEN)
             self.assertFalse(app.awaiting_engine)
+            self.assertFalse(app.paused)
+        finally:
+            app.engine.close()
+
+    def test_round_undo_auto_pauses_when_computer_is_next(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.set_side_controller(RED, True)
+            app._apply_engine_bestmove(
+                EngineEvent(
+                    "bestmove",
+                    "bestmove e3e4",
+                    engine.search_calls,
+                )
+            )
+            app._apply_engine_bestmove(
+                EngineEvent(
+                    "bestmove",
+                    "bestmove b7b0",
+                    engine.search_calls,
+                )
+            )
+            self.assertEqual(len(app.history), 2)
+            self.assertFalse(app.paused)
+            started = len(engine.started)
+
+            app.undo_move()
+            self.assertEqual(app.history, [])
+            self.assertTrue(app.paused)
+            self.assertEqual(len(engine.started), started)
+
+            app.redo_move()
+            self.assertEqual(app.history, ["e3e4", "b7b0"])
+            self.assertTrue(app.paused)
+            self.assertEqual(len(engine.started), started)
+
+            app.toggle_pause()
+            self.assertFalse(app.paused)
+            self.assertEqual(app._active_engine_side, RED)
+            self.assertEqual(len(engine.started), started + 1)
+        finally:
+            app.engine.close()
+
+    def test_unfinished_round_undo_removes_only_its_red_move(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.set_side_controller(RED, True)
+            app._apply_engine_bestmove(
+                EngineEvent(
+                    "bestmove",
+                    "bestmove e3e4",
+                    engine.search_calls,
+                )
+            )
+            self.assertEqual(app.history, ["e3e4"])
+            self.assertEqual(app._active_engine_side, BLACK)
+            started = len(engine.started)
+
+            app.undo_move()
+            self.assertEqual(app.history, [])
+            self.assertTrue(app.paused)
+            self.assertEqual(app._active_engine_side, None)
+            self.assertEqual(len(engine.started), started)
         finally:
             app.engine.close()
 
@@ -568,6 +654,396 @@ class GuiTests(unittest.TestCase):
                 )
 
             picker.assert_called_once()
+        finally:
+            app.engine.close()
+
+    def test_each_side_can_change_controller_without_resetting_the_game(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.set_side_controller(BLACK, False)
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            self.assertEqual(app.history, ["e3e4"])
+            self.assertFalse(app.awaiting_engine)
+
+            app.handle_square_click(6, 0)
+            app.handle_square_click(5, 0)
+            self.assertEqual(len(app.history), 2)
+            self.assertEqual(app.position.side_text, "w")
+
+            app.set_side_controller(RED, True)
+            self.assertTrue(app.awaiting_engine)
+            self.assertEqual(engine.started[-1][0], tuple(app.history))
+            app.set_side_controller(RED, False)
+            self.assertFalse(app.awaiting_engine)
+            self.assertEqual(len(app.history), 2)
+        finally:
+            app.engine.close()
+
+    def test_two_computers_alternate_automatically(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.set_side_controller(RED, True)
+            self.assertEqual(app._active_engine_side, RED)
+            self.assertEqual(engine.started[-1][0], ())
+
+            app._apply_engine_bestmove(
+                EngineEvent(
+                    "bestmove",
+                    "bestmove e3e4",
+                    engine.search_calls,
+                )
+            )
+            self.assertEqual(app.history, ["e3e4"])
+            self.assertEqual(app._active_engine_side, BLACK)
+            self.assertEqual(engine.started[-1][0], ("e3e4",))
+
+            app._apply_engine_bestmove(
+                EngineEvent(
+                    "bestmove",
+                    "bestmove b7b0",
+                    engine.search_calls,
+                )
+            )
+            self.assertEqual(app.history, ["e3e4", "b7b0"])
+            self.assertEqual(app._active_engine_side, RED)
+            self.assertEqual(engine.started[-1][0], ("e3e4", "b7b0"))
+        finally:
+            app.engine.close()
+
+    def test_pause_stops_search_adopts_its_move_and_waits_for_continue(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.set_side_controller(RED, True)
+            app._apply_engine_bestmove(
+                EngineEvent(
+                    "bestmove",
+                    "bestmove e3e4",
+                    engine.search_calls,
+                )
+            )
+            self.assertEqual(app._active_engine_side, BLACK)
+            black_search_id = engine.search_calls
+
+            app.handle_event(
+                pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)
+            )
+            self.assertTrue(app.paused)
+            self.assertGreaterEqual(engine.cancelled, 1)
+            engine.events = [
+                EngineEvent(
+                    "bestmove",
+                    "bestmove b7b0",
+                    black_search_id,
+                )
+            ]
+            app.process_engine_events()
+
+            self.assertEqual(app.history, ["e3e4", "b7b0"])
+            self.assertTrue(app.paused)
+            self.assertFalse(app.awaiting_engine)
+            self.assertIsNone(app._active_engine_side)
+            started_while_paused = len(engine.started)
+
+            app.handle_event(
+                pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)
+            )
+            self.assertFalse(app.paused)
+            self.assertEqual(app._active_engine_side, RED)
+            self.assertEqual(len(engine.started), started_while_paused + 1)
+        finally:
+            app.engine.close()
+
+    def test_pause_button_blocks_human_input_until_continued(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN,
+                    button=1,
+                    pos=app.stop_button.center,
+                )
+            )
+            self.assertTrue(app.paused)
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            self.assertEqual(app.history, [])
+
+            app.handle_event(
+                pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)
+            )
+            self.assertFalse(app.paused)
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            self.assertEqual(app.history, ["e3e4"])
+            self.assertTrue(app.awaiting_engine)
+        finally:
+            app.engine.close()
+
+    def test_pause_survives_undo_redo_settings_reset_and_load(self):
+        engine = FakeEngine()
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / "model.npz"
+            model.write_bytes(b"fake model")
+            app = ChessApp(
+                engine,
+                nnue_model=model,
+                show_window=False,
+            )
+            try:
+                app.set_side_controller(RED, True)
+                app._apply_engine_bestmove(
+                    EngineEvent(
+                        "bestmove",
+                        "bestmove e3e4",
+                        engine.search_calls,
+                    )
+                )
+                app._apply_engine_bestmove(
+                    EngineEvent(
+                        "bestmove",
+                        "bestmove b7b0",
+                        engine.search_calls,
+                    )
+                )
+                app.toggle_pause()
+                self.assertTrue(app.paused)
+                started = len(engine.started)
+
+                app.undo_move()
+                self.assertTrue(app.paused)
+                self.assertEqual(app.history, [])
+                self.assertEqual(len(engine.started), started)
+
+                app.redo_move()
+                self.assertTrue(app.paused)
+                self.assertEqual(len(app.history), 2)
+                self.assertEqual(len(engine.started), started)
+
+                app.set_side_controller(RED, False)
+                app.set_side_controller(RED, True)
+                app._set_side_evaluator(RED, "nnue")
+                self.assertTrue(app.paused)
+                self.assertEqual(len(engine.started), started)
+
+                app.reset_game()
+                self.assertTrue(app.paused)
+                self.assertEqual(app.history, [])
+                self.assertEqual(len(engine.started), started)
+
+                opening = load_single_opening(REAL_OPENING_PATH)
+                app._load_opening(opening)
+                self.assertTrue(app.paused)
+                self.assertEqual(len(app.history), len(opening.moves))
+                self.assertEqual(len(engine.started), started)
+
+                app.toggle_pause()
+                self.assertFalse(app.paused)
+                self.assertEqual(app._active_engine_side, RED)
+                self.assertEqual(len(engine.started), started + 1)
+            finally:
+                app.engine.close()
+
+    def test_pause_survives_terminal_result_and_undo(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.set_side_controller(RED, True)
+            app._apply_engine_bestmove(
+                EngineEvent(
+                    "bestmove",
+                    "bestmove e3e4",
+                    engine.search_calls,
+                )
+            )
+            self.assertEqual(app._active_engine_side, BLACK)
+            app.toggle_pause()
+            app._apply_engine_bestmove(
+                EngineEvent(
+                    "bestmove",
+                    "bestmove none",
+                    engine.search_calls,
+                )
+            )
+            self.assertTrue(app.game_over)
+            self.assertTrue(app.paused)
+            started = len(engine.started)
+
+            app.undo_move()
+            self.assertFalse(app.game_over)
+            self.assertTrue(app.paused)
+            self.assertEqual(app._active_engine_side, None)
+            self.assertEqual(len(engine.started), started)
+
+            app.toggle_pause()
+            self.assertFalse(app.paused)
+            self.assertEqual(app._active_engine_side, RED)
+            self.assertEqual(len(engine.started), started + 1)
+        finally:
+            app.engine.close()
+
+    def test_results_from_a_cancelled_search_cannot_move_after_switching(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.set_side_controller(BLACK, False)
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            app.set_side_controller(BLACK, True)
+            cancelled_id = engine.search_calls
+            app.set_side_controller(BLACK, False)
+            app.set_side_controller(BLACK, True)
+            active_id = engine.search_calls
+            self.assertNotEqual(cancelled_id, active_id)
+
+            engine.events = [
+                EngineEvent("bestmove", "bestmove b7b0", cancelled_id)
+            ]
+            app.process_engine_events()
+            self.assertEqual(app.history, ["e3e4"])
+            self.assertTrue(app.awaiting_engine)
+
+            engine.events = [
+                EngineEvent("bestmove", "bestmove b7b0", active_id)
+            ]
+            app.process_engine_events()
+            self.assertEqual(app.history, ["e3e4", "b7b0"])
+            self.assertFalse(app.awaiting_engine)
+            self.assertEqual(app.engine_info, {})
+            self.assertIsNone(app.current_search_trace)
+        finally:
+            app.engine.close()
+
+    def test_red_and_black_computers_keep_independent_evaluators(self):
+        black_engine = FakeEngine()
+        red_engine = FakeEngine()
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / "model.npz"
+            model.write_bytes(b"fake model")
+            app = ChessApp(
+                black_engine,
+                nnue_model=model,
+                show_window=False,
+            )
+            app.engines[RED] = red_engine
+            try:
+                app.set_side_controller(RED, True)
+                app._set_side_evaluator(RED, "nnue")
+                self.assertEqual(red_engine.evaluator, model.resolve())
+                self.assertEqual(app.side_evaluator[BLACK], "baseline")
+
+                app._apply_engine_bestmove(
+                    EngineEvent(
+                        "bestmove",
+                        "bestmove e3e4",
+                        red_engine.search_calls,
+                    )
+                )
+                self.assertEqual(app._active_engine_side, BLACK)
+                self.assertIsNone(black_engine.evaluator)
+
+                app._set_side_evaluator(BLACK, "nnue")
+                self.assertEqual(black_engine.evaluator, model.resolve())
+                self.assertEqual(red_engine.evaluator, model.resolve())
+                self.assertIsNot(red_engine, black_engine)
+            finally:
+                black_engine.close()
+                red_engine.close()
+
+    def test_round_number_and_dense_history_remain_stable_while_browsing(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            self.assertEqual(app._current_round_number(), 1)
+            app.history_notation = [
+                ChineseMove(
+                    "兵五进一" if index % 2 == 0 else "卒5进1",
+                    RED if index % 2 == 0 else BLACK,
+                )
+                for index in range(80)
+            ]
+            app.engine_info = {"score": 0, "pv_cn": ()}
+            app.draw()
+            self.assertEqual(app._current_round_number(), 41)
+            self.assertGreaterEqual(app.history_visible_rows * 2, 20)
+
+            app.handle_event(
+                pygame.event.Event(pygame.KEYDOWN, key=pygame.K_PAGEUP)
+            )
+            self.assertFalse(app.history_follow_latest)
+            browsed_row = app.history_first_row
+            app.history_notation.extend(
+                (ChineseMove("炮二平五", RED), ChineseMove("炮8平5", BLACK))
+            )
+            app.draw()
+            self.assertEqual(app.history_first_row, browsed_row)
+
+            app.handle_event(
+                pygame.event.Event(pygame.KEYDOWN, key=pygame.K_END)
+            )
+            app.draw()
+            self.assertTrue(app.history_follow_latest)
+        finally:
+            app.engine.close()
+
+    def test_analysis_updates_do_not_move_the_history_region(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.draw()
+            empty_top = app.history_viewport.top
+            app.engine_info = {
+                "score": 21,
+                "pv_cn": (ChineseMove("炮二平五", RED),),
+            }
+            app.draw()
+            info_top = app.history_viewport.top
+            app.engine_info = {}
+            app.draw()
+            self.assertEqual(info_top, empty_top)
+            self.assertEqual(app.history_viewport.top, empty_top)
+        finally:
+            app.engine.close()
+
+    def test_completed_search_stays_visible_until_the_next_search_starts(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.search_depth = 3
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            engine.events = [
+                EngineEvent(
+                    "info",
+                    "info depth 2 score -18 nodes 200 time 4 pv b7b0",
+                    engine.search_calls,
+                ),
+                EngineEvent(
+                    "bestmove",
+                    "bestmove b7b0",
+                    engine.search_calls,
+                ),
+            ]
+            app.process_engine_events()
+
+            completed = app.search_traces[-1]
+            self.assertIsNone(app.current_search_trace)
+            self.assertEqual(app.engine_info["score"], -18)
+            self.assertIs(app._display_search_trace(), completed)
+            app.draw()
+
+            app.handle_square_click(2, 1)
+            app.handle_square_click(6, 1)
+            self.assertEqual(app.engine_info, {})
+            self.assertIsNotNone(app.current_search_trace)
+            self.assertIsNot(
+                app._display_search_trace(),
+                completed,
+            )
         finally:
             app.engine.close()
 
