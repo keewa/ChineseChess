@@ -30,7 +30,6 @@ from .features import (
 )
 from .model import (
     FEATURE_VERSION,
-    FEATURE_WIDTH,
     MODEL_FORMAT_VERSION,
     PARAMETER_NAMES,
     NNUEModel,
@@ -200,15 +199,16 @@ def accumulate_sample_gradients(
         hidden1_gradient,
     )
     input_gradient = hidden1_gradient @ model.hidden1_weights.T
+    feature_width = model.feature_width
     if sample.position.side == RED:
         perspective_gradients = (
-            input_gradient[:FEATURE_WIDTH],
-            input_gradient[FEATURE_WIDTH:],
+            input_gradient[:feature_width],
+            input_gradient[feature_width:],
         )
     else:
         perspective_gradients = (
-            input_gradient[FEATURE_WIDTH:],
-            input_gradient[:FEATURE_WIDTH],
+            input_gradient[feature_width:],
+            input_gradient[:feature_width],
         )
     feature_gradients = gradients["feature_weights"]
     for perspective in PERSPECTIVES:
@@ -843,6 +843,11 @@ def _build_parser() -> argparse.ArgumentParser:
         type=_positive_int,
         default=32,
     )
+    parser.add_argument(
+        "--feature-width",
+        type=_positive_int,
+        default=128,
+    )
     return parser
 
 
@@ -954,11 +959,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     )
                 )
             if (
-                args.hidden1_width != loaded.session.model.hidden1_width
+                args.feature_width != loaded.session.model.feature_width
+                or args.hidden1_width != loaded.session.model.hidden1_width
                 or args.hidden2_width != loaded.session.model.hidden2_width
             ):
                 raise ValueError(
-                    "resume hidden layer widths do not match checkpoint"
+                    "resume network widths do not match checkpoint"
                 )
             session = loaded.session
         else:
@@ -1001,6 +1007,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     seed,
                     args.hidden1_width,
                     args.hidden2_width,
+                    args.feature_width,
                 ),
                 learning_rate,
                 seed,

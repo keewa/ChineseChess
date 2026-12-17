@@ -66,20 +66,21 @@ class NNUEModel:
         seed: int = 0,
         hidden1_width: int = HIDDEN1_WIDTH,
         hidden2_width: int = HIDDEN2_WIDTH,
+        feature_width: int = FEATURE_WIDTH,
     ) -> "NNUEModel":
-        if hidden1_width < 1 or hidden2_width < 1:
-            raise ValueError("hidden layer widths must be positive")
+        if feature_width < 1 or hidden1_width < 1 or hidden2_width < 1:
+            raise ValueError("network widths must be positive")
         generator = np.random.default_rng(seed)
         return cls(
             generator.normal(
                 0.0,
                 0.05,
-                (FEATURE_COUNT, FEATURE_WIDTH),
+                (FEATURE_COUNT, feature_width),
             ).astype(np.float32),
             generator.normal(
                 0.0,
                 0.05,
-                (INPUT_WIDTH, hidden1_width),
+                (2 * feature_width, hidden1_width),
             ).astype(np.float32),
             np.zeros(hidden1_width, dtype=np.float32),
             generator.normal(
@@ -98,17 +99,23 @@ class NNUEModel:
 
     def _validate(self) -> None:
         if (
-            not isinstance(self.hidden1_weights, np.ndarray)
+            not isinstance(self.feature_weights, np.ndarray)
+            or self.feature_weights.ndim != 2
+            or self.feature_weights.shape[0] != FEATURE_COUNT
+            or self.feature_weights.shape[1] < 1
+            or not isinstance(self.hidden1_weights, np.ndarray)
             or self.hidden1_weights.ndim != 2
             or not isinstance(self.hidden2_weights, np.ndarray)
             or self.hidden2_weights.ndim != 2
         ):
-            raise ValueError("hidden weights must be matrices")
+            raise ValueError("network weights must be matrices")
+        self.feature_width = int(self.feature_weights.shape[1])
+        self.input_width = self.feature_width * 2
         self.hidden1_width = int(self.hidden1_weights.shape[1])
         self.hidden2_width = int(self.hidden2_weights.shape[1])
         expected = {
-            "feature_weights": (FEATURE_COUNT, FEATURE_WIDTH),
-            "hidden1_weights": (INPUT_WIDTH, self.hidden1_width),
+            "feature_weights": (FEATURE_COUNT, self.feature_width),
+            "hidden1_weights": (self.input_width, self.hidden1_width),
             "hidden1_bias": (self.hidden1_width,),
             "hidden2_weights": (self.hidden1_width, self.hidden2_width),
             "hidden2_bias": (self.hidden2_width,),
@@ -185,7 +192,7 @@ def _metadata_bytes(model: NNUEModel) -> bytes:
         "feature_version": FEATURE_VERSION,
         "feature_count": FEATURE_COUNT,
         "features_per_perspective": FEATURES_PER_PERSPECTIVE,
-        "feature_width": FEATURE_WIDTH,
+        "feature_width": model.feature_width,
         "hidden1_width": model.hidden1_width,
         "hidden2_width": model.hidden2_width,
         "score_unit": "centipawn",
@@ -253,4 +260,8 @@ def load_model(path: Path) -> NNUEModel:
         raise ValueError("model metadata hidden1 width does not match weights")
     if metadata.get("hidden2_width") != model.hidden2_width:
         raise ValueError("model metadata hidden2 width does not match weights")
+    if metadata.get("feature_width") != model.feature_width:
+        raise ValueError(
+            "model metadata feature width does not match weights"
+        )
     return model.freeze()

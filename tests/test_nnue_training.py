@@ -74,7 +74,14 @@ def objective(model, sample):
 class NNUETrainingTests(unittest.TestCase):
     def test_custom_hidden_widths_roundtrip_and_train(self):
         sample = training_sample()
-        model = NNUEModel.random(19, hidden1_width=24, hidden2_width=40)
+        model = NNUEModel.random(
+            19,
+            hidden1_width=24,
+            hidden2_width=40,
+            feature_width=256,
+        )
+        self.assertEqual(model.feature_width, 256)
+        self.assertEqual(model.input_width, 512)
         self.assertEqual(model.hidden1_width, 24)
         self.assertEqual(model.hidden2_width, 40)
         train_model(
@@ -95,6 +102,8 @@ class NNUETrainingTests(unittest.TestCase):
             path = Path(directory) / "wide.npz"
             save_model(path, model)
             loaded = load_model(path)
+        self.assertEqual(loaded.feature_width, 256)
+        self.assertEqual(loaded.input_width, 512)
         self.assertEqual(loaded.hidden1_width, 24)
         self.assertEqual(loaded.hidden2_width, 40)
         self.assertEqual(

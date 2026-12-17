@@ -222,36 +222,62 @@ def _run_ranking(args) -> int:
     for name, model in models:
         predictions[name] = _predict_model(model, samples)
         fingerprints[name] = model.fingerprint
-    tasks = [
-        (index, sample.position.fen(), args.depth)
-        for index, sample in enumerate(samples)
-    ]
-    scores = [0] * len(samples)
-    nodes = [0] * len(samples)
-    errors = []
-    completed = 0
-    with ProcessPoolExecutor(max_workers=args.workers) as executor:
-        futures = [executor.submit(_depth_scores, task) for task in tasks]
-        for future in as_completed(futures):
-            try:
-                index, score, node_count = future.result()
-            except Exception as exc:
-                errors.append(repr(exc))
-            else:
-                scores[index] = score
-                nodes[index] = node_count
-            completed += 1
-            if completed % 100 == 0 or completed == len(tasks):
-                print(
-                    "depth progress {}/{} errors={}".format(
-                        completed,
-                        len(tasks),
-                        len(errors),
-                    ),
-                    flush=True,
-                )
-    if errors:
-        raise RuntimeError("depth reference failures: {}".format(errors[:3]))
+    reference_source = None
+    if args.reference_report is not None:
+        previous = json.loads(
+            args.reference_report.read_text(encoding="utf-8")
+        )
+        positions = previous.get("positions")
+        if (
+            previous.get("kind") != "depth-ranking-probe"
+            or not isinstance(positions, list)
+            or len(positions) != len(samples)
+            or int(previous.get("reference", {}).get("depth", -1))
+            != args.depth
+            or any(
+                item.get("fen") != sample.position.fen()
+                for item, sample in zip(positions, samples)
+            )
+        ):
+            raise ValueError(
+                "reference report does not match selected positions and depth"
+            )
+        scores = [int(item["reference_score"]) for item in positions]
+        nodes = [int(item.get("reference_nodes", 0)) for item in positions]
+        reference_source = str(args.reference_report)
+    else:
+        tasks = [
+            (index, sample.position.fen(), args.depth)
+            for index, sample in enumerate(samples)
+        ]
+        scores = [0] * len(samples)
+        nodes = [0] * len(samples)
+        errors = []
+        completed = 0
+        with ProcessPoolExecutor(max_workers=args.workers) as executor:
+            futures = [executor.submit(_depth_scores, task) for task in tasks]
+            for future in as_completed(futures):
+                try:
+                    index, score, node_count = future.result()
+                except Exception as exc:
+                    errors.append(repr(exc))
+                else:
+                    scores[index] = score
+                    nodes[index] = node_count
+                completed += 1
+                if completed % 100 == 0 or completed == len(tasks):
+                    print(
+                        "depth progress {}/{} errors={}".format(
+                            completed,
+                            len(tasks),
+                            len(errors),
+                        ),
+                        flush=True,
+                    )
+        if errors:
+            raise RuntimeError(
+                "depth reference failures: {}".format(errors[:3])
+            )
     reference = np.asarray(scores, dtype=np.float64)
     nonmate = np.abs(reference) < MATE_DISTANCE_THRESHOLD
     report = {
@@ -274,6 +300,7 @@ def _run_ranking(args) -> int:
             "mate_threshold": MATE_DISTANCE_THRESHOLD,
             "mate_references": int(np.sum(~nonmate)),
             "total_nodes": int(sum(nodes)),
+            "reused_from": reference_source,
         },
         "predictors": fingerprints,
         "metrics": {
@@ -363,11 +390,12 @@ def _run_overfit(args) -> int:
     if args.initial_model is not None:
         initial = load_model(args.initial_model)
         if (
-            initial.hidden1_width != args.hidden1_width
+            initial.feature_width != args.feature_width
+            or initial.hidden1_width != args.hidden1_width
             or initial.hidden2_width != args.hidden2_width
         ):
             raise ValueError(
-                "initial model hidden widths do not match"
+                "initial model widths do not match"
             )
         model = NNUEModel(**{
             name: np.array(value, dtype=np.float32, copy=True)
@@ -379,6 +407,7 @@ def _run_overfit(args) -> int:
             args.model_seed,
             args.hidden1_width,
             args.hidden2_width,
+            args.feature_width,
         )
         initial_fingerprint = NNUEModel(
             **model.parameters()
@@ -431,8 +460,12 @@ def _run_overfit(args) -> int:
             "label_conflicts": _input_conflict_floor(samples),
             "search_score_min": min(sample.search_score for sample in samples),
             "search_score_max": max(sample.search_score for sample in samples),
+            "search_score_std_cp": float(np.std([
+                sample.search_score for sample in samples
+            ], ddof=1)),
         },
         "model": {
+            "feature_width": args.feature_width,
             "hidden1_width": args.hidden1_width,
             "hidden2_width": args.hidden2_width,
             "parameters": int(sum(
@@ -483,6 +516,7 @@ def _build_parser() -> argparse.ArgumentParser:
     overfit.add_argument("--model-seed", type=int, default=2026)
     overfit.add_argument("--hidden1-width", type=int, default=16)
     overfit.add_argument("--hidden2-width", type=int, default=32)
+    overfit.add_argument("--feature-width", type=int, default=128)
     overfit.add_argument("--initial-model", type=Path)
     overfit.add_argument("--evaluate-every", type=int, default=25)
     overfit.add_argument("--output", type=Path, required=True)
@@ -495,6 +529,7 @@ def _build_parser() -> argparse.ArgumentParser:
     ranking.add_argument("--seed", type=int, default=20261217)
     ranking.add_argument("--depth", type=int, default=6)
     ranking.add_argument("--workers", type=int, default=140)
+    ranking.add_argument("--reference-report", type=Path)
     ranking.add_argument(
         "--model",
         action="append",
