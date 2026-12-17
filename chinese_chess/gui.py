@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import random
 import sys
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
@@ -12,6 +13,7 @@ from .engine_client import EngineClient, EngineEvent
 from .layout import BLACK, BOARD_HEIGHT, BOARD_WIDTH, PIECES_PER_SIDE, RED
 from .notation import ChineseMove, translate_move, translate_move_sequence
 from .openings import Opening, load_single_opening
+from .play_book import DEFAULT_PLAY_BOOK_PATH, PlayBook, PlayBookChoice
 from .position import Move, Position, START_FEN
 from .rules import (
     GAME_REPETITION_LIMIT,
@@ -29,6 +31,8 @@ from .search import MATE_SCORE
 from .layout import iter_bits
 from .sound import SoundBank
 from .sound_wood import SoundBank as WoodSoundBank
+
+_DEFAULT_OPENING_BOOK = object()
 
 CELL_SIZE = 60
 BOARD_LEFT = 55
@@ -284,6 +288,8 @@ class ChessApp:
         sound: Optional[SoundBank] = None,
         sound_style: str = "classic",
         nnue_model: Optional[Path] = None,
+        opening_book_path: object = _DEFAULT_OPENING_BOOK,
+        opening_book: Optional[PlayBook] = None,
     ) -> None:
         pygame.init()
         if APP_ICON_PATH.exists():
@@ -339,6 +345,20 @@ class ChessApp:
         self.running = True
         self.search_depth = DEFAULT_SEARCH_DEPTH
         self.time_limit = DEFAULT_TIME_LIMIT
+        self._opening_book_rng = random.Random()
+        self.opening_book: Optional[PlayBook] = opening_book
+        if self.opening_book is None:
+            requested_book_path = (
+                DEFAULT_PLAY_BOOK_PATH
+                if opening_book_path is _DEFAULT_OPENING_BOOK
+                else opening_book_path
+            )
+            if requested_book_path is not None:
+                try:
+                    self.opening_book = PlayBook.load(Path(requested_book_path))
+                except (OSError, ValueError):
+                    self.opening_book = None
+        self.opening_book_enabled = self.opening_book is not None
 
         self.depth_label_pos = (DEBUG_PANEL_LEFT, 119)
         self.depth_minus_button = pygame.Rect(
@@ -426,13 +446,19 @@ class ChessApp:
         self.load_button = pygame.Rect(
             PANEL_LEFT + 132,
             CONTROL_TOP,
-            82,
+            62,
             CONTROL_HEIGHT,
         )
         self.flip_button = pygame.Rect(
-            self.load_button.right + 8,
+            self.load_button.right + 4,
             CONTROL_TOP,
-            82,
+            62,
+            CONTROL_HEIGHT,
+        )
+        self.opening_book_button = pygame.Rect(
+            self.flip_button.right + 4,
+            CONTROL_TOP,
+            62,
             CONTROL_HEIGHT,
         )
         inner_width = PANEL_RIGHT - 16 - PANEL_LEFT
@@ -828,13 +854,59 @@ class ChessApp:
         return True
 
     def _maybe_start_computer_search(self) -> None:
-        if (
+        while (
             not self.game_over
             and not self.paused
             and not self.awaiting_engine
             and self.side_is_computer[self.position.side]
         ):
+            if self._try_opening_book_move():
+                continue
             self._start_engine_search()
+            return
+
+    def toggle_opening_book(self) -> None:
+        if self.opening_book is not None:
+            self.opening_book_enabled = not self.opening_book_enabled
+
+    def _try_opening_book_move(self) -> bool:
+        if not self.opening_book_enabled or self.opening_book is None:
+            return False
+        choice = self.opening_book.choose(
+            self.history,
+            self.legal_moves,
+            self._opening_book_rng,
+        )
+        if choice is None:
+            return False
+        self._play_opening_book_move(choice)
+        return True
+
+    def _play_opening_book_move(self, choice: PlayBookChoice) -> None:
+        move = choice.move
+        coordinate = move.coordinate()
+        captured_piece = self.position.piece_at(move.to_square)
+        notation = translate_move(self.position, coordinate)
+        self.redo_stack.clear()
+        self.position.push(move)
+        self.rule_history.record_move(
+            self.position,
+            move,
+            captured_piece,
+        )
+        self.history.append(coordinate)
+        self.history_notation.append(notation)
+        self.last_move = move
+        self.selected = None
+        self.selected_targets = []
+        if self._evaluate_after_move():
+            return
+        self.sound.play("capture" if captured_piece is not None else "move")
+        self.status = "开局库：{} · {}/{}".format(
+            notation.text,
+            choice.weight,
+            choice.total_weight,
+        )
 
     def _start_engine_search(self) -> None:
         if self.paused or self.game_over:
@@ -878,34 +950,38 @@ class ChessApp:
 
     def process_engine_events(self) -> None:
         seen = set()
-        for engine in self.engines.values():
+        pending = []
+        for engine in tuple(self.engines.values()):
             if id(engine) in seen:
                 continue
             seen.add(id(engine))
             for event in engine.poll_events():
-                if not self.awaiting_engine:
-                    continue
-                active = self.engines.get(self._active_engine_side)
-                if engine is not active:
-                    continue
-                if (
-                    event.search_id is not None
-                    and event.search_id != self._engine_search_id
-                ):
-                    continue
-                if event.kind == "info":
-                    if self.current_search_trace is not None:
-                        self.current_search_trace.info_lines.append(event.line)
-                    info = _parse_info(event.line)
-                    raw_pv = info.get("pv", [])
-                    if raw_pv:
-                        root = Position.from_fen(self.search_root_fen)
-                        info["pv_cn"] = translate_move_sequence(root, raw_pv)
-                    self.engine_info = info
-                elif event.kind == "error":
-                    self.status = event.line.replace("info string error: ", "")
-                elif event.kind == "bestmove":
-                    self._apply_engine_bestmove(event)
+                pending.append((engine, event))
+
+        for engine, event in pending:
+            if not self.awaiting_engine:
+                continue
+            active = self.engines.get(self._active_engine_side)
+            if engine is not active:
+                continue
+            if (
+                event.search_id is not None
+                and event.search_id != self._engine_search_id
+            ):
+                continue
+            if event.kind == "info":
+                if self.current_search_trace is not None:
+                    self.current_search_trace.info_lines.append(event.line)
+                info = _parse_info(event.line)
+                raw_pv = info.get("pv", [])
+                if raw_pv:
+                    root = Position.from_fen(self.search_root_fen)
+                    info["pv_cn"] = translate_move_sequence(root, raw_pv)
+                self.engine_info = info
+            elif event.kind == "error":
+                self.status = event.line.replace("info string error: ", "")
+            elif event.kind == "bestmove":
+                self._apply_engine_bestmove(event)
 
     def _finish_current_search(self, event: EngineEvent) -> None:
         if self.current_search_trace is None:
@@ -1029,7 +1105,7 @@ class ChessApp:
         self.nnue_model = model_path if mode == "nnue" else self.nnue_model
         if restart_search:
             self._cancel_current_search()
-            self._start_engine_search()
+            self._maybe_start_computer_search()
         elif not self.game_over:
             self.status = ""
 
@@ -1136,6 +1212,9 @@ class ChessApp:
                 return
             if self.flip_button.collidepoint(event.pos):
                 self.toggle_board()
+                return
+            if self.opening_book_button.collidepoint(event.pos):
+                self.toggle_opening_book()
                 return
             if (
                 not self.history_follow_latest
@@ -1510,6 +1589,12 @@ class ChessApp:
             self.flip_button,
             "翻转",
             selected=self.board_flipped,
+        )
+        self._draw_button(
+            self.opening_book_button,
+            "开局库",
+            enabled=self.opening_book is not None,
+            selected=self.opening_book_enabled,
         )
         self._draw_sound_control()
         self._draw_seat_cards()
@@ -2124,7 +2209,7 @@ class ChessApp:
                 self.clock.tick(60)
         finally:
             seen = set()
-            for engine in self.engines.values():
+            for engine in tuple(self.engines.values()):
                 if id(engine) in seen:
                     continue
                 seen.add(id(engine))

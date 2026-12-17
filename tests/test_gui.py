@@ -26,6 +26,7 @@ from chinese_chess.layout import BLACK, BOARD_WIDTH, RED
 from chinese_chess.engine_client import EngineEvent
 from chinese_chess.notation import ChineseMove
 from chinese_chess.openings import load_single_opening, opening_position
+from chinese_chess.play_book import PlayBook
 from chinese_chess.position import START_FEN
 
 
@@ -73,6 +74,14 @@ class FakeEngine:
 
 
 class GuiTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        book_path = Path(directory.name) / "unavailable-book.json"
+        default_path = patch("chinese_chess.gui.DEFAULT_PLAY_BOOK_PATH", book_path)
+        default_path.start()
+        self.addCleanup(default_path.stop)
+
     def test_app_icon_asset_is_available(self):
         self.assertTrue(APP_ICON_PATH.exists())
         self.assertTrue((APP_ICON_PATH.parent / "app-icon.ico").exists())
@@ -107,6 +116,134 @@ class GuiTests(unittest.TestCase):
             app.draw()
         finally:
             app.engine.close()
+
+    def test_opening_book_move_bypasses_engine_search(self):
+        book = PlayBook.from_entries(
+            {"h2e2": {"b9c7": 2}}
+        )
+        engine = FakeEngine()
+        app = ChessApp(
+            engine,
+            show_window=False,
+            opening_book=book,
+        )
+        try:
+            app.handle_square_click(2, 7)
+            app.handle_square_click(2, 4)
+
+            self.assertEqual(app.history, ["h2e2", "b9c7"])
+            self.assertEqual(engine.started, [])
+            self.assertFalse(app.awaiting_engine)
+        finally:
+            app.engine.close()
+
+    def test_disabling_opening_book_restores_engine_search(self):
+        book = PlayBook.from_entries({"h2e2": {"b9c7": 1}})
+        engine = FakeEngine()
+        app = ChessApp(
+            engine,
+            show_window=False,
+            opening_book=book,
+        )
+        try:
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN,
+                    button=1,
+                    pos=app.opening_book_button.center,
+                )
+            )
+            self.assertFalse(app.opening_book_enabled)
+            app.handle_square_click(2, 7)
+            app.handle_square_click(2, 4)
+
+            self.assertEqual(app.history, ["h2e2"])
+            self.assertEqual(len(engine.started), 1)
+            self.assertTrue(app.awaiting_engine)
+        finally:
+            app.engine.close()
+
+    def test_opening_book_miss_falls_back_to_search(self):
+        book = PlayBook.from_entries({"h2e2": {"b9c7": 1}})
+        engine = FakeEngine()
+        app = ChessApp(
+            engine,
+            show_window=False,
+            opening_book=book,
+        )
+        try:
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+
+            self.assertEqual(app.history, ["e3e4"])
+            self.assertEqual(len(engine.started), 1)
+            self.assertTrue(app.awaiting_engine)
+        finally:
+            app.engine.close()
+
+    def test_consecutive_book_moves_advance_until_search_is_needed(self):
+        book = PlayBook.from_entries(
+            {
+                "": {"h2e2": 1},
+                "h2e2": {"b9c7": 1},
+                "h2e2 b9c7": {"h0g2": 1},
+            }
+        )
+        engine = FakeEngine()
+        app = ChessApp(
+            engine,
+            show_window=False,
+            opening_book=book,
+        )
+        try:
+            app.set_side_controller(RED, True)
+
+            self.assertEqual(app.history, ["h2e2", "b9c7", "h0g2"])
+            self.assertEqual(len(engine.started), 1)
+            self.assertTrue(app.awaiting_engine)
+            self.assertEqual(app.search_side, BLACK)
+        finally:
+            app.engine.close()
+
+    def test_two_computers_continue_after_engine_event(self):
+        engines = []
+
+        def make_engine(*_args, **_kwargs):
+            engine = FakeEngine()
+            engines.append(engine)
+            return engine
+
+        book = PlayBook.from_entries({"": {"h2e2": 1}})
+        with patch(
+            "chinese_chess.gui.EngineClient",
+            side_effect=make_engine,
+        ):
+            app = ChessApp(
+                show_window=False,
+                opening_book=book,
+            )
+            try:
+                app.set_side_controller(RED, True)
+                self.assertEqual(app.history, ["h2e2"])
+                self.assertTrue(engines)
+
+                engines[0].events.append(
+                    EngineEvent("bestmove", "bestmove b9c7")
+                )
+                app.process_engine_events()
+
+                self.assertEqual(app.history, ["h2e2", "b9c7"])
+                self.assertTrue(app.awaiting_engine)
+                self.assertTrue(
+                    any(
+                        engine.started
+                        and engine.started[-1][0] == ("h2e2", "b9c7")
+                        for engine in engines
+                    )
+                )
+            finally:
+                for engine in engines:
+                    engine.close()
 
     def test_reset_restores_initial_position(self):
         engine = FakeEngine()
