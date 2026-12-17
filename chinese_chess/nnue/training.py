@@ -130,17 +130,18 @@ def loss_and_output_gradient(
     score: float,
     outcome: int,
     search_score: int,
+    outcome_loss_weight: float = OUTCOME_LOSS_WEIGHT,
 ) -> Tuple[float, float]:
     loss = 0.0
     gradient = 0.0
-    if outcome != 0:
+    if outcome != 0 and outcome_loss_weight > 0.0:
         signed_margin = outcome * score / OUTCOME_SCALE_CP
-        loss += OUTCOME_LOSS_WEIGHT * float(
+        loss += outcome_loss_weight * float(
             np.logaddexp(0.0, -signed_margin)
         )
         probability = _sigmoid(signed_margin)
         gradient += (
-            OUTCOME_LOSS_WEIGHT
+            outcome_loss_weight
             * -outcome
             * (1.0 - probability)
             / OUTCOME_SCALE_CP
@@ -161,6 +162,7 @@ def accumulate_sample_gradients(
     model: NNUEModel,
     sample: TrainingSample,
     gradients: Dict[str, np.ndarray],
+    outcome_loss_weight: float = OUTCOME_LOSS_WEIGHT,
 ) -> float:
     accumulators = full_accumulators(
         model.feature_weights,
@@ -171,6 +173,7 @@ def accumulate_sample_gradients(
         forward.score,
         sample.outcome,
         sample.search_score,
+        outcome_loss_weight,
     )
 
     gradients["output_bias"][0] += output_gradient
@@ -297,6 +300,7 @@ class AdamOptimizer:
 def evaluate_samples(
     model: NNUEModel,
     samples: Sequence[TrainingSample],
+    outcome_loss_weight: float = OUTCOME_LOSS_WEIGHT,
 ) -> dict:
     total_loss = 0.0
     outcome_loss = 0.0
@@ -315,12 +319,13 @@ def evaluate_samples(
             score,
             sample.outcome,
             sample.search_score,
+            outcome_loss_weight,
         )
         total_loss += loss
         if sample.outcome != 0:
             outcome_count += 1
             signed = sample.outcome * score / OUTCOME_SCALE_CP
-            outcome_loss += OUTCOME_LOSS_WEIGHT * float(
+            outcome_loss += outcome_loss_weight * float(
                 np.logaddexp(0.0, -signed)
             )
             if (score > 0.0) == (sample.outcome > 0):
@@ -363,6 +368,7 @@ class TrainingSession:
         best_epoch: Optional[int] = None,
         best_model_parameters: Optional[Dict[str, np.ndarray]] = None,
         epochs_without_improvement: int = 0,
+        outcome_loss_weight: float = OUTCOME_LOSS_WEIGHT,
     ) -> None:
         self.model = model
         self.optimizer = optimizer
@@ -380,6 +386,7 @@ class TrainingSession:
             else None
         )
         self.epochs_without_improvement = epochs_without_improvement
+        self.outcome_loss_weight = outcome_loss_weight
 
     @classmethod
     def new(
@@ -387,11 +394,13 @@ class TrainingSession:
         model: NNUEModel,
         learning_rate: float = DEFAULT_LEARNING_RATE,
         seed: int = 0,
+        outcome_loss_weight: float = OUTCOME_LOSS_WEIGHT,
     ) -> "TrainingSession":
         return cls(
             model,
             AdamOptimizer(model, learning_rate),
             np.random.default_rng(seed),
+            outcome_loss_weight=outcome_loss_weight,
         )
 
 
@@ -429,6 +438,7 @@ def run_training_session(
                     model,
                     train_samples[int(index)],
                     gradients,
+                    session.outcome_loss_weight,
                 )
             for gradient in gradients.values():
                 gradient /= len(batch_indices)
@@ -440,10 +450,12 @@ def run_training_session(
             "train_post_epoch": evaluate_samples(
                 model,
                 train_samples,
+                session.outcome_loss_weight,
             ),
             "validation": evaluate_samples(
                 model,
                 validation_samples,
+                session.outcome_loss_weight,
             ),
         }
         validation_loss = record["validation"]["total_loss"]
@@ -489,10 +501,16 @@ def train_model(
     batch_size: int = DEFAULT_BATCH_SIZE,
     learning_rate: float = DEFAULT_LEARNING_RATE,
     seed: int = 0,
+    outcome_loss_weight: float = OUTCOME_LOSS_WEIGHT,
 ) -> List[dict]:
     if epochs < 1 or learning_rate <= 0.0:
         raise ValueError("invalid training parameters")
-    session = TrainingSession.new(model, learning_rate, seed)
+    session = TrainingSession.new(
+        model,
+        learning_rate,
+        seed,
+        outcome_loss_weight,
+    )
     return run_training_session(
         session,
         train_samples,
@@ -602,6 +620,7 @@ def save_checkpoint(
         "batch_size": checkpoint.batch_size,
         "learning_rate": checkpoint.learning_rate,
         "seed": checkpoint.seed,
+        "outcome_loss_weight": session.outcome_loss_weight,
         "optimizer_step": session.optimizer.step_number,
         "rng_state": session.random.bit_generator.state,
         "history": session.history,
@@ -675,6 +694,11 @@ def load_checkpoint(path: Path) -> TrainingCheckpoint:
             )
         model = NNUEModel(**model_arrays)
         learning_rate = float(metadata["learning_rate"])
+        outcome_loss_weight = float(
+            metadata.get("outcome_loss_weight", OUTCOME_LOSS_WEIGHT)
+        )
+        if not math.isfinite(outcome_loss_weight) or outcome_loss_weight < 0.0:
+            raise ValueError("invalid checkpoint outcome loss weight")
         optimizer = AdamOptimizer(model, learning_rate)
         first_moment = {}
         second_moment = {}
@@ -723,6 +747,7 @@ def load_checkpoint(path: Path) -> TrainingCheckpoint:
         ),
         best_parameters,
         int(metadata.get("epochs_without_improvement", 0)),
+        outcome_loss_weight,
     )
     datasets = tuple(
         DatasetFingerprint(
@@ -761,6 +786,13 @@ def _positive_float(value: str) -> float:
     return parsed
 
 
+def _nonnegative_float(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed) or parsed < 0.0:
+        raise argparse.ArgumentTypeError("must be nonnegative and finite")
+    return parsed
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Train a small NNUE model")
     parser.add_argument("--data", type=Path, action="append", required=True)
@@ -796,6 +828,11 @@ def _build_parser() -> argparse.ArgumentParser:
         type=_positive_float,
     )
     parser.add_argument("--seed", type=int)
+    parser.add_argument(
+        "--outcome-loss-weight",
+        type=_nonnegative_float,
+        help="weight of the game-result logistic term (default 1.0)",
+    )
     parser.add_argument(
         "--hidden1-width",
         type=_positive_int,
@@ -859,6 +896,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             seed = loaded.seed
             batch_size = loaded.batch_size
             learning_rate = loaded.learning_rate
+            outcome_loss_weight = loaded.session.outcome_loss_weight
             patience = loaded.patience
             target_epochs = (
                 args.epochs
@@ -903,6 +941,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     )
                 )
             if (
+                args.outcome_loss_weight is not None
+                and args.outcome_loss_weight != outcome_loss_weight
+            ):
+                raise ValueError(
+                    (
+                        "resume outcome loss weight mismatch: "
+                        "expected {}, got {}"
+                    ).format(
+                        outcome_loss_weight,
+                        args.outcome_loss_weight,
+                    )
+                )
+            if (
                 args.hidden1_width != loaded.session.model.hidden1_width
                 or args.hidden2_width != loaded.session.model.hidden2_width
             ):
@@ -932,6 +983,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 if args.learning_rate is not None
                 else DEFAULT_LEARNING_RATE
             )
+            outcome_loss_weight = (
+                args.outcome_loss_weight
+                if args.outcome_loss_weight is not None
+                else OUTCOME_LOSS_WEIGHT
+            )
             target_epochs = (
                 args.epochs
                 if args.epochs is not None
@@ -948,6 +1004,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 ),
                 learning_rate,
                 seed,
+                outcome_loss_weight,
             )
 
         checkpoint = TrainingCheckpoint(
@@ -999,6 +1056,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "completed_epoch": session.completed_epoch,
                 "best_validation_loss": session.best_validation_loss,
                 "best_epoch": session.best_epoch,
+                "outcome_loss_weight": session.outcome_loss_weight,
+                "score_loss_weight": SCORE_LOSS_WEIGHT,
                 "patience": patience,
                 "epochs_without_improvement": (
                     session.epochs_without_improvement

@@ -153,6 +153,21 @@ class NNUETrainingTests(unittest.TestCase):
         self.assertEqual(len(history), 5)
         self.assertLess(after, before)
 
+    def test_zero_outcome_weight_uses_only_search_score(self):
+        score = 123.0
+        search_score = 500
+        expected_loss = 0.25 * ((score - search_score) / 400.0) ** 2
+        expected_gradient = 0.5 * (score - search_score) / (400.0 ** 2)
+        for outcome in (-1, 0, 1):
+            loss, gradient = loss_and_output_gradient(
+                score,
+                outcome,
+                search_score,
+                outcome_loss_weight=0.0,
+            )
+            self.assertAlmostEqual(loss, expected_loss)
+            self.assertAlmostEqual(gradient, expected_gradient)
+
     def test_early_stopping_keeps_the_best_epoch_immediately(self):
         train_sample = training_sample(300, 1)
         conflicting_validation = training_sample(-300, -1)
@@ -485,6 +500,8 @@ class NNUETrainingTests(unittest.TestCase):
                         "0.002",
                         "--seed",
                         "3",
+                        "--outcome-loss-weight",
+                        "0",
                         "--save-every",
                         "1",
                         "--allow-small-validation",
@@ -497,6 +514,7 @@ class NNUETrainingTests(unittest.TestCase):
             self.assertEqual(saved.session.completed_epoch, 2)
             self.assertEqual(saved.session.optimizer.step_number, 2)
             self.assertEqual(saved.patience, 5)
+            self.assertEqual(saved.session.outcome_loss_weight, 0.0)
             self.assertIsNotNone(saved.session.best_epoch)
             self.assertTrue(output.exists())
             self.assertTrue(best_output.exists())
@@ -524,6 +542,7 @@ class NNUETrainingTests(unittest.TestCase):
             self.assertEqual(resumed.session.completed_epoch, 3)
             self.assertEqual(resumed.session.optimizer.step_number, 3)
             self.assertEqual(resumed.patience, 5)
+            self.assertEqual(resumed.session.outcome_loss_weight, 0.0)
 
             with redirect_stderr(io.StringIO()):
                 mismatch = main(
@@ -544,6 +563,24 @@ class NNUETrainingTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(mismatch, 2)
+
+            with redirect_stderr(io.StringIO()):
+                weight_mismatch = main(
+                    [
+                        "--data",
+                        str(data_path),
+                        "--validation-data",
+                        str(validation_path),
+                        "--resume",
+                        str(checkpoint),
+                        "--output",
+                        str(output),
+                        "--outcome-loss-weight",
+                        "1",
+                        "--allow-small-validation",
+                    ]
+                )
+            self.assertEqual(weight_mismatch, 2)
 
     def test_resume_matches_with_explicit_single_thread_blas(self):
         train_sample = training_sample(300, 1)
