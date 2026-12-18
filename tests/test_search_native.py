@@ -1,0 +1,172 @@
+import unittest
+from time import perf_counter
+
+from chinese_chess.benchmark import BENCHMARK_CASES
+from chinese_chess.nnue import NNUEModel, NNUEEvaluator
+from chinese_chess.position import Position, START_FEN
+from chinese_chess.rules import RuleHistory
+from chinese_chess.search import native_search_available, search
+from tests.rule_cases import RULE_CASES
+
+
+class SearchBackendFallbackTests(unittest.TestCase):
+    def test_python_backend_is_always_available(self):
+        position = Position.from_fen(START_FEN)
+        result = search(position, 2, backend="python")
+
+        self.assertEqual(result.depth, 2)
+        self.assertIsNotNone(result.best_move)
+
+    def test_auto_supports_iteration_callbacks(self):
+        position = Position.from_fen(START_FEN)
+        observed = []
+        result = search(
+            position,
+            2,
+            on_iteration=observed.append,
+            backend="auto",
+        )
+        expected = search(position, 2, backend="python")
+
+        self.assertEqual(result, expected)
+        self.assertEqual([item.depth for item in observed], [1, 2])
+
+    def test_auto_falls_back_for_nnue_evaluator(self):
+        position = Position.from_fen(START_FEN)
+        evaluator = NNUEEvaluator(NNUEModel.random(17))
+        result = search(position, 2, evaluator=evaluator, backend="auto")
+        expected = search(
+            position,
+            2,
+            evaluator=evaluator,
+            backend="python",
+        )
+
+        self.assertEqual(result, expected)
+
+
+@unittest.skipUnless(
+    native_search_available(),
+    "optional native search extension is not built",
+)
+class NativeSearchParityTests(unittest.TestCase):
+    def assert_same_search(self, position, depth, **options):
+        expected = search(position, depth, backend="python", **options)
+        actual = search(position, depth, backend="native", **options)
+        self.assertEqual(actual, expected)
+
+    def test_representative_positions_match_python(self):
+        for case in BENCHMARK_CASES:
+            with self.subTest(case=case.name):
+                self.assert_same_search(
+                    Position.from_fen(case.fen),
+                    case.depth,
+                )
+
+    def test_depth_six_middlegame_matches_python(self):
+        self.assert_same_search(
+            Position.from_fen(
+                "CRH1k1e2/3ca4/4ea3/9/2hr5/9/9/4E4/4A4/4KA3 w - - 0 1"
+            ),
+            6,
+        )
+
+    def test_node_limits_match_python(self):
+        position = Position.from_fen(START_FEN)
+        for limit in (1, 100, 1_000, 5_000):
+            with self.subTest(limit=limit):
+                self.assert_same_search(
+                    position,
+                    5,
+                    node_limit=limit,
+                )
+
+    def test_rule_histories_match_python(self):
+        names = (
+            "single_long_check_on_search_repetition",
+            "mutual_long_check_on_search_repetition",
+            "unclassified_chase_is_simplified_repetition_draw",
+            "synthetic_neutral_repetition",
+            "synthetic_natural_limit",
+        )
+        by_name = {case.name: case for case in RULE_CASES}
+        for name in names:
+            case = by_name[name]
+            history = RuleHistory.from_fen(case.fen, case.moves)
+            position = history.rebuild_position()
+            with self.subTest(case=name):
+                self.assert_same_search(
+                    position,
+                    2,
+                    rule_history=history,
+                )
+
+    def test_deadline_returns_a_legal_fallback(self):
+        position = Position.from_fen(START_FEN)
+        result = search(
+            position,
+            64,
+            deadline=perf_counter() - 1.0,
+            backend="native",
+        )
+
+        self.assertEqual(result.depth, 0)
+        self.assertIn(result.best_move, position.legal_moves())
+
+    def test_running_deadline_interrupts_search(self):
+        position = Position.from_fen(START_FEN)
+        result = search(
+            position,
+            64,
+            deadline=perf_counter() + 0.01,
+            backend="native",
+        )
+
+        self.assertLess(result.depth, 64)
+        self.assertIn(result.best_move, position.legal_moves())
+
+    def test_stop_callback_interrupts_search(self):
+        position = Position.from_fen(START_FEN)
+        checks = [0]
+
+        def stop_requested():
+            checks[0] += 1
+            return checks[0] >= 2
+
+        result = search(
+            position,
+            64,
+            stop_requested=stop_requested,
+            backend="native",
+        )
+
+        self.assertLess(result.depth, 64)
+        self.assertIn(result.best_move, position.legal_moves())
+
+    def test_iteration_callback_reports_progress(self):
+        position = Position.from_fen(START_FEN)
+        observed = []
+        result = search(
+            position,
+            2,
+            on_iteration=observed.append,
+            backend="native",
+        )
+        expected = search(position, 2, backend="python")
+
+        self.assertEqual(result, expected)
+        self.assertEqual([item.depth for item in observed], [1, 2])
+
+    def test_explicit_native_rejects_nnue_until_supported(self):
+        position = Position.from_fen(START_FEN)
+        with self.assertRaises(RuntimeError):
+            search(
+                position,
+                1,
+                evaluator=NNUEEvaluator(NNUEModel.random(1)),
+                backend="native",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

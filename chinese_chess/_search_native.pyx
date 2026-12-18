@@ -1,0 +1,2011 @@
+# cython: language_level=3
+
+from libc.stdint cimport int8_t, int16_t, int32_t, int64_t, uint8_t, uint32_t, uint64_t
+from libc.stdlib cimport calloc, free
+from cpython.ref cimport PyObject
+
+from .position import Move
+from time import perf_counter as _python_perf_counter
+
+
+cdef extern from *:
+    """
+    #include <stdint.h>
+    #if defined(_MSC_VER)
+    #include <intrin.h>
+    static inline int cc_ctz64(uint64_t value) {
+        unsigned long index = 0;
+        _BitScanForward64(&index, value);
+        return (int)index;
+    }
+    static inline int cc_msb64(uint64_t value) {
+        unsigned long index = 0;
+        _BitScanReverse64(&index, value);
+        return (int)index;
+    }
+    #else
+    static inline int cc_ctz64(uint64_t value) {
+        return __builtin_ctzll(value);
+    }
+    static inline int cc_msb64(uint64_t value) {
+        return 63 - __builtin_clzll(value);
+    }
+    #endif
+    """
+    int cc_ctz64(uint64_t value) noexcept nogil
+    int cc_msb64(uint64_t value) noexcept nogil
+
+
+cdef extern from "Python.h":
+    PyObject* PyObject_CallNoArgs(PyObject* callable) noexcept
+    int PyObject_IsTrue(PyObject* value) noexcept
+    double PyFloat_AsDouble(PyObject* value) noexcept
+    void Py_DECREF(PyObject* value) noexcept
+    void PyErr_Clear() noexcept
+
+
+cdef enum:
+    RED = 0
+    BLACK = 1
+    KING = 0
+    ADVISOR = 1
+    ELEPHANT = 2
+    HORSE = 3
+    ROOK = 4
+    CANNON = 5
+    PAWN = 6
+    PIECES_PER_SIDE = 7
+    PIECE_TYPE_COUNT = 14
+    SQUARE_COUNT = 90
+    BOARD_WIDTH = 9
+    BOARD_HEIGHT = 10
+    MAX_MOVES = 160
+    MAX_PLY = 256
+    MAX_HISTORY = 512
+    OCC_SIZE = 1024
+    OCC_MASK = OCC_SIZE - 1
+    TT_SIZE = 1 << 18
+    TT_MASK = TT_SIZE - 1
+    MATE_SCORE = 1_000_000
+    INFINITY = 2_000_000
+    MAX_HISTORY_SCORE = 10_000
+    ROOT_MOVE_BONUS = 2_000_000
+    TT_MOVE_BONUS = 1_500_000
+    CAPTURE_BONUS = 1_000_000
+    KILLER_BONUS_0 = 900_000
+    KILLER_BONUS_1 = 800_000
+    MAX_QUIESCENCE_PLY = 8
+    NULL_MOVE_MIN_DEPTH = 4
+    NULL_MOVE_REDUCTION = 2
+    MAX_EXTENSIONS_PER_LINE = 1
+    LATE_MOVE_REDUCTION_MIN_DEPTH = 4
+    LATE_MOVE_REDUCTION_MIN_INDEX = 4
+    LATE_MOVE_REDUCTION_PLIES = 1
+    MATE_DISTANCE_THRESHOLD = 999_000
+    TT_EXACT = 0
+    TT_LOWER = 1
+    TT_UPPER = 2
+    SEARCH_REPETITION_LIMIT = 2
+    NATURAL_LIMIT_PLIES = 120
+    RULE_CRITICAL_PLIES = 100
+    OCC_EMPTY = 0
+    OCC_ACTIVE = 1
+    OCC_DELETED = 2
+    NO_MOVE = -1
+    NO_SQUARE = -1
+
+
+cdef uint64_t KING_TARGETS[2][SQUARE_COUNT][2]
+cdef uint64_t ADVISOR_TARGETS[2][SQUARE_COUNT][2]
+cdef uint64_t PAWN_TARGETS[2][SQUARE_COUNT][2]
+cdef uint64_t KING_ATTACKERS[2][SQUARE_COUNT][2]
+cdef uint64_t ADVISOR_ATTACKERS[2][SQUARE_COUNT][2]
+cdef uint64_t PAWN_ATTACKERS[2][SQUARE_COUNT][2]
+cdef uint8_t ELEPHANT_COUNT[2][SQUARE_COUNT]
+cdef uint8_t ELEPHANT_TARGET[2][SQUARE_COUNT][4]
+cdef uint8_t ELEPHANT_BLOCKER[2][SQUARE_COUNT][4]
+cdef uint8_t HORSE_COUNT[2][SQUARE_COUNT]
+cdef uint8_t HORSE_TARGET[2][SQUARE_COUNT][8]
+cdef uint8_t HORSE_BLOCKER[2][SQUARE_COUNT][8]
+cdef uint8_t ELEPHANT_ATTACKER_COUNT[2][SQUARE_COUNT]
+cdef uint8_t ELEPHANT_ATTACKER_SOURCE[2][SQUARE_COUNT][4]
+cdef uint8_t ELEPHANT_ATTACKER_BLOCKER[2][SQUARE_COUNT][4]
+cdef uint8_t HORSE_ATTACKER_COUNT[2][SQUARE_COUNT]
+cdef uint8_t HORSE_ATTACKER_SOURCE[2][SQUARE_COUNT][8]
+cdef uint8_t HORSE_ATTACKER_BLOCKER[2][SQUARE_COUNT][8]
+cdef uint8_t RAY_COUNT[SQUARE_COUNT][4]
+cdef uint8_t RAY_SQUARE[SQUARE_COUNT][4][9]
+cdef int32_t PIECE_SQUARE[SQUARE_COUNT][PIECE_TYPE_COUNT]
+cdef int32_t PIECE_VALUE[PIECES_PER_SIDE]
+cdef uint64_t ZOBRIST_PIECE[PIECE_TYPE_COUNT][SQUARE_COUNT]
+cdef uint64_t ZOBRIST_SIDE = 0
+
+
+ctypedef struct Board:
+    uint64_t pieces[PIECE_TYPE_COUNT][2]
+    uint64_t color_mask[2][2]
+    uint64_t hash
+    int8_t square_piece[SQUARE_COUNT]
+    int32_t halfmove_clock
+    int32_t fullmove_number
+    int8_t side
+
+
+ctypedef struct Undo:
+    int32_t move
+    int8_t captured
+    int8_t side
+    int32_t halfmove_clock
+    int32_t fullmove_number
+    uint64_t hash
+
+
+ctypedef struct RuleState:
+    uint64_t root_hash
+    int8_t root_side
+    uint64_t root_pieces[PIECE_TYPE_COUNT][2]
+    int32_t entry_count
+    int32_t active_start
+    int32_t capture_age
+    int32_t capture_age_before[MAX_HISTORY]
+    int32_t restore_active_start[MAX_HISTORY]
+    int32_t entry_move[MAX_HISTORY]
+    int8_t entry_mover[MAX_HISTORY]
+    int8_t entry_gave_check[MAX_HISTORY]
+    uint64_t entry_hash[MAX_HISTORY]
+    int8_t entry_side[MAX_HISTORY]
+    uint64_t entry_pieces[MAX_HISTORY * PIECE_TYPE_COUNT * 2]
+    uint8_t occ_state[OCC_SIZE]
+    uint64_t occ_hash[OCC_SIZE]
+    int8_t occ_side[OCC_SIZE]
+    uint64_t occ_pieces[OCC_SIZE * PIECE_TYPE_COUNT * 2]
+    int32_t occ_count[OCC_SIZE]
+    int32_t occ_deleted
+
+
+ctypedef struct TTEntry:
+    uint64_t key
+    int32_t score
+    int32_t depth
+    int32_t extensions_left
+    int32_t recapture_square
+    uint32_t best_move
+    int32_t bound
+
+
+ctypedef struct Search:
+    Board board
+    RuleState rule
+    int64_t nodes
+    int64_t node_limit
+    double deadline
+    PyObject* stop_callback
+    PyObject* perf_counter_func
+    bint has_deadline
+    int32_t callback_error
+    int32_t stopped
+    int32_t overflow
+    int32_t history_scores[PIECE_TYPE_COUNT * SQUARE_COUNT]
+    int32_t killers[MAX_PLY][2]
+    uint64_t cycle_path[MAX_PLY]
+    int32_t pv[MAX_PLY][MAX_PLY]
+    int16_t pv_len[MAX_PLY]
+    uint64_t* tt_key
+    int32_t* tt_score
+    uint32_t* tt_move
+    int16_t* tt_depth
+    uint8_t* tt_meta
+    uint8_t* tt_recapture
+
+
+cdef inline int32_t encode_move(int piece, int from_square, int to_square) noexcept nogil:
+    return (piece << 14) | (from_square << 7) | to_square
+
+
+cdef inline int move_piece(int32_t move) noexcept nogil:
+    return move >> 14
+
+
+cdef inline int move_from(int32_t move) noexcept nogil:
+    return (move >> 7) & 127
+
+
+cdef inline int move_to(int32_t move) noexcept nogil:
+    return move & 127
+
+
+cdef inline int move_index(int32_t move) noexcept nogil:
+    if move < 0:
+        return -1
+    return move
+
+
+def _initialize_tables():
+    global ZOBRIST_SIDE
+    cdef int color
+    cdef int source
+    cdef int target
+    cdef int index
+    cdef int entry
+    cdef int direction
+    cdef int ray_index
+    cdef int piece
+    cdef int square_index
+    cdef object item
+    cdef object mask_value
+
+    from . import evaluation as evaluation_module
+    from . import layout as layout_module
+    from . import position as position_module
+
+    for color in range(2):
+        for source in range(SQUARE_COUNT):
+            mask_value = layout_module.KING_TARGETS[color][source]
+            KING_TARGETS[color][source][0] = <uint64_t>(mask_value & 0xFFFFFFFFFFFFFFFF)
+            KING_TARGETS[color][source][1] = <uint64_t>(mask_value >> 64)
+            mask_value = layout_module.ADVISOR_TARGETS[color][source]
+            ADVISOR_TARGETS[color][source][0] = <uint64_t>(mask_value & 0xFFFFFFFFFFFFFFFF)
+            ADVISOR_TARGETS[color][source][1] = <uint64_t>(mask_value >> 64)
+            mask_value = layout_module.PAWN_TARGETS[color][source]
+            PAWN_TARGETS[color][source][0] = <uint64_t>(mask_value & 0xFFFFFFFFFFFFFFFF)
+            PAWN_TARGETS[color][source][1] = <uint64_t>(mask_value >> 64)
+            mask_value = layout_module.KING_ATTACKERS[color][source]
+            KING_ATTACKERS[color][source][0] = <uint64_t>(mask_value & 0xFFFFFFFFFFFFFFFF)
+            KING_ATTACKERS[color][source][1] = <uint64_t>(mask_value >> 64)
+            mask_value = layout_module.ADVISOR_ATTACKERS[color][source]
+            ADVISOR_ATTACKERS[color][source][0] = <uint64_t>(mask_value & 0xFFFFFFFFFFFFFFFF)
+            ADVISOR_ATTACKERS[color][source][1] = <uint64_t>(mask_value >> 64)
+            mask_value = layout_module.PAWN_ATTACKERS[color][source]
+            PAWN_ATTACKERS[color][source][0] = <uint64_t>(mask_value & 0xFFFFFFFFFFFFFFFF)
+            PAWN_ATTACKERS[color][source][1] = <uint64_t>(mask_value >> 64)
+
+            entries = layout_module.ELEPHANT_TARGETS[color][source]
+            ELEPHANT_COUNT[color][source] = len(entries)
+            for entry in range(len(entries)):
+                item = entries[entry]
+                ELEPHANT_TARGET[color][source][entry] = item.target
+                ELEPHANT_BLOCKER[color][source][entry] = item.blocker
+
+            entries = layout_module.HORSE_TARGETS[color][source]
+            HORSE_COUNT[color][source] = len(entries)
+            for entry in range(len(entries)):
+                item = entries[entry]
+                HORSE_TARGET[color][source][entry] = item.target
+                HORSE_BLOCKER[color][source][entry] = item.blocker
+
+            entries = layout_module.ELEPHANT_ATTACKERS[color][source]
+            ELEPHANT_ATTACKER_COUNT[color][source] = len(entries)
+            for entry in range(len(entries)):
+                item = entries[entry]
+                ELEPHANT_ATTACKER_SOURCE[color][source][entry] = item.target
+                ELEPHANT_ATTACKER_BLOCKER[color][source][entry] = item.blocker
+
+            entries = layout_module.HORSE_ATTACKERS[color][source]
+            HORSE_ATTACKER_COUNT[color][source] = len(entries)
+            for entry in range(len(entries)):
+                item = entries[entry]
+                HORSE_ATTACKER_SOURCE[color][source][entry] = item.target
+                HORSE_ATTACKER_BLOCKER[color][source][entry] = item.blocker
+
+    for source in range(SQUARE_COUNT):
+        rays = layout_module.RAYS[source]
+        for direction in range(4):
+            ray = rays[direction]
+            RAY_COUNT[source][direction] = len(ray)
+            for ray_index in range(len(ray)):
+                RAY_SQUARE[source][direction][ray_index] = ray[ray_index]
+
+    for piece in range(PIECE_TYPE_COUNT):
+        for square_index in range(SQUARE_COUNT):
+            PIECE_SQUARE[square_index][piece] = evaluation_module.PIECE_SQUARE_VALUES[piece][square_index]
+            ZOBRIST_PIECE[piece][square_index] = <uint64_t>(
+                position_module.ZOBRIST_PIECE_KEYS[piece][square_index]
+                & 0xFFFFFFFFFFFFFFFF
+            )
+
+    for piece in range(PIECES_PER_SIDE):
+        PIECE_VALUE[piece] = evaluation_module.PIECE_VALUES[piece]
+    ZOBRIST_SIDE = <uint64_t>(
+        position_module.ZOBRIST_SIDE_KEY & 0xFFFFFFFFFFFFFFFF
+    )
+
+
+cdef inline void clear_pv(Search* search, int ply) noexcept nogil:
+    search.pv_len[ply] = 0
+
+
+cdef inline void update_pv(Search* search, int ply, int32_t move) noexcept nogil:
+    cdef int child_len = search.pv_len[ply + 1]
+    cdef int index
+    search.pv[ply][0] = move
+    for index in range(child_len):
+        search.pv[ply][index + 1] = search.pv[ply + 1][index]
+    search.pv_len[ply] = child_len + 1
+
+
+cdef inline bint board_piece_key_equal(
+    Board* board,
+    uint64_t key_hash,
+    int key_side,
+    uint64_t* key_pieces,
+) noexcept nogil:
+    cdef int index
+    if board.hash != key_hash or board.side != key_side:
+        return False
+    for index in range(PIECE_TYPE_COUNT):
+        if (
+            board.pieces[index][0] != key_pieces[index * 2]
+            or board.pieces[index][1] != key_pieces[index * 2 + 1]
+        ):
+            return False
+    return True
+
+
+cdef inline bint entry_key_equals(
+    RuleState* rule,
+    int entry,
+    uint64_t key_hash,
+    int key_side,
+    uint64_t* key_pieces,
+) noexcept nogil:
+    cdef int index
+    cdef int offset = entry * PIECE_TYPE_COUNT * 2
+    if rule.entry_hash[entry] != key_hash or rule.entry_side[entry] != key_side:
+        return False
+    for index in range(PIECE_TYPE_COUNT):
+        if (
+            rule.entry_pieces[offset + index * 2] != key_pieces[index * 2]
+            or rule.entry_pieces[offset + index * 2 + 1] != key_pieces[index * 2 + 1]
+        ):
+            return False
+    return True
+
+
+cdef inline bint root_key_equals(
+    RuleState* rule,
+    uint64_t key_hash,
+    int key_side,
+    uint64_t* key_pieces,
+) noexcept nogil:
+    cdef int index
+    if rule.root_hash != key_hash or rule.root_side != key_side:
+        return False
+    for index in range(PIECE_TYPE_COUNT):
+        if (
+            rule.root_pieces[index][0] != key_pieces[index * 2]
+            or rule.root_pieces[index][1] != key_pieces[index * 2 + 1]
+        ):
+            return False
+    return True
+
+
+cdef inline bint entry_key_matches_board(RuleState* rule, int entry, Board* board) noexcept nogil:
+    cdef int index
+    cdef int offset = entry * PIECE_TYPE_COUNT * 2
+    if rule.entry_hash[entry] != board.hash or rule.entry_side[entry] != board.side:
+        return False
+    for index in range(PIECE_TYPE_COUNT):
+        if (
+            rule.entry_pieces[offset + index * 2] != board.pieces[index][0]
+            or rule.entry_pieces[offset + index * 2 + 1] != board.pieces[index][1]
+        ):
+            return False
+    return True
+
+
+cdef void occ_clear(Search* search) noexcept nogil:
+    cdef int index
+    for index in range(OCC_SIZE):
+        search.rule.occ_state[index] = OCC_EMPTY
+        search.rule.occ_count[index] = 0
+    search.rule.occ_deleted = 0
+
+
+cdef void occ_insert_key(
+    Search* search,
+    uint64_t key_hash,
+    int key_side,
+    uint64_t* key_pieces,
+) noexcept nogil:
+    cdef int slot = <int>(key_hash & OCC_MASK)
+    cdef int first_deleted = -1
+    cdef int probe
+    cdef int index
+    cdef int offset
+    cdef int same
+    for probe in range(OCC_SIZE):
+        if search.rule.occ_state[slot] == OCC_EMPTY:
+            break
+        if search.rule.occ_state[slot] == OCC_DELETED:
+            if first_deleted < 0:
+                first_deleted = slot
+        elif (
+            search.rule.occ_hash[slot] == key_hash
+            and search.rule.occ_side[slot] == key_side
+        ):
+            offset = slot * PIECE_TYPE_COUNT * 2
+            same = 1
+            for index in range(PIECE_TYPE_COUNT * 2):
+                if search.rule.occ_pieces[offset + index] != key_pieces[index]:
+                    same = 0
+                    break
+            if same:
+                search.rule.occ_count[slot] += 1
+                return
+        slot = (slot + 1) & OCC_MASK
+
+    if first_deleted >= 0:
+        slot = first_deleted
+        search.rule.occ_deleted -= 1
+    search.rule.occ_state[slot] = OCC_ACTIVE
+    search.rule.occ_hash[slot] = key_hash
+    search.rule.occ_side[slot] = key_side
+    search.rule.occ_count[slot] = 1
+    offset = slot * PIECE_TYPE_COUNT * 2
+    for index in range(PIECE_TYPE_COUNT * 2):
+        search.rule.occ_pieces[offset + index] = key_pieces[index]
+
+
+cdef int occ_find_key(
+    Search* search,
+    uint64_t key_hash,
+    int key_side,
+    uint64_t* key_pieces,
+) noexcept nogil:
+    cdef int slot = <int>(key_hash & OCC_MASK)
+    cdef int probe
+    cdef int index
+    cdef int offset
+    for probe in range(OCC_SIZE):
+        if search.rule.occ_state[slot] == OCC_EMPTY:
+            return -1
+        if (
+            search.rule.occ_state[slot] == OCC_ACTIVE
+            and search.rule.occ_hash[slot] == key_hash
+            and search.rule.occ_side[slot] == key_side
+        ):
+            offset = slot * PIECE_TYPE_COUNT * 2
+            index = 0
+            while index < PIECE_TYPE_COUNT * 2 and search.rule.occ_pieces[offset + index] == key_pieces[index]:
+                index += 1
+            if index == PIECE_TYPE_COUNT * 2:
+                return slot
+        slot = (slot + 1) & OCC_MASK
+    return -1
+
+
+cdef void occ_rebuild(Search* search) noexcept nogil:
+    cdef int entry
+    cdef int first_entry = search.rule.active_start
+    occ_clear(search)
+    if search.rule.active_start == 0:
+        occ_insert_key(
+            search,
+            search.rule.root_hash,
+            search.rule.root_side,
+            &search.rule.root_pieces[0][0],
+        )
+    if first_entry < 0:
+        first_entry = 0
+    for entry in range(first_entry, search.rule.entry_count):
+        occ_insert_key(
+            search,
+            search.rule.entry_hash[entry],
+            search.rule.entry_side[entry],
+            &search.rule.entry_pieces[entry * PIECE_TYPE_COUNT * 2],
+        )
+
+
+cdef int occurrence_count_current(Search* search) noexcept nogil:
+    cdef int slot = occ_find_key(
+        search,
+        search.board.hash,
+        search.board.side,
+        &search.board.pieces[0][0],
+    )
+    if slot < 0:
+        return 0
+    return search.rule.occ_count[slot]
+
+
+cdef void history_record_move(
+    Search* search,
+    int32_t move,
+    int mover,
+    int captured,
+    int gave_check,
+) noexcept nogil:
+    cdef int entry = search.rule.entry_count
+    cdef int index
+    cdef int offset
+    if entry >= MAX_HISTORY:
+        search.overflow = 1
+        return
+    offset = entry * PIECE_TYPE_COUNT * 2
+    search.rule.capture_age_before[entry] = search.rule.capture_age
+    search.rule.restore_active_start[entry] = -1
+    search.rule.entry_move[entry] = move
+    search.rule.entry_mover[entry] = mover
+    search.rule.entry_gave_check[entry] = gave_check
+    search.rule.entry_hash[entry] = search.board.hash
+    search.rule.entry_side[entry] = search.board.side
+    for index in range(PIECE_TYPE_COUNT):
+        search.rule.entry_pieces[offset + index * 2] = search.board.pieces[index][0]
+        search.rule.entry_pieces[offset + index * 2 + 1] = search.board.pieces[index][1]
+    search.rule.entry_count += 1
+    if captured >= 0:
+        search.rule.capture_age = 0
+    else:
+        search.rule.capture_age += 1
+    occ_insert_key(
+        search,
+        search.board.hash,
+        search.board.side,
+        &search.board.pieces[0][0],
+    )
+
+
+cdef void history_record_null(Search* search, int mover) noexcept nogil:
+    cdef int entry = search.rule.entry_count
+    cdef int index
+    cdef int offset
+    if entry >= MAX_HISTORY:
+        search.overflow = 1
+        return
+    offset = entry * PIECE_TYPE_COUNT * 2
+    search.rule.capture_age_before[entry] = search.rule.capture_age
+    search.rule.restore_active_start[entry] = search.rule.active_start
+    search.rule.entry_move[entry] = NO_MOVE
+    search.rule.entry_mover[entry] = mover
+    search.rule.entry_gave_check[entry] = 0
+    search.rule.entry_hash[entry] = search.board.hash
+    search.rule.entry_side[entry] = search.board.side
+    for index in range(PIECE_TYPE_COUNT):
+        search.rule.entry_pieces[offset + index * 2] = search.board.pieces[index][0]
+        search.rule.entry_pieces[offset + index * 2 + 1] = search.board.pieces[index][1]
+    search.rule.active_start = entry + 1
+    search.rule.entry_count += 1
+    occ_rebuild(search)
+
+
+cdef void history_pop(Search* search) noexcept nogil:
+    cdef int entry = search.rule.entry_count - 1
+    cdef int slot
+    cdef int offset = entry * PIECE_TYPE_COUNT * 2
+    if entry < 0:
+        search.overflow = 1
+        return
+    if search.rule.entry_move[entry] == NO_MOVE:
+        search.rule.entry_count -= 1
+        search.rule.active_start = search.rule.restore_active_start[entry]
+        search.rule.capture_age = search.rule.capture_age_before[entry]
+        occ_rebuild(search)
+        return
+    slot = occ_find_key(
+        search,
+        search.rule.entry_hash[entry],
+        search.rule.entry_side[entry],
+        &search.rule.entry_pieces[offset],
+    )
+    search.rule.entry_count -= 1
+    search.rule.capture_age = search.rule.capture_age_before[entry]
+    if slot >= 0:
+        if search.rule.occ_count[slot] > 1:
+            search.rule.occ_count[slot] -= 1
+        else:
+            search.rule.occ_state[slot] = OCC_DELETED
+            search.rule.occ_count[slot] = 0
+            search.rule.occ_deleted += 1
+    if search.rule.occ_deleted > 256:
+        occ_rebuild(search)
+
+
+cdef inline bint rule_critical(Search* search) noexcept nogil:
+    return search.rule.capture_age >= RULE_CRITICAL_PLIES
+
+
+cdef inline bint check_stop_nogil(Search* search) noexcept nogil:
+    cdef PyObject* result
+    cdef double now
+    cdef int truth
+
+    if search.node_limit >= 0 and search.nodes >= search.node_limit:
+        search.stopped = 1
+        return False
+    if (
+        (search.has_deadline or search.stop_callback != NULL)
+        and (
+            search.node_limit >= 0
+            or (search.nodes & 255) == 0
+        )
+    ):
+        with gil:
+            if search.has_deadline:
+                result = PyObject_CallNoArgs(search.perf_counter_func)
+                if result == NULL:
+                    PyErr_Clear()
+                    search.callback_error = 1
+                    search.stopped = 1
+                else:
+                    now = PyFloat_AsDouble(result)
+                    Py_DECREF(result)
+                    if now >= search.deadline:
+                        search.stopped = 1
+            if not search.stopped and search.stop_callback != NULL:
+                result = PyObject_CallNoArgs(search.stop_callback)
+                if result == NULL:
+                    PyErr_Clear()
+                    search.callback_error = 1
+                    search.stopped = 1
+                else:
+                    truth = PyObject_IsTrue(result)
+                    Py_DECREF(result)
+                    if truth < 0:
+                        PyErr_Clear()
+                        search.callback_error = 1
+                        search.stopped = 1
+                    elif truth:
+                        search.stopped = 1
+        return not search.stopped
+    return True
+
+
+cdef void _initialize_search_rule(Search* search, Board* board) noexcept nogil:
+    cdef int index
+    search.rule.root_hash = board.hash
+    search.rule.root_side = board.side
+    for index in range(PIECE_TYPE_COUNT):
+        search.rule.root_pieces[index][0] = board.pieces[index][0]
+        search.rule.root_pieces[index][1] = board.pieces[index][1]
+    search.rule.entry_count = 0
+    search.rule.active_start = 0
+    search.rule.capture_age = 0
+    occ_clear(search)
+
+
+cdef void initialize_board(Board* board, object position):
+    cdef int piece
+    cdef int word
+    cdef int square_index
+    cdef uint64_t mask
+    cdef object piece_value
+    for piece in range(PIECE_TYPE_COUNT):
+        piece_value = position.pieces[piece]
+        board.pieces[piece][0] = <uint64_t>(piece_value & 0xFFFFFFFFFFFFFFFF)
+        board.pieces[piece][1] = <uint64_t>(piece_value >> 64)
+    for word in range(2):
+        board.color_mask[RED][word] = 0
+        board.color_mask[BLACK][word] = 0
+    for square_index in range(SQUARE_COUNT):
+        board.square_piece[square_index] = -1
+    for piece in range(PIECE_TYPE_COUNT):
+        for word in range(2):
+            mask = board.pieces[piece][word]
+            board.color_mask[piece // PIECES_PER_SIDE][word] |= mask
+            while mask:
+                square_index = cc_ctz64(mask) + word * 64
+                if square_index < SQUARE_COUNT:
+                    board.square_piece[square_index] = piece
+                mask &= mask - 1
+    board.side = <int8_t>position.side
+    board.halfmove_clock = <int32_t>position.halfmove_clock
+    board.fullmove_number = <int32_t>position.fullmove_number
+    board.hash = <uint64_t>position.zobrist_hash
+
+
+cdef void _initialize_rule_state(
+    Search* search,
+    Board* board,
+    object rule_history,
+) except *:
+    cdef int index
+    cdef int entry
+    cdef int offset
+    cdef int count
+    cdef object history_entries
+    cdef object item
+    cdef object move
+
+    if rule_history is None:
+        _initialize_search_rule(search, board)
+        return
+
+    current_key = rule_history.current_key
+    if (
+        current_key.zobrist_hash != board.hash
+        or current_key.side != board.side
+        or not board_matches_key(board, current_key)
+    ):
+        raise ValueError("search position does not match rule history")
+
+    root_key = rule_history.root_key
+    search.rule.root_hash = <uint64_t>root_key.zobrist_hash
+    search.rule.root_side = <int8_t>root_key.side
+    for index in range(PIECE_TYPE_COUNT):
+        search.rule.root_pieces[index][0] = <uint64_t>(
+            root_key.pieces[index] & 0xFFFFFFFFFFFFFFFF
+        )
+        search.rule.root_pieces[index][1] = <uint64_t>(
+            root_key.pieces[index] >> 64
+        )
+    search.rule.active_start = <int32_t>rule_history._active_start
+    search.rule.capture_age = <int32_t>rule_history._capture_age
+    history_entries = rule_history.resolved_entries()
+    count = len(history_entries)
+    if count > MAX_HISTORY:
+        raise RuntimeError("rule history is too long for the native search backend")
+    search.rule.entry_count = count
+    for entry in range(count):
+        item = history_entries[entry]
+        offset = entry * PIECE_TYPE_COUNT * 2
+        move = item.move
+        if move is None:
+            search.rule.entry_move[entry] = NO_MOVE
+        else:
+            search.rule.entry_move[entry] = encode_move(
+                move.piece,
+                move.from_square,
+                move.to_square,
+            )
+        search.rule.entry_mover[entry] = <int8_t>item.mover
+        search.rule.entry_gave_check[entry] = 1 if item.gave_check else 0
+        search.rule.entry_hash[entry] = <uint64_t>item.key.zobrist_hash
+        search.rule.entry_side[entry] = <int8_t>item.key.side
+        for index in range(PIECE_TYPE_COUNT):
+            search.rule.entry_pieces[offset + index * 2] = <uint64_t>(
+                item.key.pieces[index] & 0xFFFFFFFFFFFFFFFF
+            )
+            search.rule.entry_pieces[offset + index * 2 + 1] = <uint64_t>(
+                item.key.pieces[index] >> 64
+            )
+        search.rule.capture_age_before[entry] = <int32_t>rule_history._capture_age_before[entry]
+        restore = rule_history._null_restore[entry]
+        if restore is None:
+            search.rule.restore_active_start[entry] = -1
+        else:
+            search.rule.restore_active_start[entry] = <int32_t>restore[0]
+    occ_rebuild(search)
+
+
+cdef bint board_matches_key(Board* board, object key) except *:
+    cdef int index
+    for index in range(PIECE_TYPE_COUNT):
+        value = (
+            (<object>board.pieces[index][1]) << 64
+        ) | <object>board.pieces[index][0]
+        if value != key.pieces[index]:
+            return False
+    return True
+
+
+cdef inline int is_attacked(Board* board, int target, int by_color) noexcept nogil:
+    cdef int base = by_color * PIECES_PER_SIDE
+    cdef int index
+    cdef int source
+    cdef int blocker
+    cdef int direction
+    cdef int first_blocker
+    cdef int square
+    if (
+        PAWN_ATTACKERS[by_color][target][0] & board.pieces[base + PAWN][0]
+        or PAWN_ATTACKERS[by_color][target][1] & board.pieces[base + PAWN][1]
+    ):
+        return 1
+    if (
+        KING_ATTACKERS[by_color][target][0] & board.pieces[base + KING][0]
+        or KING_ATTACKERS[by_color][target][1] & board.pieces[base + KING][1]
+    ):
+        return 1
+    if (
+        ADVISOR_ATTACKERS[by_color][target][0] & board.pieces[base + ADVISOR][0]
+        or ADVISOR_ATTACKERS[by_color][target][1] & board.pieces[base + ADVISOR][1]
+    ):
+        return 1
+    for index in range(ELEPHANT_ATTACKER_COUNT[by_color][target]):
+        source = ELEPHANT_ATTACKER_SOURCE[by_color][target][index]
+        blocker = ELEPHANT_ATTACKER_BLOCKER[by_color][target][index]
+        if (
+            board.square_piece[source] == base + ELEPHANT
+            and board.square_piece[blocker] < 0
+        ):
+            return 1
+    for index in range(HORSE_ATTACKER_COUNT[by_color][target]):
+        source = HORSE_ATTACKER_SOURCE[by_color][target][index]
+        blocker = HORSE_ATTACKER_BLOCKER[by_color][target][index]
+        if (
+            board.square_piece[source] == base + HORSE
+            and board.square_piece[blocker] < 0
+        ):
+            return 1
+    for direction in range(4):
+        first_blocker = -1
+        for index in range(RAY_COUNT[target][direction]):
+            square = RAY_SQUARE[target][direction][index]
+            if board.square_piece[square] < 0:
+                continue
+            if first_blocker < 0:
+                if board.square_piece[square] == base + ROOK:
+                    return 1
+                first_blocker = 1
+                continue
+            if board.square_piece[square] == base + CANNON:
+                return 1
+            break
+    return 0
+
+
+cdef inline int king_square(Board* board, int color) noexcept nogil:
+    cdef uint64_t high = board.pieces[color * PIECES_PER_SIDE + KING][1]
+    if high:
+        return 64 + cc_msb64(high)
+    return cc_msb64(board.pieces[color * PIECES_PER_SIDE + KING][0])
+
+
+cdef inline int is_in_check(Board* board, int color) noexcept nogil:
+    cdef int king = king_square(board, color)
+    cdef int enemy_king = king_square(board, color ^ 1)
+    cdef int king_row = king // BOARD_WIDTH
+    cdef int king_col = king % BOARD_WIDTH
+    cdef int enemy_row = enemy_king // BOARD_WIDTH
+    cdef int enemy_col = enemy_king % BOARD_WIDTH
+    cdef int low
+    cdef int high
+    cdef int row
+    cdef int occupied_between = 0
+    if is_attacked(board, king, color ^ 1):
+        return 1
+    if king_col != enemy_col:
+        return 0
+    low = (king_row if king_row < enemy_row else enemy_row) + 1
+    high = enemy_row if enemy_row > king_row else king_row
+    for row in range(low, high):
+        if board.square_piece[row * BOARD_WIDTH + king_col] >= 0:
+            occupied_between = 1
+            break
+    return 0 if occupied_between else 1
+
+
+cdef inline void append_move(
+    Search* search,
+    int32_t* moves,
+    int* count,
+    int piece,
+    int from_square,
+    int to_square,
+) noexcept nogil:
+    if count[0] >= MAX_MOVES:
+        search.overflow = 1
+        return
+    moves[count[0]] = encode_move(piece, from_square, to_square)
+    count[0] += 1
+
+
+cdef int generate_moves(
+    Search* search,
+    int32_t* moves,
+    bint captures_only,
+) noexcept nogil:
+    cdef Board* board = &search.board
+    cdef int side = board.side
+    cdef int base = side * PIECES_PER_SIDE
+    cdef uint64_t mask
+    cdef uint64_t targets
+    cdef int source
+    cdef int target
+    cdef int word
+    cdef int target_word
+    cdef int index
+    cdef int direction
+    cdef int ray_index
+    cdef int screen_found
+    cdef int count = 0
+    cdef int occupied_piece
+
+    for word in range(2):
+        mask = board.pieces[base + KING][word]
+        while mask:
+            source = cc_ctz64(mask) + word * 64
+            mask &= mask - 1
+            for target_word in range(2):
+                if captures_only:
+                    targets = KING_TARGETS[side][source][target_word] & board.color_mask[side ^ 1][target_word]
+                else:
+                    targets = KING_TARGETS[side][source][target_word] & ~board.color_mask[side][target_word]
+                while targets:
+                    target = cc_ctz64(targets) + target_word * 64
+                    targets &= targets - 1
+                    append_move(search, moves, &count, base + KING, source, target)
+
+    for word in range(2):
+        mask = board.pieces[base + ADVISOR][word]
+        while mask:
+            source = cc_ctz64(mask) + word * 64
+            mask &= mask - 1
+            for target_word in range(2):
+                if captures_only:
+                    targets = ADVISOR_TARGETS[side][source][target_word] & board.color_mask[side ^ 1][target_word]
+                else:
+                    targets = ADVISOR_TARGETS[side][source][target_word] & ~board.color_mask[side][target_word]
+                while targets:
+                    target = cc_ctz64(targets) + target_word * 64
+                    targets &= targets - 1
+                    append_move(search, moves, &count, base + ADVISOR, source, target)
+
+    for word in range(2):
+        mask = board.pieces[base + ELEPHANT][word]
+        while mask:
+            source = cc_ctz64(mask) + word * 64
+            mask &= mask - 1
+            for index in range(ELEPHANT_COUNT[side][source]):
+                target = ELEPHANT_TARGET[side][source][index]
+                occupied_piece = board.square_piece[target]
+                if captures_only:
+                    if occupied_piece < 0 or occupied_piece // PIECES_PER_SIDE == side:
+                        continue
+                elif occupied_piece >= 0 and occupied_piece // PIECES_PER_SIDE == side:
+                    continue
+                if board.square_piece[ELEPHANT_BLOCKER[side][source][index]] < 0:
+                    append_move(search, moves, &count, base + ELEPHANT, source, target)
+
+    for word in range(2):
+        mask = board.pieces[base + HORSE][word]
+        while mask:
+            source = cc_ctz64(mask) + word * 64
+            mask &= mask - 1
+            for index in range(HORSE_COUNT[side][source]):
+                target = HORSE_TARGET[side][source][index]
+                occupied_piece = board.square_piece[target]
+                if captures_only:
+                    if occupied_piece < 0 or occupied_piece // PIECES_PER_SIDE == side:
+                        continue
+                elif occupied_piece >= 0 and occupied_piece // PIECES_PER_SIDE == side:
+                    continue
+                if board.square_piece[HORSE_BLOCKER[side][source][index]] < 0:
+                    append_move(search, moves, &count, base + HORSE, source, target)
+
+    for word in range(2):
+        mask = board.pieces[base + PAWN][word]
+        while mask:
+            source = cc_ctz64(mask) + word * 64
+            mask &= mask - 1
+            for target_word in range(2):
+                if captures_only:
+                    targets = PAWN_TARGETS[side][source][target_word] & board.color_mask[side ^ 1][target_word]
+                else:
+                    targets = PAWN_TARGETS[side][source][target_word] & ~board.color_mask[side][target_word]
+                while targets:
+                    target = cc_ctz64(targets) + target_word * 64
+                    targets &= targets - 1
+                    append_move(search, moves, &count, base + PAWN, source, target)
+
+    for word in range(2):
+        mask = board.pieces[base + ROOK][word]
+        while mask:
+            source = cc_ctz64(mask) + word * 64
+            mask &= mask - 1
+            for direction in range(4):
+                for ray_index in range(RAY_COUNT[source][direction]):
+                    target = RAY_SQUARE[source][direction][ray_index]
+                    occupied_piece = board.square_piece[target]
+                    if occupied_piece < 0:
+                        if not captures_only:
+                            append_move(search, moves, &count, base + ROOK, source, target)
+                        continue
+                    if occupied_piece // PIECES_PER_SIDE != side:
+                        append_move(search, moves, &count, base + ROOK, source, target)
+                    break
+
+    for word in range(2):
+        mask = board.pieces[base + CANNON][word]
+        while mask:
+            source = cc_ctz64(mask) + word * 64
+            mask &= mask - 1
+            for direction in range(4):
+                screen_found = 0
+                for ray_index in range(RAY_COUNT[source][direction]):
+                    target = RAY_SQUARE[source][direction][ray_index]
+                    occupied_piece = board.square_piece[target]
+                    if not screen_found:
+                        if occupied_piece < 0:
+                            if not captures_only:
+                                append_move(search, moves, &count, base + CANNON, source, target)
+                        else:
+                            screen_found = 1
+                        continue
+                    if occupied_piece >= 0:
+                        if occupied_piece // PIECES_PER_SIDE != side:
+                            append_move(search, moves, &count, base + CANNON, source, target)
+                        break
+
+    return count
+
+
+cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogil:
+    cdef int piece = move_piece(move)
+    cdef int from_square = move_from(move)
+    cdef int to_square = move_to(move)
+    cdef int from_word = from_square >> 6
+    cdef int to_word = to_square >> 6
+    cdef uint64_t from_bit = <uint64_t>1 << (from_square & 63)
+    cdef uint64_t to_bit = <uint64_t>1 << (to_square & 63)
+    cdef int8_t captured = board.square_piece[to_square]
+    cdef int moving_color = board.side
+    undo.move = move
+    undo.captured = captured
+    undo.side = board.side
+    undo.halfmove_clock = board.halfmove_clock
+    undo.fullmove_number = board.fullmove_number
+    undo.hash = board.hash
+
+    if captured >= 0:
+        board.pieces[captured][to_word] &= ~to_bit
+        board.color_mask[moving_color ^ 1][to_word] &= ~to_bit
+    board.pieces[piece][from_word] &= ~from_bit
+    board.pieces[piece][to_word] |= to_bit
+    board.square_piece[from_square] = -1
+    board.square_piece[to_square] = piece
+    board.color_mask[moving_color][from_word] &= ~from_bit
+    board.color_mask[moving_color][to_word] |= to_bit
+    board.hash ^= (
+        ZOBRIST_PIECE[piece][from_square]
+        ^ ZOBRIST_PIECE[piece][to_square]
+        ^ ZOBRIST_SIDE
+    )
+    if captured >= 0:
+        board.hash ^= ZOBRIST_PIECE[captured][to_square]
+    if captured >= 0 or piece % PIECES_PER_SIDE == PAWN:
+        board.halfmove_clock = 0
+    else:
+        board.halfmove_clock += 1
+    if board.side == BLACK:
+        board.fullmove_number += 1
+    board.side ^= 1
+
+
+cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
+    cdef int piece = move_piece(undo.move)
+    cdef int from_square = move_from(undo.move)
+    cdef int to_square = move_to(undo.move)
+    cdef int captured = undo.captured
+    cdef int moving_color = undo.side
+    cdef int from_word = from_square >> 6
+    cdef int to_word = to_square >> 6
+    cdef uint64_t from_bit = <uint64_t>1 << (from_square & 63)
+    cdef uint64_t to_bit = <uint64_t>1 << (to_square & 63)
+    board.pieces[piece][to_word] &= ~to_bit
+    board.pieces[piece][from_word] |= from_bit
+    board.square_piece[from_square] = piece
+    board.square_piece[to_square] = captured
+    board.color_mask[moving_color][to_word] &= ~to_bit
+    board.color_mask[moving_color][from_word] |= from_bit
+    if captured >= 0:
+        board.pieces[captured][to_word] |= to_bit
+        board.color_mask[moving_color ^ 1][to_word] |= to_bit
+    board.side = undo.side
+    board.halfmove_clock = undo.halfmove_clock
+    board.fullmove_number = undo.fullmove_number
+    board.hash = undo.hash
+
+
+cdef inline void make_null(Board* board, Undo* undo) noexcept nogil:
+    undo.move = NO_MOVE
+    undo.captured = -1
+    undo.side = board.side
+    undo.halfmove_clock = board.halfmove_clock
+    undo.fullmove_number = board.fullmove_number
+    undo.hash = board.hash
+    board.halfmove_clock += 1
+    if board.side == BLACK:
+        board.fullmove_number += 1
+    board.side ^= 1
+    board.hash ^= ZOBRIST_SIDE
+
+
+cdef inline void unmake_null(Board* board, Undo* undo) noexcept nogil:
+    board.side = undo.side
+    board.halfmove_clock = undo.halfmove_clock
+    board.fullmove_number = undo.fullmove_number
+    board.hash = undo.hash
+
+
+cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
+    cdef int piece
+    cdef int word
+    cdef int square_index
+    cdef uint64_t mask
+    cdef int32_t total = 0
+    for piece in range(PIECE_TYPE_COUNT):
+        for word in range(2):
+            mask = board.pieces[piece][word]
+            while mask:
+                square_index = cc_ctz64(mask) + word * 64
+                if square_index < SQUARE_COUNT:
+                    total += PIECE_SQUARE[square_index][piece]
+                mask &= mask - 1
+    if board.side == RED:
+        return total
+    return -total
+
+
+cdef inline int32_t score_from_table(int32_t score, int ply) noexcept nogil:
+    if score >= MATE_DISTANCE_THRESHOLD:
+        return score - ply
+    if score <= -MATE_DISTANCE_THRESHOLD:
+        return score + ply
+    return score
+
+
+cdef inline int32_t score_to_table(int32_t score, int ply) noexcept nogil:
+    if score >= MATE_DISTANCE_THRESHOLD:
+        return score + ply
+    if score <= -MATE_DISTANCE_THRESHOLD:
+        return score - ply
+    return score
+
+
+cdef inline bint tt_probe(Search* search, uint64_t key, TTEntry* entry) noexcept nogil:
+    cdef int index
+    cdef uint8_t meta
+    if rule_critical(search):
+        return False
+    index = <int>(key & TT_MASK)
+    meta = search.tt_meta[index]
+    if not (meta & 1) or search.tt_key[index] != key:
+        return False
+    entry.key = key
+    entry.score = search.tt_score[index]
+    entry.depth = search.tt_depth[index]
+    entry.bound = (meta >> 1) & 3
+    entry.extensions_left = (meta >> 3) & 1
+    entry.best_move = search.tt_move[index]
+    entry.recapture_square = search.tt_recapture[index]
+    if entry.recapture_square == 255:
+        entry.recapture_square = NO_SQUARE
+    return True
+
+
+cdef inline void tt_store(
+    Search* search,
+    int32_t depth,
+    int32_t score,
+    int32_t bound,
+    int32_t best_move,
+    int ply,
+    int extensions_left,
+    int recapture_square,
+) noexcept nogil:
+    cdef int index
+    cdef uint8_t meta
+    cdef int old_depth
+    cdef int old_extensions
+    cdef int old_bound
+    cdef uint8_t best_move_value
+    if rule_critical(search):
+        return
+    index = <int>(search.board.hash & TT_MASK)
+    meta = search.tt_meta[index]
+    if meta & 1:
+        old_depth = search.tt_depth[index]
+        old_extensions = (meta >> 3) & 1
+        if old_depth > depth or (old_depth == depth and old_extensions > extensions_left):
+            return
+        if (
+            search.tt_key[index] == search.board.hash
+            and old_depth == depth
+            and old_extensions == extensions_left
+        ):
+            old_bound = (meta >> 1) & 3
+            if old_bound == TT_EXACT and bound != TT_EXACT:
+                return
+    search.tt_key[index] = search.board.hash
+    search.tt_score[index] = score_to_table(score, ply)
+    search.tt_depth[index] = <int16_t>depth
+    search.tt_move[index] = (<uint32_t>best_move) if best_move >= 0 else 0xFFFFFFFF
+    search.tt_recapture[index] = (<uint8_t>recapture_square) if recapture_square >= 0 else 255
+    search.tt_meta[index] = (
+        1
+        | ((<uint8_t>bound & 3) << 1)
+        | ((<uint8_t>extensions_left & 1) << 3)
+    )
+
+
+cdef inline int32_t move_score(
+    Search* search,
+    int32_t move,
+    int ply,
+    int32_t root_best,
+    int32_t tt_move,
+) noexcept nogil:
+    cdef int to_square = move_to(move)
+    cdef int captured = search.board.square_piece[to_square]
+    cdef int piece = move_piece(move)
+    if move == root_best:
+        return ROOT_MOVE_BONUS
+    if move == tt_move:
+        return TT_MOVE_BONUS
+    if captured >= 0:
+        return (
+            CAPTURE_BONUS
+            + PIECE_VALUE[captured % PIECES_PER_SIDE] * 10
+            - PIECE_VALUE[piece % PIECES_PER_SIDE]
+        )
+    if move == search.killers[ply][0]:
+        return KILLER_BONUS_0
+    if move == search.killers[ply][1]:
+        return KILLER_BONUS_1
+    return search.history_scores[
+        piece * SQUARE_COUNT + to_square
+    ]
+
+
+cdef int order_moves(
+    Search* search,
+    int32_t* moves,
+    int count,
+    int ply,
+    int32_t root_best,
+    int32_t tt_move,
+) noexcept nogil:
+    cdef int32_t scores[MAX_MOVES]
+    cdef int32_t move
+    cdef int32_t score
+    cdef int32_t temp_move
+    cdef int32_t temp_score
+    cdef int index
+    cdef int current
+    for index in range(count):
+        scores[index] = move_score(
+            search,
+            moves[index],
+            ply,
+            root_best,
+            tt_move,
+        )
+    for index in range(1, count):
+        move = moves[index]
+        score = scores[index]
+        current = index
+        while current > 0 and score > scores[current - 1]:
+            moves[current] = moves[current - 1]
+            scores[current] = scores[current - 1]
+            current -= 1
+        moves[current] = move
+        scores[current] = score
+    return count
+
+
+cdef void record_cutoff(
+    Search* search,
+    int32_t move,
+    int depth,
+    int ply,
+) noexcept nogil:
+    cdef int to_square = move_to(move)
+    cdef int piece = move_piece(move)
+    cdef int history_index
+    cdef int value
+    if search.board.square_piece[to_square] >= 0:
+        return
+    if move != search.killers[ply][0]:
+        search.killers[ply][1] = search.killers[ply][0]
+        search.killers[ply][0] = move
+    history_index = piece * SQUARE_COUNT + to_square
+    value = search.history_scores[history_index] + depth * depth
+    if value > MAX_HISTORY_SCORE:
+        value = MAX_HISTORY_SCORE
+    search.history_scores[history_index] = value
+
+
+cdef inline bint has_legal_move(
+    Search* search,
+    int32_t* moves,
+    int count,
+) noexcept nogil:
+    cdef int index
+    cdef int moving_color = search.board.side
+    cdef int enemy_king_square = king_square(&search.board, moving_color ^ 1)
+    cdef Undo undo
+    for index in range(count):
+        if move_to(moves[index]) == enemy_king_square:
+            continue
+        make_move(&search.board, moves[index], &undo)
+        if not is_in_check(&search.board, moving_color):
+            unmake_move(&search.board, &undo)
+            return True
+        unmake_move(&search.board, &undo)
+    return False
+
+
+cdef inline bint has_any_legal_move(Search* search) noexcept nogil:
+    cdef int32_t moves[MAX_MOVES]
+    cdef int count = generate_moves(search, moves, False)
+    return has_legal_move(search, moves, count)
+
+
+cdef inline bint can_null_move(
+    Search* search,
+    int depth,
+    int32_t beta,
+    bint previous_was_null,
+) noexcept nogil:
+    cdef int base
+    if depth < NULL_MOVE_MIN_DEPTH:
+        return False
+    if previous_was_null:
+        return False
+    if rule_critical(search):
+        return False
+    if beta <= -MATE_DISTANCE_THRESHOLD or beta >= MATE_DISTANCE_THRESHOLD:
+        return False
+    if is_in_check(&search.board, search.board.side):
+        return False
+    base = search.board.side * PIECES_PER_SIDE
+    return (
+        search.board.pieces[base + HORSE][0]
+        | search.board.pieces[base + ROOK][0]
+        | search.board.pieces[base + CANNON][0]
+        | search.board.pieces[base + HORSE][1]
+        | search.board.pieces[base + ROOK][1]
+        | search.board.pieces[base + CANNON][1]
+    ) != 0
+
+
+cdef int previous_occurrence_ply(Search* search) noexcept nogil:
+    cdef int entry
+    for entry in range(search.rule.entry_count - 2, search.rule.active_start - 1, -1):
+        if entry_key_matches_board(&search.rule, entry, &search.board):
+            return entry + 1
+    if search.rule.active_start == 0 and root_key_equals(
+        &search.rule,
+        search.board.hash,
+        search.board.side,
+        &search.board.pieces[0][0],
+    ):
+        return 0
+    return -1
+
+
+cdef int32_t rule_result(Search* search, int ply) noexcept nogil:
+    cdef bint repeated
+    cdef bint natural_limit
+    cdef int previous_ply
+    cdef int entry
+    cdef int mover
+    cdef int has_move_red = 0
+    cdef int has_move_black = 0
+    cdef int all_check_red = 1
+    cdef int all_check_black = 1
+    cdef int checking_red
+    cdef int checking_black
+    cdef int loser = -1
+    if ply == 0:
+        return INFINITY + 1
+    repeated = occurrence_count_current(search) >= SEARCH_REPETITION_LIMIT
+    natural_limit = search.rule.capture_age >= NATURAL_LIMIT_PLIES
+    if not repeated and not natural_limit:
+        return INFINITY + 1
+    if not has_any_legal_move(search):
+        return -MATE_SCORE + ply
+    if repeated:
+        previous_ply = previous_occurrence_ply(search)
+        if previous_ply < 0:
+            return 0
+        for entry in range(previous_ply, search.rule.entry_count):
+            mover = search.rule.entry_mover[entry]
+            if mover == RED:
+                has_move_red = 1
+                if not search.rule.entry_gave_check[entry]:
+                    all_check_red = 0
+            else:
+                has_move_black = 1
+                if not search.rule.entry_gave_check[entry]:
+                    all_check_black = 0
+        checking_red = has_move_red and all_check_red
+        checking_black = has_move_black and all_check_black
+        if checking_red and checking_black:
+            return 0
+        if checking_red:
+            loser = RED
+        elif checking_black:
+            loser = BLACK
+        if loser < 0:
+            return 0
+        if loser == search.board.side:
+            return -MATE_SCORE + ply
+        return MATE_SCORE - ply
+    return 0
+
+
+cdef int32_t quiescence(
+    Search* search,
+    int32_t alpha,
+    int32_t beta,
+    int ply,
+    int quiescence_ply,
+    int cycle_len,
+) noexcept nogil:
+    cdef int32_t moves[MAX_MOVES]
+    cdef int move_count
+    cdef int index
+    cdef int moving_color
+    cdef int enemy_king_square
+    cdef int in_check
+    cdef int next_cycle_len
+    cdef int32_t best_score
+    cdef int32_t score
+    cdef int32_t child_score
+    cdef int32_t move
+    cdef Undo undo
+    cdef bint legal_move_found = False
+    cdef int path_index
+
+    if ply >= MAX_PLY or cycle_len >= MAX_PLY:
+        search.overflow = 1
+        return 0
+    search.nodes += 1
+    if not check_stop_nogil(search):
+        return 0
+    clear_pv(search, ply)
+    in_check = is_in_check(&search.board, search.board.side)
+    if quiescence_ply >= MAX_QUIESCENCE_PLY and not in_check:
+        return evaluate_board(&search.board)
+    next_cycle_len = cycle_len
+    if quiescence_ply >= MAX_QUIESCENCE_PLY:
+        for path_index in range(cycle_len):
+            if search.cycle_path[path_index] == search.board.hash:
+                return 0
+        search.cycle_path[cycle_len] = search.board.hash
+        next_cycle_len = cycle_len + 1
+
+    best_score = -INFINITY
+    if not in_check:
+        best_score = evaluate_board(&search.board)
+        if best_score >= beta:
+            return best_score
+        if best_score > alpha:
+            alpha = best_score
+        move_count = generate_moves(search, moves, True)
+    else:
+        move_count = generate_moves(search, moves, False)
+    if search.overflow:
+        return 0
+    order_moves(search, moves, move_count, ply, NO_MOVE, NO_MOVE)
+    moving_color = search.board.side
+    enemy_king_square = king_square(&search.board, moving_color ^ 1)
+    for index in range(move_count):
+        move = moves[index]
+        if move_to(move) == enemy_king_square:
+            continue
+        make_move(&search.board, move, &undo)
+        if is_in_check(&search.board, moving_color):
+            unmake_move(&search.board, &undo)
+            continue
+        legal_move_found = True
+        child_score = quiescence(
+            search,
+            -beta,
+            -alpha,
+            ply + 1,
+            quiescence_ply + 1,
+            next_cycle_len,
+        )
+        score = -child_score
+        if search.stopped or search.overflow:
+            unmake_move(&search.board, &undo)
+            return 0
+        if score > best_score:
+            best_score = score
+            update_pv(search, ply, move)
+        unmake_move(&search.board, &undo)
+        if score > alpha:
+            alpha = score
+        if alpha >= beta:
+            record_cutoff(search, move, 1, ply)
+            break
+
+    if in_check and not legal_move_found:
+        clear_pv(search, ply)
+        return -MATE_SCORE + ply
+    return best_score
+
+
+cdef int32_t negamax(
+    Search* search,
+    int depth,
+    int32_t alpha,
+    int32_t beta,
+    int ply,
+    int32_t root_best,
+    int extensions_left,
+    int in_check,
+    int recapture_square,
+    bint previous_was_null,
+) noexcept nogil:
+    cdef int32_t moves[MAX_MOVES]
+    cdef int move_count
+    cdef int index
+    cdef int32_t original_alpha
+    cdef bint zero_window
+    cdef TTEntry entry
+    cdef bint has_entry
+    cdef int32_t tt_move = NO_MOVE
+    cdef int32_t score
+    cdef int32_t child_score
+    cdef int32_t best_score
+    cdef int32_t move
+    cdef int32_t best_move = NO_MOVE
+    cdef int node_in_check
+    cdef int moving_color
+    cdef int enemy_king_square
+    cdef int legal_move_found = 0
+    cdef int searched_moves = 0
+    cdef int move_index
+    cdef int gives_check
+    cdef int immediate_recapture
+    cdef int child_depth
+    cdef int child_extensions
+    cdef int child_recapture
+    cdef bint can_reduce
+    cdef bint first_legal_move
+    cdef Undo undo
+    cdef int32_t rule_score
+    cdef bint node_rule_critical
+
+    if ply >= MAX_PLY:
+        search.overflow = 1
+        return 0
+    search.nodes += 1
+    if not check_stop_nogil(search):
+        return 0
+    clear_pv(search, ply)
+    rule_score = rule_result(search, ply)
+    if rule_score != INFINITY + 1:
+        return rule_score
+    if depth == 0:
+        return quiescence(search, alpha, beta, ply, 0, 0)
+
+    original_alpha = alpha
+    zero_window = beta - alpha == 1
+    has_entry = tt_probe(search, search.board.hash, &entry)
+    if has_entry:
+        tt_move = (
+            <int32_t>entry.best_move
+            if entry.best_move != <uint32_t>0xFFFFFFFF
+            else NO_MOVE
+        )
+        if (
+            entry.depth >= depth
+            and entry.extensions_left == extensions_left
+            and entry.recapture_square == recapture_square
+            and zero_window
+        ):
+            score = score_from_table(entry.score, ply)
+            if entry.bound == TT_EXACT:
+                return score
+            if entry.bound == TT_LOWER and score >= beta:
+                return score
+            if entry.bound == TT_UPPER and score <= alpha:
+                return score
+
+    move_count = generate_moves(search, moves, False)
+    if search.overflow:
+        return 0
+    if move_count == 0:
+        return -MATE_SCORE + ply
+
+    if can_null_move(search, depth, beta, previous_was_null):
+        if not has_legal_move(search, moves, move_count):
+            return -MATE_SCORE + ply
+        moving_color = search.board.side
+        make_null(&search.board, &undo)
+        history_record_null(search, moving_color)
+        child_score = negamax(
+            search,
+            depth - 1 - NULL_MOVE_REDUCTION,
+            -beta,
+            -beta + 1,
+            ply + 1,
+            NO_MOVE,
+            extensions_left,
+            0,
+            NO_SQUARE,
+            True,
+        )
+        history_pop(search)
+        unmake_null(&search.board, &undo)
+        if search.stopped or search.overflow:
+            return 0
+        score = -child_score
+        if score >= beta:
+            tt_store(
+                search,
+                depth,
+                score,
+                TT_LOWER,
+                NO_MOVE,
+                ply,
+                extensions_left,
+                NO_SQUARE,
+            )
+            return score
+
+    if in_check < 0:
+        node_in_check = is_in_check(&search.board, search.board.side)
+    else:
+        node_in_check = in_check
+    node_rule_critical = rule_critical(search)
+    order_moves(search, moves, move_count, ply, root_best, tt_move)
+
+    best_score = -INFINITY
+    best_move = NO_MOVE
+    moving_color = search.board.side
+    enemy_king_square = king_square(&search.board, moving_color ^ 1)
+
+    for index in range(move_count):
+        move = moves[index]
+        if move_to(move) == enemy_king_square:
+            continue
+        make_move(&search.board, move, &undo)
+        if is_in_check(&search.board, moving_color):
+            unmake_move(&search.board, &undo)
+            continue
+        first_legal_move = searched_moves == 0
+        move_index = searched_moves
+        legal_move_found = 1
+        searched_moves += 1
+        gives_check = is_in_check(&search.board, search.board.side)
+        history_record_move(
+            search,
+            move,
+            moving_color,
+            undo.captured,
+            gives_check,
+        )
+        immediate_recapture = (
+            recapture_square >= 0
+            and undo.captured >= 0
+            and move_to(move) == recapture_square
+        )
+        if (gives_check or immediate_recapture) and extensions_left > 0:
+            child_depth = depth
+            child_extensions = extensions_left - 1
+        else:
+            child_depth = depth - 1
+            child_extensions = extensions_left
+        if undo.captured >= 0:
+            child_recapture = move_to(move)
+        else:
+            child_recapture = NO_SQUARE
+        can_reduce = (
+            not first_legal_move
+            and ply > 0
+            and zero_window
+            and depth >= LATE_MOVE_REDUCTION_MIN_DEPTH
+            and move_index >= LATE_MOVE_REDUCTION_MIN_INDEX
+            and not node_in_check
+            and not gives_check
+            and undo.captured < 0
+            and not node_rule_critical
+            and move != tt_move
+            and move != search.killers[ply][0]
+            and move != search.killers[ply][1]
+        )
+        if can_reduce:
+            child_score = negamax(
+                search,
+                child_depth - LATE_MOVE_REDUCTION_PLIES,
+                -alpha - 1,
+                -alpha,
+                ply + 1,
+                NO_MOVE,
+                child_extensions,
+                gives_check,
+                child_recapture,
+                False,
+            )
+            score = -child_score
+            if search.stopped or search.overflow:
+                history_pop(search)
+                unmake_move(&search.board, &undo)
+                return 0
+            if score > alpha:
+                child_score = negamax(
+                    search,
+                    child_depth,
+                    -beta,
+                    -alpha,
+                    ply + 1,
+                    NO_MOVE,
+                    child_extensions,
+                    gives_check,
+                    child_recapture,
+                    False,
+                )
+                score = -child_score
+        elif first_legal_move:
+            child_score = negamax(
+                search,
+                child_depth,
+                -beta,
+                -alpha,
+                ply + 1,
+                NO_MOVE,
+                child_extensions,
+                gives_check,
+                child_recapture,
+                False,
+            )
+            score = -child_score
+        else:
+            child_score = negamax(
+                search,
+                child_depth,
+                -alpha - 1,
+                -alpha,
+                ply + 1,
+                NO_MOVE,
+                child_extensions,
+                gives_check,
+                child_recapture,
+                False,
+            )
+            score = -child_score
+            if search.stopped or search.overflow:
+                history_pop(search)
+                unmake_move(&search.board, &undo)
+                return 0
+            if alpha < score < beta:
+                child_score = negamax(
+                    search,
+                    child_depth,
+                    -beta,
+                    -alpha,
+                    ply + 1,
+                    NO_MOVE,
+                    child_extensions,
+                    gives_check,
+                    child_recapture,
+                    False,
+                )
+                score = -child_score
+
+        if search.stopped or search.overflow:
+            history_pop(search)
+            unmake_move(&search.board, &undo)
+            return 0
+        if score > best_score:
+            best_score = score
+            best_move = move
+            update_pv(search, ply, move)
+        history_pop(search)
+        unmake_move(&search.board, &undo)
+        if score > alpha:
+            alpha = score
+        if alpha >= beta:
+            record_cutoff(search, move, depth, ply)
+            break
+
+    if not legal_move_found:
+        clear_pv(search, ply)
+        return -MATE_SCORE + ply
+
+    if best_score >= beta:
+        bound = TT_LOWER
+    elif best_score <= original_alpha:
+        bound = TT_UPPER
+    else:
+        bound = TT_EXACT
+    tt_store(
+        search,
+        depth,
+        best_score,
+        bound,
+        best_move,
+        ply,
+        extensions_left,
+        recapture_square,
+    )
+    return best_score
+
+
+cdef int32_t legal_fallback(Search* search) noexcept nogil:
+    cdef int32_t moves[MAX_MOVES]
+    cdef int count = generate_moves(search, moves, False)
+    cdef int index
+    cdef int moving_color = search.board.side
+    cdef int enemy_king_square = king_square(&search.board, moving_color ^ 1)
+    cdef Undo undo
+    for index in range(count):
+        if move_to(moves[index]) == enemy_king_square:
+            continue
+        make_move(&search.board, moves[index], &undo)
+        if not is_in_check(&search.board, moving_color):
+            unmake_move(&search.board, &undo)
+            return moves[index]
+        unmake_move(&search.board, &undo)
+    return NO_MOVE
+
+
+cdef object decode_move(int32_t move):
+    if move < 0:
+        return None
+    return Move(move_from(move), move_to(move), move_piece(move))
+
+
+cdef object decode_pv(Search* search, int ply):
+    cdef int length = search.pv_len[ply]
+    cdef int index
+    values = []
+    for index in range(length):
+        values.append(decode_move(search.pv[ply][index]))
+    return tuple(values)
+
+
+def search_native(
+    object position,
+    int max_depth,
+    object rule_history=None,
+    object node_limit=None,
+    object deadline=None,
+    object stop_requested=None,
+    object on_iteration=None,
+):
+    cdef Search* search = <Search*>calloc(1, sizeof(Search))
+    cdef int index
+    cdef int ply
+    cdef int depth
+    cdef int64_t nodes_before
+    cdef int32_t fallback
+    cdef int32_t best_move = NO_MOVE
+    cdef int32_t score
+    cdef int32_t previous_best = NO_MOVE
+    cdef int32_t last_score
+    cdef bint stopped = False
+    cdef int completed_depth = 0
+    cdef object pv
+    cdef object last_variation = ()
+    cdef object iterations = []
+
+    if search == NULL:
+        raise MemoryError()
+    search.tt_key = <uint64_t*>calloc(TT_SIZE, sizeof(uint64_t))
+    search.tt_score = <int32_t*>calloc(TT_SIZE, sizeof(int32_t))
+    search.tt_move = <uint32_t*>calloc(TT_SIZE, sizeof(uint32_t))
+    search.tt_depth = <int16_t*>calloc(TT_SIZE, sizeof(int16_t))
+    search.tt_meta = <uint8_t*>calloc(TT_SIZE, sizeof(uint8_t))
+    search.tt_recapture = <uint8_t*>calloc(TT_SIZE, sizeof(uint8_t))
+    if (
+        search.tt_key == NULL
+        or search.tt_score == NULL
+        or search.tt_move == NULL
+        or search.tt_depth == NULL
+        or search.tt_meta == NULL
+        or search.tt_recapture == NULL
+    ):
+        free(search.tt_key)
+        free(search.tt_score)
+        free(search.tt_move)
+        free(search.tt_depth)
+        free(search.tt_meta)
+        free(search.tt_recapture)
+        free(search)
+        raise MemoryError()
+
+    try:
+        initialize_board(&search.board, position)
+        search.node_limit = <int64_t>node_limit if node_limit is not None else -1
+        search.has_deadline = deadline is not None
+        search.deadline = <double>deadline if deadline is not None else 0.0
+        search.stop_callback = (
+            <PyObject*>stop_requested
+            if stop_requested is not None
+            else NULL
+        )
+        search.perf_counter_func = (
+            <PyObject*>_python_perf_counter
+            if deadline is not None
+            else NULL
+        )
+        search.callback_error = 0
+        search.stopped = 0
+        for index in range(PIECE_TYPE_COUNT * SQUARE_COUNT):
+            search.history_scores[index] = 0
+        for ply in range(MAX_PLY):
+            search.killers[ply][0] = NO_MOVE
+            search.killers[ply][1] = NO_MOVE
+            search.pv_len[ply] = 0
+            search.cycle_path[ply] = 0
+
+        fallback = legal_fallback(search)
+        if fallback == NO_MOVE:
+            return (None, -MATE_SCORE, 0, 0, (), ())
+        _initialize_rule_state(search, &search.board, rule_history)
+
+        last_score = evaluate_board(&search.board)
+        completed_depth = 0
+        for depth in range(1, max_depth + 1):
+            if search.stopped or search.overflow:
+                break
+            if node_limit is not None and search.nodes >= search.node_limit:
+                break
+            if deadline is not None and _python_perf_counter() >= deadline:
+                break
+            if stop_requested is not None and stop_requested():
+                break
+            nodes_before = search.nodes
+            with nogil:
+                score = negamax(
+                    search,
+                    depth,
+                    -INFINITY,
+                    INFINITY,
+                    0,
+                    previous_best,
+                    MAX_EXTENSIONS_PER_LINE,
+                    -1,
+                    NO_SQUARE,
+                    False,
+                )
+            if search.callback_error:
+                raise RuntimeError("native search stop callback failed")
+            if search.stopped:
+                stopped = True
+                break
+            if search.overflow:
+                raise RuntimeError("native search exceeded its internal path limit")
+            last_score = score
+            pv = decode_pv(search, 0)
+            if pv:
+                previous_best = encode_move(
+                    pv[0].piece,
+                    pv[0].from_square,
+                    pv[0].to_square,
+                )
+            last_variation = pv
+            best_move = previous_best
+            completed_depth = depth
+            iterations.append(
+                (
+                    depth,
+                    int(score),
+                    int(search.nodes - nodes_before),
+                    pv,
+                )
+            )
+            if on_iteration is not None:
+                on_iteration(
+                    (
+                        depth,
+                        int(score),
+                        int(search.nodes - nodes_before),
+                        pv,
+                    )
+                )
+            if search.node_limit >= 0 and search.nodes >= search.node_limit:
+                stopped = True
+                break
+
+        if completed_depth:
+            pv = last_variation
+        else:
+            best_move = fallback
+            pv = (decode_move(fallback),)
+        return (
+            decode_move(best_move),
+            int(last_score),
+            completed_depth,
+            int(search.nodes),
+            pv,
+            tuple(iterations),
+        )
+    finally:
+        free(search.tt_key)
+        free(search.tt_score)
+        free(search.tt_move)
+        free(search.tt_depth)
+        free(search.tt_meta)
+        free(search.tt_recapture)
+        free(search)
+
+
+_initialize_tables()

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
+from functools import lru_cache
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
 from .evaluation import (
@@ -708,7 +710,7 @@ class _Search:
         return best_score, best_variation
 
 
-def search(
+def _search_python(
     position: Position,
     max_depth: int = 3,
     deadline: Optional[float] = None,
@@ -786,6 +788,120 @@ def search(
     )
 
 
+@lru_cache(maxsize=1)
+def _load_native_backend():
+    try:
+        from . import _search_native
+    except ImportError:
+        return None
+    return _search_native
+
+
+def _resolve_search_backend(backend: Optional[str]) -> str:
+    if backend is None:
+        backend = os.environ.get("CHINESE_CHESS_SEARCH_BACKEND", "auto")
+    if backend not in ("auto", "python", "native"):
+        raise ValueError("search backend must be auto, python, or native")
+    return backend
+
+
+def _native_unsupported_reason(
+    *,
+    evaluator: Evaluator,
+) -> Optional[str]:
+    if evaluator is not BASELINE_EVALUATOR:
+        return "non-baseline evaluators"
+    return None
+
+
+def native_search_available() -> bool:
+    return _load_native_backend() is not None
+
+
+def search(
+    position: Position,
+    max_depth: int = 3,
+    deadline: Optional[float] = None,
+    stop_requested: Optional[Callable[[], bool]] = None,
+    on_iteration: Optional[Callable[[IterationInfo], None]] = None,
+    rule_history: Optional[RuleHistory] = None,
+    node_limit: Optional[int] = None,
+    evaluator: Evaluator = BASELINE_EVALUATOR,
+    backend: Optional[str] = None,
+) -> SearchResult:
+    if max_depth < 1:
+        raise ValueError("max depth must be at least 1")
+    if node_limit is not None and node_limit < 1:
+        raise ValueError("node limit must be at least 1")
+
+    selected = _resolve_search_backend(backend)
+    if selected == "python":
+        return _search_python(
+            position,
+            max_depth,
+            deadline,
+            stop_requested,
+            on_iteration,
+            rule_history,
+            node_limit,
+            evaluator,
+        )
+
+    native = _load_native_backend()
+    unsupported = _native_unsupported_reason(evaluator=evaluator)
+    if selected == "native":
+        if native is None:
+            raise RuntimeError(
+                "native search backend is not built; use backend='python' "
+                "or build the optional extension"
+            )
+        if unsupported is not None:
+            raise RuntimeError(
+                "native search backend does not support {}".format(unsupported)
+            )
+    elif native is None or unsupported is not None:
+        return _search_python(
+            position,
+            max_depth,
+            deadline,
+            stop_requested,
+            on_iteration,
+            rule_history,
+            node_limit,
+            evaluator,
+        )
+
+    native_callback = None
+    if on_iteration is not None:
+        def native_callback(raw):
+            depth, score, nodes, variation = raw
+            on_iteration(
+                IterationInfo(depth, score, nodes, tuple(variation))
+            )
+
+    raw = native.search_native(
+        position,
+        max_depth,
+        rule_history,
+        node_limit,
+        deadline,
+        stop_requested,
+        native_callback,
+    )
+    iterations = tuple(
+        IterationInfo(depth, score, nodes, tuple(variation))
+        for depth, score, nodes, variation in raw[5]
+    )
+    return SearchResult(
+        raw[0],
+        raw[1],
+        raw[2],
+        raw[3],
+        tuple(raw[4]),
+        iterations,
+    )
+
+
 def _variation_text(variation: Sequence[Move]) -> str:
     return " ".join(move.coordinate() for move in variation)
 
@@ -794,6 +910,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Chinese chess search")
     parser.add_argument("--fen", default=START_FEN, help="position in FEN")
     parser.add_argument("--depth", type=int, default=3, help="maximum depth")
+    parser.add_argument(
+        "--backend",
+        choices=("auto", "python", "native"),
+        default=None,
+        help="search implementation",
+    )
     return parser
 
 
@@ -802,7 +924,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         position = Position.from_fen(args.fen)
         started = time.perf_counter()
-        result = search(position, args.depth)
+        result = search(position, args.depth, backend=args.backend)
     except ValueError as exc:
         print("error: {}".format(exc), file=sys.stderr)
         return 2

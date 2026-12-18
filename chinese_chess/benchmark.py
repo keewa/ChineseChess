@@ -43,16 +43,18 @@ BENCHMARK_CASES = (
 def measure_case(
     case: BenchmarkCase,
     time_limit: Optional[float] = None,
+    backend: Optional[str] = None,
 ) -> BenchmarkRun:
     position = Position.from_fen(case.fen)
     started = time.perf_counter()
     if time_limit is None:
-        result = search(position, case.depth)
+        result = search(position, case.depth, backend=backend)
     else:
         result = search(
             position,
             TIME_LIMIT_MAX_DEPTH,
             deadline=started + time_limit,
+            backend=backend,
         )
     return BenchmarkRun(result, time.perf_counter() - started)
 
@@ -175,6 +177,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=0,
         help="run each case this many times before measuring",
     )
+    parser.add_argument(
+        "--backend",
+        choices=("auto", "python", "native"),
+        default=None,
+        help="search implementation",
+    )
     return parser
 
 
@@ -191,9 +199,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     for case in cases:
         for _ in range(args.warmup):
-            measure_case(case, args.seconds)
+            measure_case(case, args.seconds, args.backend)
         runs: List[BenchmarkRun] = [
-            measure_case(case, args.seconds) for _ in range(args.repeat)
+            measure_case(case, args.seconds, args.backend)
+            for _ in range(args.repeat)
         ]
         _print_case_header(case, args.seconds)
         if len(runs) == 1:

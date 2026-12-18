@@ -20,6 +20,9 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+*.pyd
+*.so
+chinese_chess/_search_native.c
 node_modules/
 
 # 本地环境与敏感配置
