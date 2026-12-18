@@ -86,6 +86,12 @@ CALLOUT_FADE_IN_MS = 130
 CALLOUT_CHECK_FADE_OUT_MS = 400
 CAPTURE_EFFECT_DURATION_MS = 340
 MOVE_ANIMATION_MS = 150
+ATTENTION_TREMOR_MS = 160
+ATTENTION_FADE_OUT_MS = 150
+ATTENTION_CONTRACT_MS = 180
+ATTENTION_CONTRACT_SCALE = 1.24
+ATTENTION_MARKER_SIZE = 80
+ATTENTION_MARKER_SUPERSAMPLE = 4
 DEBUG_ITERATION_ROWS = 12
 DEBUG_TABLE_TOP = 202
 DEBUG_ROW_HEIGHT = 26
@@ -417,6 +423,35 @@ class _ReplayMotion(NamedTuple):
     appendable: bool
 
 
+class _AttentionMark(NamedTuple):
+    square: int
+    piece: int
+    added_ms: int
+    fade_started_ms: Optional[int]
+
+
+class _EdgeChip(NamedTuple):
+    angle: float
+    distance: float
+    size: int
+    delay_ms: int
+    lifetime_ms: int
+    spin: float
+    ivory: bool
+
+
+EDGE_CHIPS = (
+    _EdgeChip(math.radians(-145), 24, 3, 0, 210, 7.0, False),
+    _EdgeChip(math.radians(-52), 27, 3, 18, 230, -6.0, True),
+    _EdgeChip(math.radians(138), 22, 2, 4, 200, 8.0, False),
+    _EdgeChip(math.radians(48), 26, 3, 24, 225, -7.5, True),
+    _EdgeChip(math.radians(176), 18, 2, 36, 190, 6.0, True),
+    _EdgeChip(math.radians(-5), 21, 2, 42, 200, -8.0, False),
+    _EdgeChip(math.radians(-104), 29, 3, 12, 235, 5.0, False),
+    _EdgeChip(math.radians(95), 24, 3, 28, 220, -5.5, False),
+)
+
+
 class ChessApp:
     def __init__(
         self,
@@ -444,11 +479,13 @@ class ChessApp:
         self.board_callout: Optional[_BoardCallout] = None
         self.capture_effects: List[_CaptureEffect] = []
         self.replay_motion: Optional[_ReplayMotion] = None
+        self.attention_marks: Dict[int, _AttentionMark] = {}
         self.effect_layer = pygame.Surface(
             (WINDOW_WIDTH, WINDOW_HEIGHT),
             pygame.SRCALPHA,
         )
         self.piece_sprites = self._build_piece_sprites()
+        self.attention_marker = self._build_attention_marker()
         if nnue_model is not None:
             self.nnue_model = Path(nnue_model).resolve()
             if not self.nnue_model.is_file():
@@ -716,6 +753,9 @@ class ChessApp:
     def _clear_replay_motion(self) -> None:
         self.replay_motion = None
 
+    def _clear_attention_marks(self) -> None:
+        self.attention_marks = {}
+
     def _make_capture_effect(
         self,
         move: Move,
@@ -940,6 +980,7 @@ class ChessApp:
         self._clear_board_callout()
         self._clear_capture_effects()
         self._clear_replay_motion()
+        self._clear_attention_marks()
         self.position = Position.from_fen(START_FEN)
         self.rule_history = RuleHistory(self.position)
         self.rule_set = RULESET_SIMPLIFIED
@@ -1021,6 +1062,7 @@ class ChessApp:
         self._clear_board_callout()
         self._clear_capture_effects()
         self._clear_replay_motion()
+        self._clear_attention_marks()
         self.position = position
         self.rule_history = rule_history
         self.rule_set = RULESET_SIMPLIFIED
@@ -1155,6 +1197,7 @@ class ChessApp:
         self._clear_board_callout()
         self._clear_capture_effects()
         self._clear_replay_motion()
+        self._clear_attention_marks()
         self.position = Position.from_fen(snapshot.position_fen)
         self.rule_history = RuleHistory.from_fen(
             START_FEN,
@@ -1839,14 +1882,42 @@ class ChessApp:
             if replay_frame is not None
             else self.position
         )
+        self._sync_attention_marks(animation_ms, display_position)
+        attention_marks = tuple(self.attention_marks.values())
         if replay_frame is None:
             self._draw_last_move_marker(self.effect_layer)
         self._draw_move_hints(self.effect_layer)
         self._draw_selection_shadow(self.effect_layer)
         self._draw_capture_ripple(self.effect_layer, animation_ms)
+        if attention_marks:
+            self._draw_attention_rings(
+                self.effect_layer,
+                animation_ms,
+                attention_marks,
+            )
         self.screen.blit(self.effect_layer, (0, 0))
-        self._draw_pieces(animation_ms)
+        tremor_squares = set()
+        selected_square = (
+            self.selected[0] * BOARD_WIDTH + self.selected[1]
+            if self.selected is not None
+            else None
+        )
+        for mark in attention_marks:
+            if (
+                    self._attention_is_impacting(mark, animation_ms)
+                and mark.square != selected_square
+                and display_position.piece_at(mark.square)
+                == mark.piece
+            ):
+                tremor_squares.add(mark.square)
+        self._draw_pieces(animation_ms, tremor_squares)
         self._draw_replay_motion(animation_ms)
+        if attention_marks:
+            self._draw_attention_tremor_pieces(
+                animation_ms,
+                display_position,
+                attention_marks,
+            )
         for effect in self.capture_effects:
             if (
                 display_position.piece_at(effect.to_square)
@@ -1854,7 +1925,305 @@ class ChessApp:
             ):
                 self._draw_capture_attacker(effect, animation_ms)
         self._draw_capture_residue(animation_ms)
+        if attention_marks:
+            self._draw_attention_chips(
+                animation_ms,
+                attention_marks,
+            )
         self._draw_board_callout()
+
+    def _sync_attention_marks(
+        self,
+        now_ms: int,
+        display_position: Position,
+    ) -> None:
+        desired: Dict[int, int] = {}
+        for move in self.selected_targets:
+            piece = self.position.piece_at(move.to_square)
+            if piece is not None:
+                desired[move.to_square] = piece
+        if display_position.is_in_check(display_position.side):
+            king_color = display_position.side
+            desired[display_position.king_square(king_color)] = (
+                king_color * PIECES_PER_SIDE
+            )
+
+        updated: Dict[int, _AttentionMark] = {}
+        for square, mark in self.attention_marks.items():
+            if desired.get(square) == mark.piece:
+                continue
+            if mark.fade_started_ms is None:
+                mark = mark._replace(fade_started_ms=now_ms)
+            if now_ms - mark.fade_started_ms < ATTENTION_FADE_OUT_MS:
+                updated[square] = mark
+
+        for square, piece in desired.items():
+            existing = self.attention_marks.get(square)
+            if (
+                existing is not None
+                and existing.piece == piece
+                and (
+                    existing.fade_started_ms is None
+                    or now_ms - existing.fade_started_ms
+                    < ATTENTION_FADE_OUT_MS
+                )
+            ):
+                updated[square] = existing._replace(
+                    fade_started_ms=None
+                )
+            else:
+                updated[square] = _AttentionMark(
+                    square,
+                    piece,
+                    now_ms,
+                    None,
+                )
+        self.attention_marks = updated
+
+    def _attention_is_impacting(
+        self,
+        mark: _AttentionMark,
+        now_ms: int,
+    ) -> bool:
+        elapsed = now_ms - mark.added_ms
+        return (
+            mark.fade_started_ms is None
+            and ATTENTION_CONTRACT_MS
+            <= elapsed
+            < ATTENTION_CONTRACT_MS + ATTENTION_TREMOR_MS
+        )
+
+    def _attention_fade(
+        self,
+        mark: _AttentionMark,
+        now_ms: int,
+    ) -> float:
+        if mark.fade_started_ms is None:
+            return 1.0
+        progress = min(
+            1.0,
+            max(0, now_ms - mark.fade_started_ms)
+            / ATTENTION_FADE_OUT_MS,
+        )
+        return 1 - progress * progress * (3 - 2 * progress)
+
+    def _build_attention_marker(self) -> pygame.Surface:
+        size = ATTENTION_MARKER_SIZE * ATTENTION_MARKER_SUPERSAMPLE
+        center = size // 2
+        surface = pygame.Surface((size, size), pygame.SRCALPHA)
+        for radius, alpha in ((33, 12), (30, 24), (27, 42)):
+            pygame.draw.circle(
+                surface,
+                HINT_RED + (alpha,),
+                (center, center),
+                radius * ATTENTION_MARKER_SUPERSAMPLE,
+            )
+        pygame.draw.circle(
+            surface,
+            HINT_RED + (135,),
+            (center, center),
+            (PIECE_RADIUS + 3) * ATTENTION_MARKER_SUPERSAMPLE,
+            2 * ATTENTION_MARKER_SUPERSAMPLE,
+        )
+        return pygame.transform.smoothscale(
+            surface,
+            (ATTENTION_MARKER_SIZE, ATTENTION_MARKER_SIZE),
+        )
+
+    def _draw_attention_rings(
+        self,
+        layer: pygame.Surface,
+        now_ms: int,
+        marks: Sequence[_AttentionMark],
+    ) -> None:
+        board_rect = pygame.Rect(
+            BOARD_LEFT - BOARD_FRAME_MARGIN,
+            BOARD_TOP - BOARD_FRAME_MARGIN,
+            BOARD_RIGHT - BOARD_LEFT + BOARD_FRAME_MARGIN * 2,
+            BOARD_BOTTOM - BOARD_TOP + BOARD_FRAME_MARGIN * 2,
+        )
+        previous_clip = layer.get_clip()
+        layer.set_clip(board_rect)
+        try:
+            for mark in marks:
+                fade = self._attention_fade(mark, now_ms)
+                if fade <= 0:
+                    continue
+                elapsed = max(0, now_ms - mark.added_ms)
+                contract = min(
+                    1.0,
+                    elapsed / ATTENTION_CONTRACT_MS,
+                )
+                eased = contract * contract * (3 - 2 * contract)
+                scale = ATTENTION_CONTRACT_SCALE - (
+                    ATTENTION_CONTRACT_SCALE - 1.0
+                ) * eased
+                marker_size = max(
+                    1,
+                    round(ATTENTION_MARKER_SIZE * scale),
+                )
+                marker = pygame.transform.smoothscale(
+                    self.attention_marker,
+                    (marker_size, marker_size),
+                )
+                if fade < 1.0:
+                    marker.set_alpha(round(255 * fade))
+                row, col = divmod(mark.square, BOARD_WIDTH)
+                center = self._board_center(row, col)
+                layer.blit(
+                    marker,
+                    marker.get_rect(center=center),
+                )
+        finally:
+            layer.set_clip(previous_clip)
+
+    def _draw_attention_tremor_pieces(
+        self,
+        now_ms: int,
+        display_position: Position,
+        marks: Sequence[_AttentionMark],
+    ) -> None:
+        selected_square = (
+            self.selected[0] * BOARD_WIDTH + self.selected[1]
+            if self.selected is not None
+            else None
+        )
+        for mark in marks:
+            if (
+                not self._attention_is_impacting(mark, now_ms)
+                or mark.square == selected_square
+                or display_position.piece_at(mark.square) != mark.piece
+            ):
+                continue
+            elapsed = max(
+                0,
+                now_ms - mark.added_ms - ATTENTION_CONTRACT_MS,
+            )
+            progress = min(1.0, elapsed / ATTENTION_TREMOR_MS)
+            press = math.sin(math.pi * min(1.0, progress * 1.40))
+            shake = round(
+                math.sin(elapsed / 13.0) * 1.7 * (1 - progress)
+            )
+            row, col = divmod(mark.square, BOARD_WIDTH)
+            base_center = self._board_center(row, col)
+            center = (
+                base_center[0] + shake,
+                base_center[1] + round(2.0 * press),
+            )
+            color = mark.piece // PIECES_PER_SIDE
+            piece_type = mark.piece % PIECES_PER_SIDE
+            sprite = self.piece_sprites[(color, piece_type, False)]
+            scale = 1 - 0.055 * max(0.0, press)
+            scaled_size = (
+                max(1, round(sprite.get_width() * scale)),
+                max(1, round(sprite.get_height() * scale)),
+            )
+            sprite = pygame.transform.smoothscale(sprite, scaled_size)
+            self.screen.blit(
+                sprite,
+                sprite.get_rect(center=center),
+            )
+
+    def _draw_attention_chips(
+        self,
+        now_ms: int,
+        marks: Sequence[_AttentionMark],
+    ) -> None:
+        board_rect = pygame.Rect(
+            BOARD_LEFT - BOARD_FRAME_MARGIN,
+            BOARD_TOP - BOARD_FRAME_MARGIN,
+            BOARD_RIGHT - BOARD_LEFT + BOARD_FRAME_MARGIN * 2,
+            BOARD_BOTTOM - BOARD_TOP + BOARD_FRAME_MARGIN * 2,
+        )
+        self.effect_layer.fill((0, 0, 0, 0))
+        previous_clip = self.effect_layer.get_clip()
+        self.effect_layer.set_clip(board_rect)
+        drew_any = False
+        try:
+            for mark in marks:
+                elapsed = now_ms - mark.added_ms - ATTENTION_CONTRACT_MS
+                if elapsed < 0 or elapsed >= 280:
+                    continue
+                fade = self._attention_fade(mark, now_ms)
+                if fade <= 0:
+                    continue
+                row, col = divmod(mark.square, BOARD_WIDTH)
+                center = self._board_center(row, col)
+                for chip in EDGE_CHIPS[:5]:
+                    local_elapsed = elapsed - chip.delay_ms
+                    if (
+                        local_elapsed <= 0
+                        or local_elapsed >= chip.lifetime_ms
+                    ):
+                        continue
+                    progress = local_elapsed / chip.lifetime_ms
+                    eased = 1 - (1 - progress) ** 2
+                    travel = (
+                        PIECE_RADIUS - 1 + chip.distance * eased
+                    )
+                    x = center[0] + math.cos(chip.angle) * travel
+                    y = (
+                        center[1]
+                        + math.sin(chip.angle) * travel
+                        + 17 * progress * progress
+                    )
+                    alpha = round(
+                        235 * (1 - progress) ** 1.15 * fade
+                    )
+                    if alpha <= 0:
+                        continue
+                    color = mark.piece // PIECES_PER_SIDE
+                    if chip.ivory:
+                        fill = (248, 232, 198)
+                    elif color == RED:
+                        fill = RED_COLOR
+                    else:
+                        fill = BLACK_COLOR
+                    rotation = chip.angle + chip.spin * progress
+                    half_length = max(
+                        2.0,
+                        chip.size * (1.45 - 0.25 * progress),
+                    )
+                    half_width = max(1.0, chip.size * 0.58)
+                    axis_x = math.cos(rotation)
+                    axis_y = math.sin(rotation)
+                    side_x = -axis_y
+                    side_y = axis_x
+                    corners = [
+                        (
+                            round(
+                                x
+                                + axis_x * half_length * sign_length
+                                + side_x * half_width * sign_width
+                            ),
+                            round(
+                                y
+                                + axis_y * half_length * sign_length
+                                + side_y * half_width * sign_width
+                            ),
+                        )
+                        for sign_length, sign_width in (
+                            (1, 1),
+                            (1, -1),
+                            (-1, -1),
+                            (-1, 1),
+                        )
+                    ]
+                    pygame.draw.polygon(
+                        self.effect_layer,
+                        (49, 32, 22, round(alpha * 0.42)),
+                        [(px + 1, py + 1) for px, py in corners],
+                    )
+                    pygame.draw.polygon(
+                        self.effect_layer,
+                        fill + (alpha,),
+                        corners,
+                    )
+                    drew_any = True
+        finally:
+            self.effect_layer.set_clip(previous_clip)
+        if drew_any:
+            self.screen.blit(self.effect_layer, (0, 0))
 
     def _build_callout_surfaces(self) -> Dict[str, pygame.Surface]:
         surfaces: Dict[str, pygame.Surface] = {}
@@ -2009,22 +2378,6 @@ class ChessApp:
                     HINT_GREEN + (HINT_DOT_ALPHA,),
                     self._board_center(row, col),
                     HINT_DOT_RADIUS,
-                )
-            else:
-                center = self._board_center(row, col)
-                for radius, alpha in ((33, 12), (30, 24), (27, 42)):
-                    pygame.draw.circle(
-                        layer,
-                        HINT_RED + (alpha,),
-                        center,
-                        radius,
-                    )
-                pygame.draw.circle(
-                    layer,
-                    HINT_RED + (135,),
-                    center,
-                    PIECE_RADIUS + 3,
-                    2,
                 )
 
     def _draw_selection_shadow(self, layer: pygame.Surface) -> None:
@@ -2271,7 +2624,11 @@ class ChessApp:
         piece_type = step.moving_piece % PIECES_PER_SIDE
         self._draw_piece(center, color, piece_type)
 
-    def _draw_pieces(self, now_ms: int) -> None:
+    def _draw_pieces(
+        self,
+        now_ms: int,
+        tremor_squares: Optional[set] = None,
+    ) -> None:
         selected_index = (
             self.selected[0] * BOARD_WIDTH + self.selected[1]
             if self.selected is not None
@@ -2284,6 +2641,8 @@ class ChessApp:
             step, _ = frame
             position = step.before_position
             replay_square = step.start_square
+        if tremor_squares is None:
+            tremor_squares = set()
 
         active_capture_squares = {
             effect.to_square
@@ -2303,6 +2662,7 @@ class ChessApp:
                 if (
                     square_index == selected_index
                     or square_index == replay_square
+                    or square_index in tremor_squares
                     or square_index in active_capture_squares
                 ):
                     continue

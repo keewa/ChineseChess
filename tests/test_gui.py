@@ -91,6 +91,20 @@ class FakeEngine:
         pass
 
 
+def _board_region_bytes(app, row, col, radius=40):
+    center_x, center_y = _square_center(row, col)
+    rect = pygame.Rect(
+        center_x - radius,
+        center_y - radius,
+        radius * 2,
+        radius * 2,
+    )
+    return pygame.image.tobytes(
+        app.screen.subsurface(rect),
+        "RGB",
+    )
+
+
 class GuiTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -143,6 +157,40 @@ class GuiTests(unittest.TestCase):
             self.assertIsNotNone(app.board_callout)
             self.assertTrue(app.board_callout.text.strip())
             app.draw()
+        finally:
+            app.engine.close()
+
+    def test_check_feedback_changes_king_visually_and_clears(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            checked_fen = (
+                "rnbakabnr/9/7c1/p1p1p1p1p/9/9/"
+                "P1P1P1P1P/1C5C1/4A4/RcB1KABNR w - - 0 2"
+            )
+            app.position = Position.from_fen(checked_fen)
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=1000,
+            ):
+                app.draw()
+            marked = _board_region_bytes(app, 0, 4)
+
+            app.position = Position.from_fen(
+                checked_fen.replace(" w ", " b ")
+            )
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=1100,
+            ):
+                app.draw()
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=24 * 60 * 60 * 1000,
+            ):
+                app.draw()
+            cleared = _board_region_bytes(app, 0, 4)
+            self.assertNotEqual(marked, cleared)
         finally:
             app.engine.close()
 
@@ -316,6 +364,43 @@ class GuiTests(unittest.TestCase):
             self.assertIsNotNone(app.replay_motion)
             self.assertTrue(app.capture_effects)
             app.draw()
+        finally:
+            app.engine.close()
+
+    def test_capture_target_feedback_is_visible_and_clears(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.position = Position.from_fen(
+                "k8/9/9/9/4r4/9/9/9/9/4R3K w - - 0 1"
+            )
+            app.rule_history = RuleHistory(app.position)
+            app.legal_moves = app.position.legal_moves()
+            app.draw()
+            baseline = _board_region_bytes(app, 5, 4)
+
+            app.handle_square_click(0, 4)
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=1000,
+            ):
+                app.draw()
+            marked = _board_region_bytes(app, 5, 4)
+            self.assertNotEqual(marked, baseline)
+
+            app.handle_square_click(9, 8)
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=1100,
+            ):
+                app.draw()
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=24 * 60 * 60 * 1000,
+            ):
+                app.draw()
+            cleared = _board_region_bytes(app, 5, 4)
+            self.assertEqual(cleared, baseline)
         finally:
             app.engine.close()
 
