@@ -143,6 +143,17 @@ class NNUETests(unittest.TestCase):
             self.assertEqual(FEATURE_VERSION, 1)
             self.assertEqual(MODEL_FORMAT_VERSION, 1)
 
+    def test_direct_score_matches_forward_for_both_sides(self):
+        model = integer_model(31)
+        position = Position.from_fen(START_FEN)
+        accumulators = full_accumulators(model.feature_weights, position)
+        for side in (RED, BLACK):
+            with self.subTest(side=side):
+                self.assertEqual(
+                    model.score(accumulators, side),
+                    model.forward(accumulators, side).score,
+                )
+
     def test_incremental_accumulators_match_a_full_rebuild(self):
         model = NNUEModel.random(11)
         evaluator = NNUEEvaluator(model)

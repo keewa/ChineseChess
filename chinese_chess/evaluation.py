@@ -15,7 +15,6 @@ from .layout import (
     PIECES_PER_SIDE,
     RED,
     ROOK,
-    iter_bits,
 )
 from .position import Move, Position
 
@@ -72,25 +71,36 @@ POSITION_TABLES = (
     ),
 )
 
+PIECE_SQUARE_VALUES = tuple(
+    tuple(
+        (1 if piece // PIECES_PER_SIDE == RED else -1)
+        * (
+            PIECE_VALUES[piece % PIECES_PER_SIDE]
+            + POSITION_TABLES[piece % PIECES_PER_SIDE][
+                (
+                    square_index // BOARD_WIDTH
+                    if piece // PIECES_PER_SIDE == RED
+                    else BOARD_HEIGHT - 1 - square_index // BOARD_WIDTH
+                )
+                * BOARD_WIDTH
+                + square_index % BOARD_WIDTH
+            ]
+        )
+        for square_index in range(BOARD_HEIGHT * BOARD_WIDTH)
+    )
+    for piece in range(PIECES_PER_SIDE * 2)
+)
+
 
 def evaluate(position: Position) -> int:
-    red_score = 0
-    black_score = 0
+    total = 0
     for piece, mask in enumerate(position.pieces):
-        color = piece // PIECES_PER_SIDE
-        piece_type = piece % PIECES_PER_SIDE
-        piece_value = PIECE_VALUES[piece_type]
-        table = POSITION_TABLES[piece_type]
-        score = 0
-        for square_index in iter_bits(mask):
-            row, col = divmod(square_index, BOARD_WIDTH)
-            table_row = row if color == RED else BOARD_HEIGHT - 1 - row
-            score += piece_value + table[table_row * BOARD_WIDTH + col]
-        if color == RED:
-            red_score += score
-        else:
-            black_score += score
-    return red_score - black_score
+        values = PIECE_SQUARE_VALUES[piece]
+        while mask:
+            bit = mask & -mask
+            total += values[bit.bit_length() - 1]
+            mask ^= bit
+    return total
 
 
 def evaluate_for_side(position: Position) -> int:

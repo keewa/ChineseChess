@@ -40,6 +40,18 @@ def feature_index(
     return local_piece * SQUARE_COUNT + local_square
 
 
+FEATURE_INDICES = tuple(
+    tuple(
+        (
+            feature_index(piece, square_index, RED),
+            feature_index(piece, square_index, BLACK),
+        )
+        for square_index in range(SQUARE_COUNT)
+    )
+    for piece in range(PIECE_TYPE_COUNT)
+)
+
+
 def piece_feature_indices(
     piece: int,
     square_index: int,
@@ -72,12 +84,13 @@ def update_piece(
     square_index: int,
     direction: float,
 ) -> None:
-    indices = piece_feature_indices(piece, square_index)
-    weights = feature_weights[[indices[0], indices[1]]]
+    red_index, black_index = FEATURE_INDICES[piece][square_index]
     if direction > 0.0:
-        accumulators += weights
+        accumulators[0] += feature_weights[red_index]
+        accumulators[1] += feature_weights[black_index]
     else:
-        accumulators -= weights
+        accumulators[0] -= feature_weights[red_index]
+        accumulators[1] -= feature_weights[black_index]
 
 
 def full_accumulators(

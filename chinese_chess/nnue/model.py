@@ -182,7 +182,21 @@ class NNUEModel:
         accumulators: np.ndarray,
         side_to_move: int,
     ) -> float:
-        return self.forward(accumulators, side_to_move).score
+        if side_to_move == RED:
+            inputs = accumulators.reshape(-1)
+        elif side_to_move == BLACK:
+            width = self.feature_width
+            inputs = np.empty(width * 2, dtype=np.float32)
+            inputs[:width] = accumulators[1]
+            inputs[width:] = accumulators[0]
+        else:
+            raise ValueError("invalid side to move")
+        hidden1 = inputs @ self.hidden1_weights + self.hidden1_bias
+        np.maximum(hidden1, 0.0, out=hidden1)
+        hidden2 = hidden1 @ self.hidden2_weights + self.hidden2_bias
+        np.maximum(hidden2, 0.0, out=hidden2)
+        output = hidden2 @ self.output_weights + self.output_bias
+        return float(output[0])
 
 
 def _metadata_bytes(model: NNUEModel) -> bytes:
