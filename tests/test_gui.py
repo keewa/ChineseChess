@@ -27,7 +27,15 @@ from chinese_chess.engine_client import EngineEvent
 from chinese_chess.notation import ChineseMove
 from chinese_chess.openings import load_single_opening, opening_position
 from chinese_chess.play_book import PlayBook
-from chinese_chess.position import START_FEN
+from chinese_chess.position import Position, START_FEN
+from chinese_chess.rules import (
+    LONG_CHECK_LOSS,
+    MUTUAL_CHECK_DRAW,
+    NATURAL_LIMIT_DRAW,
+    REPETITION_DRAW,
+    RuleDecision,
+    RuleHistory,
+)
 
 
 REAL_OPENING_PATH = (
@@ -85,6 +93,142 @@ class GuiTests(unittest.TestCase):
     def test_app_icon_asset_is_available(self):
         self.assertTrue(APP_ICON_PATH.exists())
         self.assertTrue((APP_ICON_PATH.parent / "app-icon.ico").exists())
+
+    def test_brush_callout_font_is_bundled_with_its_license(self):
+        font_root = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+        font_files = [
+            path
+            for path in font_root.rglob("*")
+            if path.is_file() and path.suffix.lower() in {".ttf", ".otf"}
+        ]
+        self.assertTrue(font_files)
+        for font_path in font_files:
+            accompanying_texts = [
+                path
+                for path in font_path.parent.iterdir()
+                if (
+                    path.is_file()
+                    and path != font_path
+                    and path.suffix.lower() in {".txt", ".md"}
+                )
+            ]
+            self.assertTrue(accompanying_texts)
+            self.assertTrue(
+                all(path.stat().st_size > 0 for path in accompanying_texts)
+            )
+
+    def test_check_move_produces_a_board_callout(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.position = Position.from_fen(
+                "4k4/9/9/9/9/9/9/9/9/R2K5 w - - 0 1"
+            )
+            app.rule_history = RuleHistory(app.position)
+            app.legal_moves = app.position.legal_moves()
+            app.handle_square_click(0, 0)
+            app.handle_square_click(9, 0)
+
+            self.assertFalse(app.game_over)
+            self.assertIsNotNone(app.board_callout)
+            self.assertTrue(app.board_callout.text.strip())
+            app.draw()
+        finally:
+            app.engine.close()
+
+    def test_mate_callout_remains_until_leaving_the_terminal_position(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.position = Position.from_fen(
+                "4k4/1R7/9/9/9/9/9/9/9/R2K5 w - - 0 1"
+            )
+            app.rule_history = RuleHistory(app.position)
+            app.legal_moves = app.position.legal_moves()
+            app.handle_square_click(0, 0)
+            app.handle_square_click(9, 0)
+
+            self.assertTrue(app.game_over)
+            self.assertIsNotNone(app.board_callout)
+            self.assertTrue(app.board_callout.text.strip())
+            later_ms = app.board_callout.started_ms + 24 * 60 * 60 * 1000
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=later_ms,
+            ):
+                app.draw()
+            self.assertIsNotNone(app.board_callout)
+            app.undo_move()
+            self.assertIsNone(app.board_callout)
+
+            app.position = Position.from_fen(
+                "4k4/9/9/9/9/9/9/9/9/R2K5 w - - 0 1"
+            )
+            app.rule_history = RuleHistory(app.position)
+            app.legal_moves = app.position.legal_moves()
+            app.handle_square_click(0, 0)
+            app.handle_square_click(9, 0)
+            self.assertIsNotNone(app.board_callout)
+            app.reset_game()
+            self.assertIsNone(app.board_callout)
+        finally:
+            app.engine.close()
+
+    def test_stalemate_without_check_still_ends_the_game(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.position = Position.from_fen(
+                "4k4/9/6N2/9/9/9/9/9/4P4/3RKR3 b - - 0 1"
+            )
+            app.rule_history = RuleHistory(app.position)
+
+            self.assertTrue(app._evaluate_after_move())
+
+            self.assertTrue(app.game_over)
+            self.assertFalse(app.position.is_in_check(app.position.side))
+            self.assertIsNotNone(app.board_callout)
+            later_ms = app.board_callout.started_ms + 24 * 60 * 60 * 1000
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=later_ms,
+            ):
+                app.draw()
+            self.assertIsNotNone(app.board_callout)
+            self.assertTrue(app.status.strip())
+        finally:
+            app.engine.close()
+
+    def test_rule_endings_have_descriptions_and_persistent_terminal_callouts(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            decisions = (
+                RuleDecision(LONG_CHECK_LOSS, RED),
+                RuleDecision(LONG_CHECK_LOSS, BLACK),
+                RuleDecision(MUTUAL_CHECK_DRAW, None),
+                RuleDecision(NATURAL_LIMIT_DRAW, None),
+                RuleDecision(REPETITION_DRAW, None),
+            )
+            for decision in decisions:
+                app.game_over = True
+                app.rule_decision = decision
+                app._sync_terminal_callout()
+
+                self.assertIsNotNone(app.board_callout)
+                self.assertTrue(app.board_callout.text.strip())
+                description = app._rule_status(decision)
+                self.assertTrue(description.strip())
+                self.assertNotEqual(description, decision.reason)
+                later_ms = app.board_callout.started_ms + 24 * 60 * 60 * 1000
+                with patch(
+                    "chinese_chess.gui.pygame.time.get_ticks",
+                    return_value=later_ms,
+                ):
+                    app.draw()
+                self.assertIsNotNone(app.board_callout)
+        finally:
+            app.engine.close()
 
     def test_flipped_board_keeps_mouse_and_logical_squares_aligned(self):
         for row, col in ((0, 0), (0, 8), (9, 0), (9, 8), (4, 3)):

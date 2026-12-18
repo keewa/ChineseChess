@@ -77,6 +77,8 @@ SEAT_HEIGHT = 76
 SEAT_GAP = 8
 SEAT_BUTTON_HEIGHT = 27
 HISTORY_ROW_HEIGHT = 22
+CALLOUT_FADE_IN_MS = 130
+CALLOUT_CHECK_FADE_OUT_MS = 400
 
 RED_PIECE_TEXT = ("帅", "仕", "相", "马", "车", "炮", "兵")
 BLACK_PIECE_TEXT = ("将", "士", "象", "马", "车", "炮", "卒")
@@ -104,6 +106,13 @@ SCORE_BLACK_BG = PANEL_ELEVATED
 SCORE_BLACK_TEXT = TEXT
 SCORE_EVEN_BG = (224, 219, 211)
 APP_ICON_PATH = Path(__file__).resolve().parent.parent / "assets" / "app-icon.png"
+BRUSH_FONT_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "assets"
+    / "fonts"
+    / "MaShanZheng"
+    / "MaShanZheng-Regular.ttf"
+)
 DEFAULT_OPENINGS_DIR = (
     Path(__file__).resolve().parent.parent
     / "data"
@@ -280,6 +289,80 @@ class _GameSnapshot(NamedTuple):
     game_over: bool
 
 
+class _CalloutStyle(NamedTuple):
+    size: int
+    fill: Tuple[int, int, int]
+    outline: Tuple[int, int, int]
+    shadow: Tuple[int, int, int]
+    duration_ms: Optional[int]
+    start_scale: float
+    drop_px: int
+
+
+CALLOUT_STYLES: Dict[str, _CalloutStyle] = {
+    "将军": _CalloutStyle(
+        126,
+        RED_COLOR,
+        (82, 43, 23),
+        (45, 25, 15),
+        1050,
+        1.07,
+        9,
+    ),
+    "绝杀": _CalloutStyle(
+        148,
+        (132, 22, 25),
+        (247, 218, 158),
+        (45, 23, 15),
+        None,
+        1.12,
+        14,
+    ),
+    "困毙": _CalloutStyle(
+        136,
+        (151, 42, 34),
+        (244, 218, 163),
+        (54, 28, 20),
+        None,
+        1.09,
+        11,
+    ),
+    "红胜": _CalloutStyle(
+        132,
+        (168, 42, 37),
+        (247, 224, 177),
+        (54, 28, 20),
+        None,
+        1.08,
+        10,
+    ),
+    "黑胜": _CalloutStyle(
+        132,
+        (39, 40, 44),
+        (245, 222, 173),
+        (61, 39, 23),
+        None,
+        1.08,
+        10,
+    ),
+    "和棋": _CalloutStyle(
+        126,
+        (82, 78, 71),
+        (239, 225, 196),
+        (48, 38, 29),
+        None,
+        1.05,
+        7,
+    ),
+}
+
+
+class _BoardCallout(NamedTuple):
+    text: str
+    started_ms: int
+    duration_ms: Optional[int]
+
+
 class ChessApp:
     def __init__(
         self,
@@ -303,6 +386,8 @@ class ChessApp:
         self.small_font = _font(16)
         self.river_font = _font(30, bold=True)
         self.piece_highres_font = _font(32 * PIECE_SUPERSAMPLE, bold=True)
+        self.callout_surfaces = self._build_callout_surfaces()
+        self.board_callout: Optional[_BoardCallout] = None
         self.effect_layer = pygame.Surface(
             (WINDOW_WIDTH, WINDOW_HEIGHT),
             pygame.SRCALPHA,
@@ -555,8 +640,43 @@ class ChessApp:
         self.history_follow_latest = True
         self.history_first_row = 0
 
+    def _show_board_callout(self, text: str) -> None:
+        self.board_callout = _BoardCallout(
+            text,
+            pygame.time.get_ticks(),
+            CALLOUT_STYLES[text].duration_ms,
+        )
+
+    def _clear_board_callout(self) -> None:
+        self.board_callout = None
+
+    def _decision_is_checkmate(self, decision: RuleDecision) -> bool:
+        return (
+            decision.reason == NO_LEGAL_MOVES
+            and decision.loser is not None
+            and self.position.is_in_check(decision.loser)
+        )
+
+    def _terminal_callout_text(self, decision: RuleDecision) -> str:
+        if self._decision_is_checkmate(decision):
+            return "绝杀"
+        if decision.reason == NO_LEGAL_MOVES:
+            return "困毙"
+        if decision.is_draw:
+            return "和棋"
+        return "红胜" if decision.loser == BLACK else "黑胜"
+
+    def _sync_terminal_callout(self) -> None:
+        if not self.game_over or self.rule_decision is None:
+            self._clear_board_callout()
+            return
+        self._show_board_callout(
+            self._terminal_callout_text(self.rule_decision)
+        )
+
     def reset_game(self) -> None:
         self._cancel_current_search()
+        self._clear_board_callout()
         self.position = Position.from_fen(START_FEN)
         self.rule_history = RuleHistory(self.position)
         self.rule_set = RULESET_SIMPLIFIED
@@ -635,6 +755,7 @@ class ChessApp:
             )
 
         self._cancel_current_search()
+        self._clear_board_callout()
         self.position = position
         self.rule_history = rule_history
         self.rule_set = RULESET_SIMPLIFIED
@@ -658,6 +779,7 @@ class ChessApp:
         self._reset_history_view()
         if decision is not None:
             self.status = self._rule_status(decision)
+            self._sync_terminal_callout()
         elif not self.side_is_computer[position.side]:
             self.status = "已载入：{} · 红方走棋".format(opening.name)
         else:
@@ -668,6 +790,7 @@ class ChessApp:
             return
         self.redo_stack.append(self._game_snapshot())
         self._cancel_current_search()
+        self._clear_board_callout()
         remove_count = (
             2
             if self.position.side == RED and len(self.history) >= 2
@@ -738,6 +861,7 @@ class ChessApp:
         if not self.redo_stack or self.awaiting_engine:
             return
         snapshot = self.redo_stack.pop()
+        self._clear_board_callout()
         self.position = Position.from_fen(snapshot.position_fen)
         self.rule_history = RuleHistory.from_fen(
             START_FEN,
@@ -762,6 +886,10 @@ class ChessApp:
         self._engine_search_id = None
         self.status = snapshot.status
         self._reset_history_view()
+        if self.game_over:
+            self._sync_terminal_callout()
+        else:
+            self._clear_board_callout()
         self._maybe_start_computer_search()
 
     def handle_square_click(self, row: int, col: int) -> None:
@@ -818,8 +946,14 @@ class ChessApp:
     def _rule_status(self, decision: RuleDecision) -> str:
         if decision.reason == NO_LEGAL_MOVES:
             winner = decision.loser ^ 1
-            return "{}无合法着法，{}胜".format(
+            outcome = (
+                "被将死"
+                if self._decision_is_checkmate(decision)
+                else "困毙"
+            )
+            return "{}{}，{}胜".format(
                 self._side_name(decision.loser),
+                outcome,
                 self._side_name(winner),
             )
         if decision.reason == LONG_CHECK_LOSS:
@@ -843,6 +977,8 @@ class ChessApp:
                 GAME_REPETITION_LIMIT,
             )
         if decision is None:
+            if self.position.is_in_check(self.position.side):
+                self._show_board_callout("将军")
             return False
         self.rule_decision = decision
         self.game_over = True
@@ -850,6 +986,7 @@ class ChessApp:
         self._active_engine_side = None
         self._engine_search_id = None
         self.status = self._rule_status(decision)
+        self._sync_terminal_callout()
         self.sound.play("win")
         return True
 
@@ -1012,6 +1149,7 @@ class ChessApp:
             self._active_engine_side = None
             self._engine_search_id = None
             self.status = self._rule_status(self.rule_decision)
+            self._sync_terminal_callout()
             self.sound.play("win")
             return
 
@@ -1373,6 +1511,106 @@ class ChessApp:
         self._draw_selection_shadow(self.effect_layer)
         self.screen.blit(self.effect_layer, (0, 0))
         self._draw_pieces()
+        self._draw_board_callout()
+
+    def _build_callout_surfaces(self) -> Dict[str, pygame.Surface]:
+        surfaces: Dict[str, pygame.Surface] = {}
+        padding = 22
+        outline_offsets = (
+            (-3, 0),
+            (3, 0),
+            (0, -3),
+            (0, 3),
+            (-2, -2),
+            (2, -2),
+            (-2, 2),
+            (2, 2),
+        )
+        for text, style in CALLOUT_STYLES.items():
+            font = pygame.font.Font(str(BRUSH_FONT_PATH), style.size)
+            glyph = font.render(text, True, style.fill)
+            outline = font.render(text, True, style.outline)
+            shadow = font.render(text, True, style.shadow)
+            surface = pygame.Surface(
+                (
+                    glyph.get_width() + padding * 2,
+                    glyph.get_height() + padding * 2,
+                ),
+                pygame.SRCALPHA,
+            )
+            for offset in ((0, 7), (4, 5), (-4, 5)):
+                shadow.set_alpha(76)
+                surface.blit(
+                    shadow,
+                    (padding + offset[0], padding + offset[1]),
+                )
+            for offset in outline_offsets:
+                surface.blit(
+                    outline,
+                    (padding + offset[0], padding + offset[1]),
+                )
+            surface.blit(glyph, (padding, padding))
+            surfaces[text] = surface
+        return surfaces
+
+    def _draw_board_callout(
+        self,
+        now_ms: Optional[int] = None,
+    ) -> None:
+        callout = self.board_callout
+        if callout is None:
+            return
+        now = pygame.time.get_ticks() if now_ms is None else now_ms
+        elapsed = max(0, now - callout.started_ms)
+        if (
+            callout.duration_ms is not None
+            and elapsed >= callout.duration_ms
+        ):
+            self.board_callout = None
+            return
+
+        style = CALLOUT_STYLES[callout.text]
+        if elapsed < CALLOUT_FADE_IN_MS:
+            progress = elapsed / CALLOUT_FADE_IN_MS
+            alpha = progress * progress * (3 - 2 * progress)
+            eased = 1 - (1 - progress) ** 3
+            scale = style.start_scale - (style.start_scale - 1) * eased
+            y_offset = round(-style.drop_px * (1 - eased))
+        elif (
+            callout.duration_ms is not None
+            and elapsed > callout.duration_ms - CALLOUT_CHECK_FADE_OUT_MS
+        ):
+            remaining = callout.duration_ms - elapsed
+            progress = max(
+                0.0,
+                remaining / CALLOUT_CHECK_FADE_OUT_MS,
+            )
+            alpha = progress * progress * (3 - 2 * progress)
+            scale = 1.0
+            y_offset = 0
+        else:
+            alpha = 1.0
+            scale = 1.0
+            y_offset = 0
+
+        surface = self.callout_surfaces[callout.text]
+        if scale != 1.0:
+            size = (
+                max(1, round(surface.get_width() * scale)),
+                max(1, round(surface.get_height() * scale)),
+            )
+            surface = pygame.transform.smoothscale(surface, size)
+        if alpha < 1.0:
+            surface = surface.copy()
+            surface.set_alpha(round(255 * alpha))
+        center = (
+            (BOARD_LEFT + BOARD_RIGHT) // 2,
+            (BOARD_TOP + BOARD_BOTTOM) // 2 + y_offset,
+        )
+        self.screen.blit(
+            surface,
+            surface.get_rect(center=center),
+        )
 
     def _draw_last_move_marker(self, layer: pygame.Surface) -> None:
         if self.last_move is None:
@@ -1680,7 +1918,12 @@ class ChessApp:
                     )
 
     def _draw_status(self, top: int) -> None:
-        color = RED_COLOR if self.game_over else MUTED
+        draw_ending = (
+            self.game_over
+            and self.rule_decision is not None
+            and self.rule_decision.is_draw
+        )
+        color = RED_COLOR if self.game_over and not draw_ending else MUTED
         surface = self.body_font.render(self.status, True, color)
         max_width = PANEL_RIGHT - 16 - PANEL_LEFT
         if surface.get_width() > max_width:
