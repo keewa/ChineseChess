@@ -22,7 +22,7 @@ from chinese_chess.gui import (
     _square_center,
 )
 from chinese_chess.diagnostics import SearchTrace
-from chinese_chess.layout import BLACK, BOARD_WIDTH, RED
+from chinese_chess.layout import BLACK, BOARD_WIDTH, PIECES_PER_SIDE, RED
 from chinese_chess.engine_client import EngineEvent
 from chinese_chess.notation import ChineseMove
 from chinese_chess.openings import load_single_opening, opening_position
@@ -227,6 +227,118 @@ class GuiTests(unittest.TestCase):
                 ):
                     app.draw()
                 self.assertIsNotNone(app.board_callout)
+        finally:
+            app.engine.close()
+
+    def test_capture_triggers_nonblocking_feedback_and_tracks_move_order(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.side_is_computer[BLACK] = False
+            capture_fen = "4k4/9/9/9/9/9/9/9/4r4/4R3K w - - 0 1"
+
+            def prepare_capture():
+                app.reset_game()
+                app.position = Position.from_fen(capture_fen)
+                app.rule_history = RuleHistory(app.position)
+                app.legal_moves = app.position.legal_moves()
+
+            prepare_capture()
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=1000,
+            ):
+                app.handle_square_click(0, 4)
+                app.handle_square_click(1, 4)
+
+                self.assertIsNotNone(app.replay_motion)
+                self.assertTrue(app.capture_effects)
+                self.assertEqual(app.history, ["e0e1"])
+                app.draw()
+                self.assertEqual(app.history, ["e0e1"])
+
+                app.handle_square_click(9, 4)
+                app.handle_square_click(9, 3)
+                self.assertEqual(app.history, ["e0e1", "e9d9"])
+                self.assertEqual(len(app.replay_motion.steps), 2)
+                self.assertTrue(app.capture_effects)
+
+            prepare_capture()
+            app.handle_square_click(0, 4)
+            app.handle_square_click(1, 4)
+            self.assertIsNotNone(app.replay_motion)
+            self.assertTrue(app.capture_effects)
+            later_ms = app.replay_motion.started_ms + 24 * 60 * 60 * 1000
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=later_ms,
+            ):
+                app.draw()
+            self.assertIsNone(app.replay_motion)
+            self.assertEqual(app.capture_effects, [])
+
+            prepare_capture()
+            app.handle_square_click(0, 4)
+            app.handle_square_click(1, 4)
+            self.assertIsNotNone(app.replay_motion)
+            app.reset_game()
+            self.assertIsNone(app.replay_motion)
+            self.assertEqual(app.capture_effects, [])
+        finally:
+            app.engine.close()
+
+    def test_engine_capture_uses_the_same_feedback_path(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.position = Position.from_fen(
+                "4k4/9/9/9/9/9/9/9/4r4/4R3K w - - 0 1"
+            )
+            app.rule_history = RuleHistory(app.position)
+            app.legal_moves = app.position.legal_moves()
+            app.awaiting_engine = True
+
+            app._apply_engine_bestmove(
+                EngineEvent("bestmove", "bestmove e0e1")
+            )
+
+            self.assertEqual(app.history, ["e0e1"])
+            self.assertIsNotNone(app.replay_motion)
+            self.assertTrue(app.capture_effects)
+            app.draw()
+        finally:
+            app.engine.close()
+
+    def test_consecutive_live_moves_keep_their_chronological_order(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.side_is_computer[BLACK] = False
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=1000,
+            ):
+                app.handle_square_click(2, 7)
+                app.handle_square_click(2, 4)
+                app.handle_square_click(9, 7)
+                app.handle_square_click(7, 6)
+
+            self.assertEqual(app.history, ["h2e2", "h9g7"])
+            self.assertIsNotNone(app.replay_motion)
+            first, second = app.replay_motion.steps
+            self.assertEqual(
+                first.moving_piece // PIECES_PER_SIDE,
+                RED,
+            )
+            self.assertEqual(
+                second.moving_piece // PIECES_PER_SIDE,
+                BLACK,
+            )
+            self.assertEqual(
+                first.after_position.fen(),
+                second.before_position.fen(),
+            )
+            app.draw()
         finally:
             app.engine.close()
 
@@ -716,6 +828,141 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(app.history, full_history)
             self.assertEqual(app.search_traces, full_traces)
             self.assertEqual(app.redo_stack, [])
+        finally:
+            app.engine.close()
+
+    def test_redo_replays_each_restored_move_then_clears(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.side_is_computer[BLACK] = False
+            app.handle_square_click(2, 7)
+            app.handle_square_click(2, 4)
+            app.handle_square_click(9, 7)
+            app.handle_square_click(7, 6)
+            app.undo_move()
+            self.assertEqual(app.history, [])
+
+            app.redo_move()
+
+            self.assertEqual(app.history, ["h2e2", "h9g7"])
+            self.assertIsNotNone(app.replay_motion)
+            self.assertEqual(
+                len(app.replay_motion.steps),
+                len(app.history),
+            )
+            first, second = app.replay_motion.steps
+            self.assertEqual(
+                first.moving_piece // PIECES_PER_SIDE,
+                RED,
+            )
+            self.assertEqual(
+                second.moving_piece // PIECES_PER_SIDE,
+                BLACK,
+            )
+            self.assertEqual(
+                first.after_position.fen(),
+                second.before_position.fen(),
+            )
+            app.draw()
+            later_ms = app.replay_motion.started_ms + 24 * 60 * 60 * 1000
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=later_ms,
+            ):
+                app.draw()
+            self.assertIsNone(app.replay_motion)
+        finally:
+            app.engine.close()
+
+    def test_redo_of_a_capture_keeps_capture_feedback(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.side_is_computer[BLACK] = False
+            app.handle_square_click(2, 7)
+            app.handle_square_click(2, 4)
+            app.handle_square_click(9, 7)
+            app.handle_square_click(7, 6)
+            app.handle_square_click(2, 4)
+            app.handle_square_click(6, 4)
+            app.undo_move()
+            self.assertEqual(app.history, ["h2e2", "h9g7"])
+
+            app.redo_move()
+
+            self.assertEqual(app.history[-1], "e2e6")
+            self.assertIsNotNone(app.replay_motion)
+            self.assertTrue(app.capture_effects)
+            self.assertGreaterEqual(
+                app.capture_effects[0].started_ms,
+                app.replay_motion.started_ms
+                + app.replay_motion.movement_ms,
+            )
+            arrival_ms = app.capture_effects[0].started_ms
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=arrival_ms + 50,
+            ):
+                app.draw()
+            self.assertTrue(app.capture_effects)
+        finally:
+            app.engine.close()
+
+    def test_undo_replays_removed_moves_in_reverse_order(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.side_is_computer[BLACK] = False
+            app.handle_square_click(2, 7)
+            app.handle_square_click(2, 4)
+            app.handle_square_click(9, 7)
+            app.handle_square_click(7, 6)
+
+            app.undo_move()
+
+            self.assertEqual(app.history, [])
+            self.assertIsNotNone(app.replay_motion)
+            first, second = app.replay_motion.steps
+            self.assertEqual(
+                first.moving_piece // PIECES_PER_SIDE,
+                BLACK,
+            )
+            self.assertEqual(
+                second.moving_piece // PIECES_PER_SIDE,
+                RED,
+            )
+            self.assertEqual(
+                first.after_position.fen(),
+                second.before_position.fen(),
+            )
+            self.assertEqual(
+                second.after_position.fen(),
+                START_FEN,
+            )
+            self.assertEqual(app.capture_effects, [])
+            app.draw()
+        finally:
+            app.engine.close()
+
+    def test_undo_of_a_capture_only_reverses_the_move(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.side_is_computer[BLACK] = False
+            app.handle_square_click(2, 7)
+            app.handle_square_click(2, 4)
+            app.handle_square_click(9, 7)
+            app.handle_square_click(7, 6)
+            app.handle_square_click(2, 4)
+            app.handle_square_click(6, 4)
+
+            app.undo_move()
+
+            self.assertEqual(app.history, ["h2e2", "h9g7"])
+            self.assertIsNotNone(app.replay_motion)
+            self.assertEqual(app.capture_effects, [])
+            app.draw()
         finally:
             app.engine.close()
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import random
 import sys
 from pathlib import Path
@@ -79,6 +80,8 @@ SEAT_BUTTON_HEIGHT = 27
 HISTORY_ROW_HEIGHT = 22
 CALLOUT_FADE_IN_MS = 130
 CALLOUT_CHECK_FADE_OUT_MS = 400
+CAPTURE_EFFECT_DURATION_MS = 340
+MOVE_ANIMATION_MS = 150
 
 RED_PIECE_TEXT = ("帅", "仕", "相", "马", "车", "炮", "兵")
 BLACK_PIECE_TEXT = ("将", "士", "象", "马", "车", "炮", "卒")
@@ -287,6 +290,7 @@ class _GameSnapshot(NamedTuple):
     awaiting_engine: bool
     rule_decision: Optional[RuleDecision]
     game_over: bool
+    redo_steps: Tuple["_MoveStep", ...]
 
 
 class _CalloutStyle(NamedTuple):
@@ -363,6 +367,46 @@ class _BoardCallout(NamedTuple):
     duration_ms: Optional[int]
 
 
+class _InkFleck(NamedTuple):
+    angle_offset: float
+    distance: float
+    radius: int
+    delay_ms: int
+    lifetime_ms: int
+    stretched: bool
+
+
+class _CaptureEffect(NamedTuple):
+    moving_piece: int
+    captured_piece: int
+    from_square: int
+    to_square: int
+    started_ms: int
+    duration_ms: int
+    flecks: Tuple[_InkFleck, ...]
+
+
+class _MoveStep(NamedTuple):
+    move: Move
+    captured_piece: Optional[int]
+
+
+class _ReplayStep(NamedTuple):
+    before_position: Position
+    after_position: Position
+    moving_piece: int
+    start_square: int
+    end_square: int
+
+
+class _ReplayMotion(NamedTuple):
+    steps: Tuple[_ReplayStep, ...]
+    started_ms: int
+    move_ms: int
+    movement_ms: int
+    appendable: bool
+
+
 class ChessApp:
     def __init__(
         self,
@@ -388,6 +432,8 @@ class ChessApp:
         self.piece_highres_font = _font(32 * PIECE_SUPERSAMPLE, bold=True)
         self.callout_surfaces = self._build_callout_surfaces()
         self.board_callout: Optional[_BoardCallout] = None
+        self.capture_effects: List[_CaptureEffect] = []
+        self.replay_motion: Optional[_ReplayMotion] = None
         self.effect_layer = pygame.Surface(
             (WINDOW_WIDTH, WINDOW_HEIGHT),
             pygame.SRCALPHA,
@@ -640,15 +686,216 @@ class ChessApp:
         self.history_follow_latest = True
         self.history_first_row = 0
 
-    def _show_board_callout(self, text: str) -> None:
+    def _show_board_callout(
+        self,
+        text: str,
+        started_ms: Optional[int] = None,
+    ) -> None:
         self.board_callout = _BoardCallout(
             text,
-            pygame.time.get_ticks(),
+            pygame.time.get_ticks() if started_ms is None else started_ms,
             CALLOUT_STYLES[text].duration_ms,
         )
 
     def _clear_board_callout(self) -> None:
         self.board_callout = None
+
+    def _clear_capture_effects(self) -> None:
+        self.capture_effects = []
+
+    def _clear_replay_motion(self) -> None:
+        self.replay_motion = None
+
+    def _make_capture_effect(
+        self,
+        move: Move,
+        captured_piece: int,
+        started_ms: int,
+    ) -> _CaptureEffect:
+        rng = random.Random(
+            (move.from_square + 1) * 1009
+            + (move.to_square + 1) * 9176
+            + (captured_piece + 1) * 37
+        )
+        flecks = []
+        for index in range(8):
+            angle_offset = (
+                -2.35
+                + 4.7 * index / 7
+                + rng.uniform(-0.16, 0.16)
+            )
+            flecks.append(
+                _InkFleck(
+                    angle_offset,
+                    rng.uniform(20.0, 38.0),
+                    rng.randint(3, 5),
+                    rng.randint(35, 80),
+                    rng.randint(185, 230),
+                    rng.random() < 0.3,
+                )
+            )
+        return _CaptureEffect(
+            move.piece,
+            captured_piece,
+            move.from_square,
+            move.to_square,
+            started_ms,
+            CAPTURE_EFFECT_DURATION_MS,
+            tuple(flecks),
+        )
+
+    def _refresh_capture_effects(self, now_ms: int) -> None:
+        self.capture_effects = [
+            effect
+            for effect in self.capture_effects
+            if now_ms < effect.started_ms + effect.duration_ms
+        ]
+
+    def _start_replay_motion(
+        self,
+        steps: Sequence[_MoveStep],
+        base_position: Position,
+        forward: bool,
+    ) -> None:
+        self._clear_capture_effects()
+        if not steps:
+            self._clear_replay_motion()
+            return
+        started_ms = pygame.time.get_ticks()
+        probe = Position.from_fen(base_position.fen())
+        forward_records = []
+        for step in steps:
+            before = Position.from_fen(probe.fen())
+            move = step.move
+            captured = probe.piece_at(move.to_square)
+            probe.push(move)
+            after = Position.from_fen(probe.fen())
+            forward_records.append((before, after, move, captured))
+
+        replay_steps = []
+        movement_ms = len(forward_records) * MOVE_ANIMATION_MS
+        if forward:
+            for index, (before, after, move, captured) in enumerate(
+                forward_records
+            ):
+                replay_steps.append(
+                    _ReplayStep(
+                        before,
+                        after,
+                        move.piece,
+                        move.from_square,
+                        move.to_square,
+                    )
+                )
+                if captured is None:
+                    continue
+                arrival_ms = (
+                    started_ms
+                    + (index + 1) * MOVE_ANIMATION_MS
+                )
+                effect = self._make_capture_effect(
+                    move,
+                    captured,
+                    arrival_ms,
+                )
+                self.capture_effects.append(effect)
+        else:
+            for before, after, move, _ in reversed(forward_records):
+                replay_steps.append(
+                    _ReplayStep(
+                        after,
+                        before,
+                        move.piece,
+                        move.to_square,
+                        move.from_square,
+                    )
+                )
+        self.replay_motion = _ReplayMotion(
+            tuple(replay_steps),
+            started_ms,
+            MOVE_ANIMATION_MS,
+            movement_ms,
+            forward,
+        )
+
+    def _enqueue_live_move(
+        self,
+        move: Move,
+        captured_piece: Optional[int],
+        before_position: Position,
+    ) -> None:
+        now_ms = pygame.time.get_ticks()
+        probe = Position.from_fen(before_position.fen())
+        probe.push(move)
+        after_position = Position.from_fen(probe.fen())
+        replay_step = _ReplayStep(
+            before_position,
+            after_position,
+            move.piece,
+            move.from_square,
+            move.to_square,
+        )
+        motion = self.replay_motion
+        if (
+            motion is not None
+            and motion.appendable
+            and now_ms < motion.started_ms + motion.movement_ms
+        ):
+            step_start_ms = motion.started_ms + motion.movement_ms
+            self.replay_motion = motion._replace(
+                steps=motion.steps + (replay_step,),
+                movement_ms=motion.movement_ms + MOVE_ANIMATION_MS,
+            )
+        else:
+            self._clear_replay_motion()
+            step_start_ms = now_ms
+            self.replay_motion = _ReplayMotion(
+                (replay_step,),
+                now_ms,
+                MOVE_ANIMATION_MS,
+                MOVE_ANIMATION_MS,
+                True,
+            )
+        if captured_piece is not None:
+            self.capture_effects.append(
+                self._make_capture_effect(
+                    move,
+                    captured_piece,
+                    step_start_ms + MOVE_ANIMATION_MS,
+                )
+            )
+
+    def _replay_frame(
+        self,
+        now_ms: int,
+    ) -> Optional[Tuple[_ReplayStep, float]]:
+        motion = self.replay_motion
+        if motion is None:
+            return None
+        elapsed = max(0, now_ms - motion.started_ms)
+        if elapsed >= motion.movement_ms:
+            return None
+        step_index = min(
+            len(motion.steps) - 1,
+            elapsed // motion.move_ms,
+        )
+        local_elapsed = elapsed - step_index * motion.move_ms
+        progress = min(1.0, local_elapsed / motion.move_ms)
+        return motion.steps[step_index], progress
+
+    def _latest_move_arrival_ms(self) -> int:
+        motion = self.replay_motion
+        if motion is None:
+            return pygame.time.get_ticks()
+        return motion.started_ms + motion.movement_ms
+
+    def _refresh_replay_motion(self, now_ms: int) -> None:
+        motion = self.replay_motion
+        if (
+            motion is not None
+            and now_ms - motion.started_ms >= motion.movement_ms
+        ):
+            self._clear_replay_motion()
 
     def _decision_is_checkmate(self, decision: RuleDecision) -> bool:
         return (
@@ -666,17 +913,23 @@ class ChessApp:
             return "和棋"
         return "红胜" if decision.loser == BLACK else "黑胜"
 
-    def _sync_terminal_callout(self) -> None:
+    def _sync_terminal_callout(
+        self,
+        started_ms: Optional[int] = None,
+    ) -> None:
         if not self.game_over or self.rule_decision is None:
             self._clear_board_callout()
             return
         self._show_board_callout(
-            self._terminal_callout_text(self.rule_decision)
+            self._terminal_callout_text(self.rule_decision),
+            started_ms,
         )
 
     def reset_game(self) -> None:
         self._cancel_current_search()
         self._clear_board_callout()
+        self._clear_capture_effects()
+        self._clear_replay_motion()
         self.position = Position.from_fen(START_FEN)
         self.rule_history = RuleHistory(self.position)
         self.rule_set = RULESET_SIMPLIFIED
@@ -756,6 +1009,8 @@ class ChessApp:
 
         self._cancel_current_search()
         self._clear_board_callout()
+        self._clear_capture_effects()
+        self._clear_replay_motion()
         self.position = position
         self.rule_history = rule_history
         self.rule_set = RULESET_SIMPLIFIED
@@ -788,9 +1043,6 @@ class ChessApp:
     def undo_move(self) -> None:
         if not self.history:
             return
-        self.redo_stack.append(self._game_snapshot())
-        self._cancel_current_search()
-        self._clear_board_callout()
         remove_count = (
             2
             if self.position.side == RED and len(self.history) >= 2
@@ -816,6 +1068,29 @@ class ChessApp:
             position.push(move)
             history.append(coordinate)
 
+        probe = Position.from_fen(position.fen())
+        redo_steps = []
+        for coordinate in self.history[-remove_count:]:
+            move = next(
+                (
+                    candidate
+                    for candidate in probe.legal_moves()
+                    if candidate.coordinate() == coordinate
+                ),
+                None,
+            )
+            if move is None:
+                break
+            redo_steps.append(
+                _MoveStep(move, probe.piece_at(move.to_square))
+            )
+            probe.push(move)
+        self.redo_stack.append(self._game_snapshot(tuple(redo_steps)))
+        self._cancel_current_search()
+        self._clear_board_callout()
+        self._clear_capture_effects()
+        self._clear_replay_motion()
+
         self.position = position
         self.rule_history = RuleHistory.from_fen(START_FEN, history)
         self.rule_decision = None
@@ -838,11 +1113,15 @@ class ChessApp:
         self.copy_button_text = "复制诊断"
         self.status = ""
         self._reset_history_view()
+        self._start_replay_motion(redo_steps, position, forward=False)
         if self.side_is_computer[self.position.side]:
             self.paused = True
         self._maybe_start_computer_search()
 
-    def _game_snapshot(self) -> _GameSnapshot:
+    def _game_snapshot(
+        self,
+        redo_steps: Sequence[_MoveStep] = (),
+    ) -> _GameSnapshot:
         return _GameSnapshot(
             self.position.fen(),
             tuple(self.history),
@@ -855,13 +1134,17 @@ class ChessApp:
             self.awaiting_engine,
             self.rule_decision,
             self.game_over,
+            tuple(redo_steps),
         )
 
     def redo_move(self) -> None:
         if not self.redo_stack or self.awaiting_engine:
             return
         snapshot = self.redo_stack.pop()
+        base_position = Position.from_fen(self.position.fen())
         self._clear_board_callout()
+        self._clear_capture_effects()
+        self._clear_replay_motion()
         self.position = Position.from_fen(snapshot.position_fen)
         self.rule_history = RuleHistory.from_fen(
             START_FEN,
@@ -886,8 +1169,13 @@ class ChessApp:
         self._engine_search_id = None
         self.status = snapshot.status
         self._reset_history_view()
+        self._start_replay_motion(
+            snapshot.redo_steps,
+            base_position,
+            forward=True,
+        )
         if self.game_over:
-            self._sync_terminal_callout()
+            self._sync_terminal_callout(self._latest_move_arrival_ms())
         else:
             self._clear_board_callout()
         self._maybe_start_computer_search()
@@ -901,6 +1189,11 @@ class ChessApp:
             or self.side_is_computer[side]
         ):
             return
+        if (
+            self.replay_motion is not None
+            and not self.replay_motion.appendable
+        ):
+            self._clear_replay_motion()
         clicked_index = row * BOARD_WIDTH + col
         for move in self.selected_targets:
             if move.to_square == clicked_index:
@@ -921,6 +1214,7 @@ class ChessApp:
 
     def _play_human_move(self, move: Move) -> None:
         self.redo_stack.clear()
+        before_position = Position.from_fen(self.position.fen())
         captured_piece = self.position.piece_at(move.to_square)
         notation = translate_move(self.position, move.coordinate())
         self.position.push(move)
@@ -934,6 +1228,11 @@ class ChessApp:
         self.last_move = move
         self.selected = None
         self.selected_targets = []
+        self._enqueue_live_move(
+            move,
+            captured_piece,
+            before_position,
+        )
         if self._evaluate_after_move():
             return
         self.sound.play("capture" if captured_piece is not None else "move")
@@ -978,7 +1277,10 @@ class ChessApp:
             )
         if decision is None:
             if self.position.is_in_check(self.position.side):
-                self._show_board_callout("将军")
+                self._show_board_callout(
+                    "将军",
+                    self._latest_move_arrival_ms(),
+                )
             return False
         self.rule_decision = decision
         self.game_over = True
@@ -986,7 +1288,7 @@ class ChessApp:
         self._active_engine_side = None
         self._engine_search_id = None
         self.status = self._rule_status(decision)
-        self._sync_terminal_callout()
+        self._sync_terminal_callout(self._latest_move_arrival_ms())
         self.sound.play("win")
         return True
 
@@ -1022,6 +1324,7 @@ class ChessApp:
     def _play_opening_book_move(self, choice: PlayBookChoice) -> None:
         move = choice.move
         coordinate = move.coordinate()
+        before_position = Position.from_fen(self.position.fen())
         captured_piece = self.position.piece_at(move.to_square)
         notation = translate_move(self.position, coordinate)
         self.redo_stack.clear()
@@ -1036,6 +1339,11 @@ class ChessApp:
         self.last_move = move
         self.selected = None
         self.selected_targets = []
+        self._enqueue_live_move(
+            move,
+            captured_piece,
+            before_position,
+        )
         if self._evaluate_after_move():
             return
         self.sound.play("capture" if captured_piece is not None else "move")
@@ -1165,6 +1473,7 @@ class ChessApp:
             self.status = "引擎返回了非法着法：{}".format(coordinate)
             return
 
+        before_position = Position.from_fen(self.position.fen())
         captured_piece = self.position.piece_at(move.to_square)
         notation = translate_move(self.position, coordinate)
         self.position.push(move)
@@ -1179,6 +1488,11 @@ class ChessApp:
         self.awaiting_engine = False
         self._active_engine_side = None
         self._engine_search_id = None
+        self._enqueue_live_move(
+            move,
+            captured_piece,
+            before_position,
+        )
         if self._evaluate_after_move():
             return
         self.sound.play("capture" if captured_piece is not None else "move")
@@ -1505,12 +1819,31 @@ class ChessApp:
                 )
                 x += width + spacing
 
+        animation_ms = pygame.time.get_ticks()
+        self._refresh_capture_effects(animation_ms)
+        self._refresh_replay_motion(animation_ms)
         self.effect_layer.fill((0, 0, 0, 0))
-        self._draw_last_move_marker(self.effect_layer)
+        replay_frame = self._replay_frame(animation_ms)
+        display_position = (
+            replay_frame[0].before_position
+            if replay_frame is not None
+            else self.position
+        )
+        if replay_frame is None:
+            self._draw_last_move_marker(self.effect_layer)
         self._draw_move_hints(self.effect_layer)
         self._draw_selection_shadow(self.effect_layer)
+        self._draw_capture_ripple(self.effect_layer, animation_ms)
         self.screen.blit(self.effect_layer, (0, 0))
-        self._draw_pieces()
+        self._draw_pieces(animation_ms)
+        self._draw_replay_motion(animation_ms)
+        for effect in self.capture_effects:
+            if (
+                display_position.piece_at(effect.to_square)
+                == effect.moving_piece
+            ):
+                self._draw_capture_attacker(effect, animation_ms)
+        self._draw_capture_residue(animation_ms)
         self._draw_board_callout()
 
     def _build_callout_surfaces(self) -> Dict[str, pygame.Surface]:
@@ -1561,6 +1894,8 @@ class ChessApp:
         if callout is None:
             return
         now = pygame.time.get_ticks() if now_ms is None else now_ms
+        if now < callout.started_ms:
+            return
         elapsed = max(0, now - callout.started_ms)
         if (
             callout.duration_ms is not None
@@ -1697,17 +2032,269 @@ class ChessApp:
             ),
         )
 
-    def _draw_pieces(self) -> None:
+    def _capture_geometry(
+        self,
+        effect: _CaptureEffect,
+    ) -> Tuple[Tuple[int, int], float, float, float]:
+        from_row, from_col = divmod(effect.from_square, BOARD_WIDTH)
+        to_row, to_col = divmod(effect.to_square, BOARD_WIDTH)
+        origin = self._board_center(from_row, from_col)
+        target = self._board_center(to_row, to_col)
+        dx = target[0] - origin[0]
+        dy = target[1] - origin[1]
+        distance = math.hypot(dx, dy)
+        if distance == 0:
+            return target, 0.0, 1.0, 0.0
+        return target, dx / distance, dy / distance, math.atan2(dy, dx)
+
+    def _capture_ink_color(self, effect: _CaptureEffect) -> Tuple[int, int, int]:
+        captured_color = effect.captured_piece // PIECES_PER_SIDE
+        return RED_COLOR if captured_color == RED else BLACK_COLOR
+
+    def _draw_capture_ripple(
+        self,
+        layer: pygame.Surface,
+        now_ms: int,
+    ) -> None:
+        for effect in self.capture_effects:
+            if now_ms < effect.started_ms:
+                continue
+            elapsed = now_ms - effect.started_ms
+            ripple_ms = min(290, effect.duration_ms)
+            if elapsed >= ripple_ms:
+                continue
+            progress = elapsed / ripple_ms
+            eased = 1 - (1 - progress) ** 2
+            target, _, _, _ = self._capture_geometry(effect)
+            ink = self._capture_ink_color(effect)
+            alpha = round(120 * (1 - progress) ** 1.6)
+            radius = round(PIECE_RADIUS + 22 * eased)
+            pygame.draw.circle(
+                layer,
+                ink + (alpha,),
+                (round(target[0]), round(target[1])),
+                radius,
+                3,
+            )
+            inner_alpha = round(58 * (1 - progress) ** 1.8)
+            pygame.draw.circle(
+                layer,
+                ink + (inner_alpha,),
+                (round(target[0]), round(target[1])),
+                max(2, radius - 6),
+                2,
+            )
+            if progress < 0.55:
+                halo_progress = progress / 0.55
+                halo_alpha = round(44 * (1 - halo_progress) ** 2)
+                pygame.draw.circle(
+                    layer,
+                    ink + (halo_alpha,),
+                    (round(target[0]), round(target[1])),
+                    round(PIECE_RADIUS - 3 + 12 * eased),
+                )
+
+    def _draw_capture_attacker(
+        self,
+        effect: _CaptureEffect,
+        now_ms: int,
+    ) -> None:
+        if now_ms < effect.started_ms:
+            return
+        elapsed = now_ms - effect.started_ms
+        if elapsed >= effect.duration_ms:
+            return
+        target, direction_x, direction_y, base_angle = (
+            self._capture_geometry(effect)
+        )
+        moving_color = effect.moving_piece // PIECES_PER_SIDE
+        moving_type = effect.moving_piece % PIECES_PER_SIDE
+        attacker_sprite = self.piece_sprites[
+            (moving_color, moving_type, False)
+        ]
+        impact_progress = min(1.0, elapsed / 180)
+        impact = (
+            math.sin(math.pi * impact_progress)
+            if elapsed < 180
+            else 0.0
+        )
+        if impact > 0:
+            scale = 1 - 0.075 * impact
+            scaled_size = (
+                max(1, round(attacker_sprite.get_width() * scale)),
+                max(1, round(attacker_sprite.get_height() * scale)),
+            )
+            attacker_sprite = pygame.transform.smoothscale(
+                attacker_sprite,
+                scaled_size,
+            )
+        attacker_center = (
+            round(target[0]),
+            round(target[1] + 2.4 * impact),
+        )
+        self.screen.blit(
+            attacker_sprite,
+            attacker_sprite.get_rect(center=attacker_center),
+        )
+
+    def _draw_capture_residue(self, now_ms: int) -> None:
+        effects = [
+            effect
+            for effect in self.capture_effects
+            if effect.started_ms <= now_ms
+            and now_ms - effect.started_ms < effect.duration_ms
+        ]
+        if not effects:
+            return
+        self.effect_layer.fill((0, 0, 0, 0))
+        for effect in effects:
+            elapsed = now_ms - effect.started_ms
+            target, direction_x, direction_y, base_angle = (
+                self._capture_geometry(effect)
+            )
+            victim_progress = min(1.0, elapsed / 230)
+            victim_eased = 1 - (1 - victim_progress) ** 3
+            victim_alpha = round(255 * (1 - victim_progress ** 1.6))
+            if victim_alpha > 0:
+                victim_color = effect.captured_piece // PIECES_PER_SIDE
+                victim_type = effect.captured_piece % PIECES_PER_SIDE
+                victim_sprite = self.piece_sprites[
+                    (victim_color, victim_type, False)
+                ]
+                victim_scale = 1 - 0.34 * victim_eased
+                scaled_size = (
+                    max(1, round(victim_sprite.get_width() * victim_scale)),
+                    max(1, round(victim_sprite.get_height() * victim_scale)),
+                )
+                victim_sprite = pygame.transform.smoothscale(
+                    victim_sprite,
+                    scaled_size,
+                )
+                victim_sprite.set_alpha(victim_alpha)
+                push = 28 * victim_eased
+                victim_center = (
+                    round(target[0] + direction_x * push),
+                    round(target[1] + direction_y * push),
+                )
+                self.effect_layer.blit(
+                    victim_sprite,
+                    victim_sprite.get_rect(center=victim_center),
+                )
+
+            ink = self._capture_ink_color(effect)
+            for fleck in effect.flecks:
+                local_elapsed = elapsed - fleck.delay_ms
+                if local_elapsed <= 0 or local_elapsed >= fleck.lifetime_ms:
+                    continue
+                progress = local_elapsed / fleck.lifetime_ms
+                eased = 1 - (1 - progress) ** 3
+                angle = base_angle + fleck.angle_offset
+                travel = 12 + fleck.distance * eased
+                x = (
+                    target[0]
+                    + math.cos(angle) * travel
+                    + direction_x * 4 * eased
+                )
+                y = (
+                    target[1]
+                    + math.sin(angle) * travel * 0.88
+                    + direction_y * 4 * eased
+                    - 4 * progress
+                )
+                alpha = round(240 * (1 - progress) ** 1.35)
+                if alpha <= 0:
+                    continue
+                radius = max(
+                    1,
+                    round(fleck.radius * (1 - 0.55 * progress)),
+                )
+                color = ink + (alpha,)
+                point = (round(x), round(y))
+                if fleck.stretched:
+                    length = radius * 3 + 2
+                    tail = (
+                        round(x - math.cos(angle) * length),
+                        round(y - math.sin(angle) * length),
+                    )
+                    pygame.draw.line(
+                        self.effect_layer,
+                        color,
+                        tail,
+                        point,
+                        max(2, radius),
+                    )
+                    pygame.draw.circle(
+                        self.effect_layer,
+                        color,
+                        point,
+                        max(1, radius - 1),
+                    )
+                else:
+                    pygame.draw.circle(
+                        self.effect_layer,
+                        color,
+                        point,
+                        radius,
+                    )
+        self.screen.blit(self.effect_layer, (0, 0))
+
+    def _draw_replay_motion(self, now_ms: int) -> None:
+        frame = self._replay_frame(now_ms)
+        if frame is None:
+            return
+        step, progress = frame
+        eased = progress * progress * (3 - 2 * progress)
+        from_row, from_col = divmod(step.start_square, BOARD_WIDTH)
+        to_row, to_col = divmod(step.end_square, BOARD_WIDTH)
+        origin = self._board_center(from_row, from_col)
+        target = self._board_center(to_row, to_col)
+        lift = 2 * math.sin(math.pi * progress)
+        center = (
+            round(origin[0] + (target[0] - origin[0]) * eased),
+            round(
+                origin[1]
+                + (target[1] - origin[1]) * eased
+                - lift
+            ),
+        )
+        color = step.moving_piece // PIECES_PER_SIDE
+        piece_type = step.moving_piece % PIECES_PER_SIDE
+        self._draw_piece(center, color, piece_type)
+
+    def _draw_pieces(self, now_ms: int) -> None:
         selected_index = (
             self.selected[0] * BOARD_WIDTH + self.selected[1]
             if self.selected is not None
             else None
         )
-        for piece, mask in enumerate(self.position.pieces):
+        position = self.position
+        replay_square = None
+        frame = self._replay_frame(now_ms)
+        if frame is not None:
+            step, _ = frame
+            position = step.before_position
+            replay_square = step.start_square
+
+        active_capture_squares = {
+            effect.to_square
+            for effect in self.capture_effects
+            if (
+                effect.started_ms <= now_ms
+                and now_ms - effect.started_ms < effect.duration_ms
+                and position.piece_at(effect.to_square)
+                == effect.moving_piece
+            )
+        }
+
+        for piece, mask in enumerate(position.pieces):
             color = piece // PIECES_PER_SIDE
             piece_type = piece % PIECES_PER_SIDE
             for square_index in iter_bits(mask):
-                if square_index == selected_index:
+                if (
+                    square_index == selected_index
+                    or square_index == replay_square
+                    or square_index in active_capture_squares
+                ):
                     continue
                 row, col = divmod(square_index, BOARD_WIDTH)
                 center = self._board_center(row, col)
