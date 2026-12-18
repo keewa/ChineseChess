@@ -67,12 +67,12 @@ PIECE_SUPERSAMPLE = 4
 PIECE_SPRITE_PADDING = 4
 SELECTED_PIECE_SCALE = 1.22
 DEFAULT_SEARCH_DEPTH = 6
-DEFAULT_TIME_LIMIT = 0.0
+DEFAULT_TIME_LIMIT = 0
 MIN_SEARCH_DEPTH = 0
 MAX_SEARCH_DEPTH = 64
-MIN_TIME_LIMIT = 0.0
-MAX_TIME_LIMIT = 60.0
-TIME_LIMIT_STEP = 0.5
+MIN_TIME_LIMIT = 0
+MAX_TIME_LIMIT = 60
+TIME_LIMIT_STEP = 1
 SEAT_TOP = 104
 SEAT_HEIGHT = 76
 SEAT_GAP = 8
@@ -96,6 +96,8 @@ ATTENTION_MARKER_SUPERSAMPLE = 4
 DEBUG_ITERATION_ROWS = 12
 DEBUG_TABLE_TOP = 202
 DEBUG_ROW_HEIGHT = 26
+DEBUG_NUMBER_FONT_SIZE = 15
+DEBUG_CONTROL_NUMBER_FONT_SIZE = 24
 DEBUG_SUMMARY_SEPARATOR_Y = 558
 DEBUG_SUMMARY_LABEL_Y = 570
 DEBUG_SUMMARY_TEXT_Y = 594
@@ -158,6 +160,21 @@ def _font(size: int, bold: bool = False) -> pygame.font.Font:
         if path:
             return pygame.font.Font(path, size)
     return pygame.font.SysFont(None, size, bold=bold)
+
+
+def _tabular_font(size: int) -> pygame.font.Font:
+    for name in (
+        "consolas",
+        "lucidaconsole",
+        "couriernew",
+        "dejavusansmono",
+        "notosansmono",
+        "liberationmono",
+    ):
+        path = pygame.font.match_font(name)
+        if path:
+            return pygame.font.Font(path, size)
+    return _font(size)
 
 
 def _square_center(
@@ -486,6 +503,10 @@ class ChessApp:
         self.title_font = _font(26, bold=True)
         self.body_font = _font(20)
         self.small_font = _font(16)
+        self.number_font = _tabular_font(DEBUG_NUMBER_FONT_SIZE)
+        self.control_number_font = _tabular_font(
+            DEBUG_CONTROL_NUMBER_FONT_SIZE
+        )
         self.river_font = _font(30, bold=True)
         self.piece_highres_font = _font(32 * PIECE_SUPERSAMPLE, bold=True)
         self.callout_surfaces = self._build_callout_surfaces()
@@ -553,7 +574,7 @@ class ChessApp:
                     self.opening_book = None
         self.opening_book_enabled = self.opening_book is not None
 
-        self.depth_label_pos = (DEBUG_PANEL_LEFT, 119)
+        self.depth_label_x = DEBUG_PANEL_LEFT
         self.depth_minus_button = pygame.Rect(
             DEBUG_PANEL_LEFT + 68,
             110,
@@ -572,7 +593,7 @@ class ChessApp:
             DEPTH_BUTTON_WIDTH,
             CONTROL_HEIGHT,
         )
-        self.time_label_pos = (DEBUG_PANEL_LEFT + 220, 119)
+        self.time_label_x = DEBUG_PANEL_LEFT + 220
         self.time_minus_button = pygame.Rect(
             DEBUG_PANEL_LEFT + 286,
             110,
@@ -1854,18 +1875,18 @@ class ChessApp:
                 self.copy_button_text = "复制诊断"
                 return
             if self.time_minus_button.collidepoint(event.pos):
-                value = round(
-                    max(MIN_TIME_LIMIT, self.time_limit - TIME_LIMIT_STEP),
-                    1,
+                value = max(
+                    MIN_TIME_LIMIT,
+                    self.time_limit - TIME_LIMIT_STEP,
                 )
                 if value > 0 or self.search_depth > 0:
                     self.time_limit = value
                     self.copy_button_text = "复制诊断"
                 return
             if self.time_plus_button.collidepoint(event.pos):
-                self.time_limit = round(
-                    min(MAX_TIME_LIMIT, self.time_limit + TIME_LIMIT_STEP),
-                    1,
+                self.time_limit = min(
+                    MAX_TIME_LIMIT,
+                    self.time_limit + TIME_LIMIT_STEP,
                 )
                 self.copy_button_text = "复制诊断"
                 return
@@ -2949,7 +2970,14 @@ class ChessApp:
             )
             side_color = RED_COLOR if side == RED else TEXT
             label = self.body_font.render(self._side_name(side), True, side_color)
-            self.screen.blit(label, (card.left + 12, card.top + 9))
+            button_top = self.controller_buttons[side][False].top
+            label_ink = label.get_bounding_rect()
+            label_top = button_top + 4 - label_ink.top
+            label_center_y = label_top + label_ink.centery
+            self.screen.blit(
+                label,
+                (card.left + 12, label_top),
+            )
             if (
                 active
                 and self.side_is_computer[side]
@@ -2961,7 +2989,7 @@ class ChessApp:
                     pygame.draw.circle(
                         self.screen,
                         dot_color,
-                        (card.left + 58 + index * 8, card.top + 23),
+                        (card.left + 58 + index * 8, label_center_y),
                         2,
                     )
             computer = self.side_is_computer[side]
@@ -3283,7 +3311,7 @@ class ChessApp:
         surface = self.small_font.render(text, True, foreground)
         self.screen.blit(surface, surface.get_rect(center=rect.center))
 
-    def _draw_value_box(self, rect: pygame.Rect, value: str) -> None:
+    def _draw_value_box(self, rect: pygame.Rect, value: str) -> int:
         pygame.draw.rect(
             self.screen,
             PANEL_ELEVATED,
@@ -3297,10 +3325,23 @@ class ChessApp:
             1,
             border_radius=8,
         )
-        surface = self.body_font.render(value, True, TEXT)
+        surface = self.control_number_font.render(value, True, TEXT)
+        surface_rect = surface.get_rect(center=rect.center)
+        self.screen.blit(surface, surface_rect)
+        ink = surface.get_bounding_rect()
+        return surface_rect.top + ink.bottom - 1
+
+    def _draw_control_label(
+        self,
+        text: str,
+        x: int,
+        visible_bottom: int,
+    ) -> None:
+        surface = self.small_font.render(text, True, MUTED)
+        ink = surface.get_bounding_rect()
         self.screen.blit(
             surface,
-            surface.get_rect(center=rect.center),
+            (x, visible_bottom - (ink.bottom - 1)),
         )
 
     def _iteration_metrics(
@@ -3345,6 +3386,28 @@ class ChessApp:
             return self.search_traces[-1]
         return None
 
+    def _render_mixed_number_text(
+        self,
+        parts: Sequence[Tuple[str, bool]],
+        color: Tuple[int, int, int],
+    ) -> pygame.Surface:
+        rendered = []
+        for text, is_number in parts:
+            font = self.number_font if is_number else self.small_font
+            surface = font.render(text, True, color)
+            y = self.small_font.get_ascent() - font.get_ascent()
+            rendered.append((surface, y))
+        width = sum(surface.get_width() for surface, _ in rendered)
+        height = max(
+            y + surface.get_height() for surface, y in rendered
+        )
+        result = pygame.Surface((width, height), pygame.SRCALPHA)
+        x = 0
+        for surface, y in rendered:
+            result.blit(surface, (x, y))
+            x += surface.get_width()
+        return result
+
     def _draw_debug_panel(self) -> None:
         panel_rect = pygame.Rect(
             DEBUG_PANEL_LEFT - PANEL_MARGIN,
@@ -3378,20 +3441,28 @@ class ChessApp:
                 4,
             )
 
-        self.screen.blit(
-            self.small_font.render("基础层数", True, MUTED),
-            self.depth_label_pos,
-        )
         self._draw_button(self.depth_minus_button, "−")
-        self._draw_value_box(self.depth_value_box, str(self.search_depth))
+        depth_value_bottom = self._draw_value_box(
+            self.depth_value_box,
+            str(self.search_depth),
+        )
         self._draw_button(self.depth_plus_button, "+")
-        self.screen.blit(
-            self.small_font.render("限时/秒", True, MUTED),
-            self.time_label_pos,
+        self._draw_control_label(
+            "基础层数",
+            self.depth_label_x,
+            depth_value_bottom,
         )
         self._draw_button(self.time_minus_button, "−")
-        self._draw_value_box(self.time_value_box, "{:.1f}".format(self.time_limit))
+        time_value_bottom = self._draw_value_box(
+            self.time_value_box,
+            str(self.time_limit),
+        )
         self._draw_button(self.time_plus_button, "+")
+        self._draw_control_label(
+            "限时/秒",
+            self.time_label_x,
+            time_value_bottom,
+        )
         self._draw_button(
             self.copy_diagnostics_button,
             self.copy_button_text,
@@ -3409,10 +3480,10 @@ class ChessApp:
         )
         columns = (
             ("层数", 0, 32, False),
-            ("红方分", 38, 56, True),
-            ("本层节点", 100, 78, True),
-            ("用时/秒", 184, 68, True),
-            ("本层节点/秒", 260, 148, True),
+            ("红方分", 46, 56, True),
+            ("本层节点", 116, 96, True),
+            ("用时/秒", 226, 64, True),
+            ("本层节点/秒", 304, 104, True),
         )
         table_top = DEBUG_TABLE_TOP
         row_height = DEBUG_ROW_HEIGHT
@@ -3465,17 +3536,27 @@ class ChessApp:
                 "{:.3f}".format(layer_time / 1000),
                 "—" if speed is None else format(int(round(speed)), ","),
             )
-            for value, (_, offset, width, right_aligned) in zip(
-                values,
-                columns,
-            ):
-                surface = self.small_font.render(value, True, TEXT)
+            for value, column in zip(values, columns):
+                _, offset, width, right_aligned = column
+                use_number_font = value not in (
+                    "红胜",
+                    "黑胜",
+                    "—",
+                )
+                font = self.number_font if use_number_font else self.small_font
+                surface = font.render(value, True, TEXT)
                 x = DEBUG_PANEL_LEFT + offset
                 if right_aligned:
                     x += width - surface.get_width()
+                y = table_top + 30 + row_index * row_height
+                if use_number_font:
+                    y += (
+                        self.small_font.get_ascent()
+                        - self.number_font.get_ascent()
+                    )
                 self.screen.blit(
                     surface,
-                    (x, table_top + 30 + row_index * row_height),
+                    (x, y),
                 )
         if all_rows:
             pygame.draw.line(
@@ -3488,16 +3569,28 @@ class ChessApp:
                 self.small_font.render("合计", True, MUTED),
                 (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_LABEL_Y),
             )
-            summary = "{} 节点 · {:.3f} 秒".format(
-                format(total_nodes, ","),
-                total_time / 1000,
-            )
+            summary_parts = [
+                (format(total_nodes, ","), True),
+                (" 节点 · ", False),
+                ("{:.3f}".format(total_time / 1000), True),
+                (" 秒", False),
+            ]
             if total_time:
-                summary += " · 约 {} 节点/秒".format(
-                    format(int(round(total_nodes * 1000 / total_time)), ","),
+                summary_parts.extend(
+                    (
+                        (" · 约 ", False),
+                        (
+                            format(
+                                int(round(total_nodes * 1000 / total_time)),
+                                ",",
+                            ),
+                            True,
+                        ),
+                        (" 节点/秒", False),
+                    )
                 )
             self.screen.blit(
-                self.small_font.render(summary, True, TEXT),
+                self._render_mixed_number_text(summary_parts, TEXT),
                 (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_TEXT_Y),
             )
 
