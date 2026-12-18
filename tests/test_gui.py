@@ -12,11 +12,21 @@ import pygame
 
 from chinese_chess.gui import (
     APP_ICON_PATH,
+    DEBUG_ROW_HEIGHT,
+    DEBUG_SUMMARY_LABEL_Y,
+    DEBUG_SUMMARY_SEPARATOR_Y,
+    DEBUG_SUMMARY_TEXT_Y,
+    DEBUG_TABLE_TOP,
     DEFAULT_SEARCH_DEPTH,
     DEFAULT_TIME_LIMIT,
+    INFO_DIVIDER_Y,
+    INFO_HISTORY_TOP,
     MAX_SEARCH_DEPTH,
     MAX_TIME_LIMIT,
     MIN_SEARCH_DEPTH,
+    PANEL_BOTTOM,
+    PANEL_BORDER,
+    PANEL_LEFT,
     ChessApp,
     _screen_to_square,
     _square_center,
@@ -790,6 +800,35 @@ class GuiTests(unittest.TestCase):
         finally:
             app.engine.close()
 
+    def test_deep_search_keeps_at_least_ten_latest_rows_without_overlap(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            rows = [
+                (depth, depth * 10, depth * 100, depth, 100_000.0)
+                for depth in range(1, 15)
+            ]
+
+            visible = app._visible_iteration_rows(rows)
+
+            self.assertGreaterEqual(len(visible), 12)
+            self.assertEqual(list(visible), rows[-len(visible):])
+            last_row_bottom = (
+                DEBUG_TABLE_TOP
+                + 27
+                + (len(visible) - 1) * DEBUG_ROW_HEIGHT
+                + DEBUG_ROW_HEIGHT
+                - 3
+            )
+            self.assertLess(last_row_bottom, DEBUG_SUMMARY_SEPARATOR_Y)
+            self.assertLess(DEBUG_SUMMARY_LABEL_Y, DEBUG_SUMMARY_TEXT_Y)
+            self.assertLess(
+                DEBUG_SUMMARY_TEXT_Y + app.small_font.get_height(),
+                PANEL_BOTTOM,
+            )
+        finally:
+            app.engine.close()
+
     def test_redo_restores_multiple_rounds_and_their_search_records(self):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
@@ -1534,6 +1573,22 @@ class GuiTests(unittest.TestCase):
             app.draw()
             self.assertEqual(info_top, empty_top)
             self.assertEqual(app.history_viewport.top, empty_top)
+        finally:
+            app.engine.close()
+
+    def test_middle_panel_separates_analysis_from_history(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.draw()
+
+            self.assertLess(INFO_DIVIDER_Y, INFO_HISTORY_TOP)
+            self.assertEqual(
+                app.screen.get_at((PANEL_LEFT + 12, INFO_DIVIDER_Y))[:3],
+                PANEL_BORDER,
+            )
+            self.assertGreaterEqual(app.history_visible_rows, 10)
+            self.assertLess(app.history_viewport.bottom, app.undo_button.top)
         finally:
             app.engine.close()
 

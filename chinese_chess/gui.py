@@ -78,10 +78,20 @@ SEAT_HEIGHT = 76
 SEAT_GAP = 8
 SEAT_BUTTON_HEIGHT = 27
 HISTORY_ROW_HEIGHT = 22
+INFO_DIVIDER_Y = 323
+INFO_HISTORY_TOP = 332
+INFO_FOOTER_BOTTOM_MARGIN = 48
+INFO_HISTORY_FOOTER_GAP = 5
 CALLOUT_FADE_IN_MS = 130
 CALLOUT_CHECK_FADE_OUT_MS = 400
 CAPTURE_EFFECT_DURATION_MS = 340
 MOVE_ANIMATION_MS = 150
+DEBUG_ITERATION_ROWS = 12
+DEBUG_TABLE_TOP = 202
+DEBUG_ROW_HEIGHT = 26
+DEBUG_SUMMARY_SEPARATOR_Y = 558
+DEBUG_SUMMARY_LABEL_Y = 570
+DEBUG_SUMMARY_TEXT_Y = 594
 
 RED_PIECE_TEXT = ("帅", "仕", "相", "马", "车", "炮", "兵")
 BLACK_PIECE_TEXT = ("将", "士", "象", "马", "车", "炮", "卒")
@@ -541,7 +551,7 @@ class ChessApp:
             TOGGLE_SEGMENT_WIDTH,
             CONTROL_HEIGHT,
         )
-        button_top = PANEL_BOTTOM - 53
+        button_top = PANEL_BOTTOM - INFO_FOOTER_BOTTOM_MARGIN
         footer_button_width = 96
         footer_button_gap = 10
         self.undo_button = pygame.Rect(
@@ -2433,7 +2443,13 @@ class ChessApp:
             self._draw_score(192)
             pv_cn = self.engine_info.get("pv_cn", ())
             self._draw_main_variation(pv_cn, 230, 2, 8)
-        self._draw_history(324)
+        pygame.draw.line(
+            self.screen,
+            PANEL_BORDER,
+            (PANEL_LEFT, INFO_DIVIDER_Y),
+            (PANEL_RIGHT - 16, INFO_DIVIDER_Y),
+        )
+        self._draw_history(INFO_HISTORY_TOP)
         self._draw_button(
             self.undo_button,
             "悔棋",
@@ -2649,7 +2665,7 @@ class ChessApp:
         )
 
         content_top = top + 24
-        bottom_limit = self.undo_button.top - 8
+        bottom_limit = self.undo_button.top - INFO_HISTORY_FOOTER_GAP
         self.history_viewport = pygame.Rect(
             PANEL_LEFT,
             content_top,
@@ -2853,6 +2869,12 @@ class ChessApp:
             previous_time = cumulative_time
         return rows, previous_nodes, previous_time
 
+    def _visible_iteration_rows(
+        self,
+        rows: Sequence[Tuple[int, int, int, int, Optional[float]]],
+    ) -> Sequence[Tuple[int, int, int, int, Optional[float]]]:
+        return rows[-DEBUG_ITERATION_ROWS:]
+
     def _display_search_trace(self) -> Optional[SearchTrace]:
         if self.current_search_trace is not None:
             return self.current_search_trace
@@ -2915,12 +2937,12 @@ class ChessApp:
         pygame.draw.line(
             self.screen,
             PANEL_BORDER,
-            (DEBUG_PANEL_LEFT, 166),
-            (DEBUG_PANEL_RIGHT - 16, 166),
+            (DEBUG_PANEL_LEFT, 158),
+            (DEBUG_PANEL_RIGHT - 16, 158),
         )
         self.screen.blit(
             self.small_font.render("逐层结果", True, MUTED),
-            (DEBUG_PANEL_LEFT, 184),
+            (DEBUG_PANEL_LEFT, 174),
         )
         columns = (
             ("层数", 0, 32, False),
@@ -2929,8 +2951,8 @@ class ChessApp:
             ("用时/秒", 184, 68, True),
             ("本层节点/秒", 260, 148, True),
         )
-        table_top = 216
-        row_height = 30
+        table_top = DEBUG_TABLE_TOP
+        row_height = DEBUG_ROW_HEIGHT
         for label, offset, width, right_aligned in columns:
             surface = self.small_font.render(label, True, MUTED)
             x = DEBUG_PANEL_LEFT + offset
@@ -2946,7 +2968,7 @@ class ChessApp:
 
         trace = self._display_search_trace()
         all_rows, total_nodes, total_time = self._iteration_metrics(trace)
-        rows = all_rows[-8:]
+        rows = self._visible_iteration_rows(all_rows)
         if rows:
             latest_row = len(rows) - 1
             pygame.draw.rect(
@@ -2996,12 +3018,12 @@ class ChessApp:
             pygame.draw.line(
                 self.screen,
                 PANEL_BORDER,
-                (DEBUG_PANEL_LEFT, 494),
-                (DEBUG_PANEL_RIGHT - 16, 494),
+                (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_SEPARATOR_Y),
+                (DEBUG_PANEL_RIGHT - 16, DEBUG_SUMMARY_SEPARATOR_Y),
             )
             self.screen.blit(
                 self.small_font.render("合计", True, MUTED),
-                (DEBUG_PANEL_LEFT, 508),
+                (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_LABEL_Y),
             )
             summary = "{} 节点 · {:.3f} 秒".format(
                 format(total_nodes, ","),
@@ -3013,7 +3035,7 @@ class ChessApp:
                 )
             self.screen.blit(
                 self.small_font.render(summary, True, TEXT),
-                (DEBUG_PANEL_LEFT, 534),
+                (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_TEXT_Y),
             )
 
     def _draw_sound_control(self) -> None:
