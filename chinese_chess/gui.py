@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import math
 import random
 import sys
@@ -149,7 +150,91 @@ DEFAULT_MODELS_DIR = (
 DEFAULT_NNUE_MODEL = DEFAULT_MODELS_DIR / "current.npz"
 
 
-def _font(size: int, bold: bool = False) -> pygame.font.Font:
+class _ScaledSurface:
+    __slots__ = ("native", "scale")
+
+    def __init__(self, native: pygame.Surface, scale: float) -> None:
+        self.native = native
+        self.scale = scale
+
+    def get_width(self) -> int:
+        return max(1, round(self.native.get_width() / self.scale))
+
+    def get_height(self) -> int:
+        return max(1, round(self.native.get_height() / self.scale))
+
+    def get_size(self) -> Tuple[int, int]:
+        return (self.get_width(), self.get_height())
+
+    def get_rect(self, *args: object, **kwargs: object) -> pygame.Rect:
+        rect = pygame.Rect(0, 0, *self.get_size())
+        if args:
+            first = args[0]
+            if isinstance(first, pygame.Rect):
+                rect.topleft = first.topleft
+            else:
+                rect.topleft = first
+            if len(args) > 1:
+                rect.size = args[1]
+        for name, value in kwargs.items():
+            setattr(rect, name, value)
+        return rect
+
+    def get_bounding_rect(self) -> pygame.Rect:
+        ink = self.native.get_bounding_rect()
+        left = round(ink.left / self.scale)
+        top = round(ink.top / self.scale)
+        right = round(ink.right / self.scale)
+        bottom = round(ink.bottom / self.scale)
+        return pygame.Rect(
+            left,
+            top,
+            max(1, right - left),
+            max(1, bottom - top),
+        )
+
+    def set_alpha(self, alpha: int) -> None:
+        self.native.set_alpha(alpha)
+
+
+class _ScaledFont:
+    __slots__ = ("native", "scale")
+
+    def __init__(self, native: pygame.font.Font, scale: float) -> None:
+        self.native = native
+        self.scale = scale
+
+    def render(
+        self,
+        text: str,
+        antialias: bool,
+        color: Tuple[int, int, int],
+    ) -> _ScaledSurface:
+        return _ScaledSurface(
+            self.native.render(text, antialias, color),
+            self.scale,
+        )
+
+    def size(self, text: str) -> Tuple[int, int]:
+        width, height = self.native.size(text)
+        return (
+            max(1, round(width / self.scale)),
+            max(1, round(height / self.scale)),
+        )
+
+    def get_height(self) -> int:
+        return max(1, round(self.native.get_height() / self.scale))
+
+    def get_ascent(self) -> int:
+        return max(1, round(self.native.get_ascent() / self.scale))
+
+
+def _font_scale(size: int, scale: float) -> int:
+    return max(1, round(size * scale))
+
+
+def _font(size: int, bold: bool = False, scale: float = 1.0) -> _ScaledFont:
+    pixel_size = _font_scale(size, scale)
     for name in (
         "microsoftyahei",
         "simhei",
@@ -158,11 +243,25 @@ def _font(size: int, bold: bool = False) -> pygame.font.Font:
     ):
         path = pygame.font.match_font(name, bold=bold)
         if path:
-            return pygame.font.Font(path, size)
-    return pygame.font.SysFont(None, size, bold=bold)
+            return _ScaledFont(pygame.font.Font(path, pixel_size), scale)
+    return _ScaledFont(
+        pygame.font.SysFont(None, pixel_size, bold=bold),
+        scale,
+    )
 
 
-def _tabular_font(size: int) -> pygame.font.Font:
+def _font_from_path(
+    path: Path,
+    size: int,
+    scale: float,
+) -> _ScaledFont:
+    return _ScaledFont(
+        pygame.font.Font(str(path), _font_scale(size, scale)),
+        scale,
+    )
+
+
+def _tabular_font(size: int, scale: float = 1.0) -> _ScaledFont:
     for name in (
         "consolas",
         "lucidaconsole",
@@ -173,8 +272,66 @@ def _tabular_font(size: int) -> pygame.font.Font:
     ):
         path = pygame.font.match_font(name)
         if path:
-            return pygame.font.Font(path, size)
-    return _font(size)
+            return _ScaledFont(
+                pygame.font.Font(path, _font_scale(size, scale)),
+                scale,
+            )
+    return _font(size, scale=scale)
+
+
+def _enable_windows_dpi_awareness() -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        set_context = ctypes.windll.user32.SetProcessDpiAwarenessContext
+        set_context.argtypes = [ctypes.c_void_p]
+        set_context.restype = ctypes.c_bool
+        if set_context(ctypes.c_void_p(-4)):
+            return
+    except (AttributeError, OSError):
+        pass
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        return
+    except (AttributeError, OSError):
+        pass
+    try:
+        ctypes.windll.user32.SetProcessDPIAware()
+    except (AttributeError, OSError):
+        pass
+
+
+def _windows_dpi(window_handle: Optional[int] = None) -> int:
+    if sys.platform != "win32":
+        return 96
+    try:
+        if window_handle:
+            get_dpi = ctypes.windll.user32.GetDpiForWindow
+            get_dpi.argtypes = [ctypes.c_void_p]
+            get_dpi.restype = ctypes.c_uint
+            dpi = int(get_dpi(ctypes.c_void_p(window_handle)))
+            if dpi > 0:
+                return dpi
+    except (AttributeError, OSError):
+        pass
+    try:
+        get_dpi = ctypes.windll.user32.GetDpiForSystem
+        get_dpi.restype = ctypes.c_uint
+        dpi = int(get_dpi())
+        if dpi > 0:
+            return dpi
+    except (AttributeError, OSError):
+        pass
+    try:
+        return int(ctypes.windll.user32.GetDeviceCaps(0, 88))
+    except (AttributeError, OSError):
+        return 96
+
+
+def _dpi_scale(dpi: int) -> float:
+    if dpi < 48 or dpi > 960:
+        return 1.0
+    return max(0.75, dpi / 96.0)
 
 
 def _square_center(
@@ -493,35 +650,34 @@ class ChessApp:
         opening_book_path: object = _DEFAULT_OPENING_BOOK,
         opening_book: Optional[PlayBook] = None,
     ) -> None:
+        _enable_windows_dpi_awareness()
         pygame.init()
         if APP_ICON_PATH.exists():
             pygame.display.set_icon(pygame.image.load(str(APP_ICON_PATH)))
         pygame.display.set_caption("中国象棋")
         flags = 0 if show_window else pygame.HIDDEN
-        self.screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT), flags)
-        self.clock = pygame.time.Clock()
-        self.title_font = _font(26, bold=True)
-        self.body_font = _font(20)
-        self.small_font = _font(16)
-        self.number_font = _tabular_font(DEBUG_NUMBER_FONT_SIZE)
-        self.control_number_font = _tabular_font(
-            DEBUG_CONTROL_NUMBER_FONT_SIZE
+        self._show_window = show_window
+        self._window_flags = flags
+        self.ui_scale = _dpi_scale(_windows_dpi()) if show_window else 1.0
+        self.screen = pygame.display.set_mode(
+            self._size_px((WINDOW_WIDTH, WINDOW_HEIGHT)),
+            flags,
         )
-        self.river_font = _font(30, bold=True)
-        self.piece_highres_font = _font(32 * PIECE_SUPERSAMPLE, bold=True)
-        self.callout_surfaces = self._build_callout_surfaces()
+        self._window_handle = 0
+        try:
+            self._window_handle = int(
+                pygame.display.get_wm_info().get("window", 0)
+            )
+        except (AttributeError, pygame.error):
+            pass
+        self.clock = pygame.time.Clock()
         self.board_callout: Optional[_BoardCallout] = None
         self.capture_effects: List[_CaptureEffect] = []
         self.landing_effects: List[_LandingEffect] = []
         self.scheduled_sounds: List[_ScheduledSound] = []
         self.replay_motion: Optional[_ReplayMotion] = None
         self.attention_marks: Dict[int, _AttentionMark] = {}
-        self.effect_layer = pygame.Surface(
-            (WINDOW_WIDTH, WINDOW_HEIGHT),
-            pygame.SRCALPHA,
-        )
-        self.piece_sprites = self._build_piece_sprites()
-        self.attention_marker = self._build_attention_marker()
+        self._build_render_resources()
         if nnue_model is not None:
             self.nnue_model = Path(nnue_model).resolve()
             if not self.nnue_model.is_file():
@@ -1787,7 +1943,201 @@ class ChessApp:
         )
         return report
 
+    def _build_render_resources(self) -> None:
+        scale = self.ui_scale
+        self.title_font = _font(26, bold=True, scale=scale)
+        self.body_font = _font(20, scale=scale)
+        self.small_font = _font(16, scale=scale)
+        self.number_font = _tabular_font(
+            DEBUG_NUMBER_FONT_SIZE,
+            scale=scale,
+        )
+        self.control_number_font = _tabular_font(
+            DEBUG_CONTROL_NUMBER_FONT_SIZE,
+            scale=scale,
+        )
+        self.river_font = _font(30, bold=True, scale=scale)
+        self.piece_highres_font = _font(
+            32 * PIECE_SUPERSAMPLE,
+            bold=True,
+            scale=scale,
+        )
+        self.callout_surfaces = self._build_callout_surfaces()
+        self.effect_layer = self._new_surface(
+            (WINDOW_WIDTH, WINDOW_HEIGHT),
+            pygame.SRCALPHA,
+        )
+        self.piece_sprites = self._build_piece_sprites()
+        self.attention_marker = self._build_attention_marker()
+
+    def _refresh_ui_scale(self) -> None:
+        if not self._show_window or sys.platform != "win32":
+            return
+        new_scale = _dpi_scale(_windows_dpi(self._window_handle))
+        if abs(new_scale - self.ui_scale) < 0.001:
+            return
+        self.ui_scale = new_scale
+        self.screen = pygame.display.set_mode(
+            self._size_px((WINDOW_WIDTH, WINDOW_HEIGHT)),
+            self._window_flags,
+        )
+        self._build_render_resources()
+
+    def _px(self, value: float) -> int:
+        return int(round(value * self.ui_scale))
+
+    def _point_px(self, point: Sequence[float]) -> Tuple[int, int]:
+        return (self._px(point[0]), self._px(point[1]))
+
+    def _size_px(self, size: Sequence[float]) -> Tuple[int, int]:
+        return (
+            max(1, self._px(size[0])),
+            max(1, self._px(size[1])),
+        )
+
+    def _rect_px(self, rect: pygame.Rect) -> pygame.Rect:
+        left = self._px(rect.left)
+        top = self._px(rect.top)
+        right = self._px(rect.right)
+        bottom = self._px(rect.bottom)
+        return pygame.Rect(
+            left,
+            top,
+            max(0, right - left),
+            max(0, bottom - top),
+        )
+
+    def _point_logical(self, point: Sequence[float]) -> Tuple[int, int]:
+        return (
+            int(round(point[0] / self.ui_scale)),
+            int(round(point[1] / self.ui_scale)),
+        )
+
+    def _new_surface(
+        self,
+        size: Sequence[float],
+        flags: int = 0,
+    ) -> pygame.Surface:
+        return pygame.Surface(self._size_px(size), flags)
+
+    @staticmethod
+    def _native_surface(source: object) -> pygame.Surface:
+        native = getattr(source, "native", None)
+        return native if isinstance(native, pygame.Surface) else source
+
+    def _blit(
+        self,
+        surface: pygame.Surface,
+        source: object,
+        destination: object,
+    ) -> None:
+        native = self._native_surface(source)
+        if destination is None:
+            position = (0, 0)
+        elif isinstance(destination, pygame.Rect):
+            position = destination.topleft
+        else:
+            position = destination
+        surface.blit(native, self._point_px(position))
+
+    def _blit_centered(
+        self,
+        surface: pygame.Surface,
+        source: object,
+        center: Sequence[float],
+    ) -> None:
+        native = self._native_surface(source)
+        center_x, center_y = self._point_px(center)
+        surface.blit(
+            native,
+            (
+                center_x - native.get_width() // 2,
+                center_y - native.get_height() // 2,
+            ),
+        )
+
+    def _draw_rect(
+        self,
+        surface: pygame.Surface,
+        color: object,
+        rect: object,
+        width: int = 0,
+        border_radius: int = 0,
+    ) -> None:
+        logical_rect = rect if isinstance(rect, pygame.Rect) else pygame.Rect(rect)
+        pygame.draw.rect(
+            surface,
+            color,
+            self._rect_px(logical_rect),
+            max(1, self._px(width)) if width else 0,
+            border_radius=max(0, self._px(border_radius)),
+        )
+
+    def _draw_line(
+        self,
+        surface: pygame.Surface,
+        color: object,
+        start: Sequence[float],
+        end: Sequence[float],
+        width: int = 1,
+    ) -> None:
+        pygame.draw.line(
+            surface,
+            color,
+            self._point_px(start),
+            self._point_px(end),
+            max(1, self._px(width)),
+        )
+
+    def _draw_circle(
+        self,
+        surface: pygame.Surface,
+        color: object,
+        center: Sequence[float],
+        radius: float,
+        width: int = 0,
+    ) -> None:
+        pygame.draw.circle(
+            surface,
+            color,
+            self._point_px(center),
+            max(1, self._px(radius)),
+            max(1, self._px(width)) if width else 0,
+        )
+
+    def _draw_polygon(
+        self,
+        surface: pygame.Surface,
+        color: object,
+        points: Sequence[Sequence[float]],
+    ) -> None:
+        pygame.draw.polygon(
+            surface,
+            color,
+            [self._point_px(point) for point in points],
+        )
+
+    def _draw_ellipse(
+        self,
+        surface: pygame.Surface,
+        color: object,
+        rect: object,
+        width: int = 0,
+    ) -> None:
+        logical_rect = rect if isinstance(rect, pygame.Rect) else pygame.Rect(rect)
+        pygame.draw.ellipse(
+            surface,
+            color,
+            self._rect_px(logical_rect),
+            max(1, self._px(width)) if width else 0,
+        )
+
     def handle_event(self, event: pygame.event.Event) -> None:
+        if event.type in (
+            pygame.WINDOWDISPLAYCHANGED,
+            pygame.WINDOWMOVED,
+        ):
+            self._refresh_ui_scale()
         if event.type == pygame.QUIT:
             self.running = False
         elif event.type == pygame.KEYDOWN:
@@ -1816,12 +2166,14 @@ class ChessApp:
             elif event.key == pygame.K_END:
                 self._show_latest_history()
         elif event.type == pygame.MOUSEWHEEL:
+            mouse_position = self._point_logical(pygame.mouse.get_pos())
             if (
-                self.history_viewport.collidepoint(pygame.mouse.get_pos())
+                self.history_viewport.collidepoint(mouse_position)
                 and self._history_row_count() > self.history_visible_rows
             ):
                 self._scroll_history(-1 if event.y > 0 else 1)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            event.pos = self._point_logical(event.pos)
             if self.undo_button.collidepoint(event.pos):
                 self.undo_move()
                 return
@@ -1911,7 +2263,7 @@ class ChessApp:
         return _square_center(row, col, flipped=self.board_flipped)
 
     def _draw_board(self) -> None:
-        pygame.draw.rect(
+        self._draw_rect(
             self.screen,
             WOOD,
             pygame.Rect(
@@ -1924,7 +2276,7 @@ class ChessApp:
         )
         for row in range(BOARD_HEIGHT):
             y = BOARD_TOP + row * CELL_SIZE
-            pygame.draw.line(
+            self._draw_line(
                 self.screen,
                 WOOD_DARK,
                 (BOARD_LEFT, y),
@@ -1934,7 +2286,7 @@ class ChessApp:
         for col in range(BOARD_WIDTH):
             x = BOARD_LEFT + col * CELL_SIZE
             if col in (0, BOARD_WIDTH - 1):
-                pygame.draw.line(
+                self._draw_line(
                     self.screen,
                     WOOD_DARK,
                     (x, BOARD_TOP),
@@ -1942,14 +2294,14 @@ class ChessApp:
                     2,
                 )
             else:
-                pygame.draw.line(
+                self._draw_line(
                     self.screen,
                     WOOD_DARK,
                     (x, BOARD_TOP),
                     (x, BOARD_TOP + 4 * CELL_SIZE),
                     2,
                 )
-                pygame.draw.line(
+                self._draw_line(
                     self.screen,
                     WOOD_DARK,
                     (x, BOARD_TOP + 5 * CELL_SIZE),
@@ -1957,14 +2309,14 @@ class ChessApp:
                     2,
                 )
         for row_a, row_b in ((0, 2), (7, 9)):
-            pygame.draw.line(
+            self._draw_line(
                 self.screen,
                 WOOD_DARK,
                 self._board_center(row_a, 3),
                 self._board_center(row_b, 5),
                 2,
             )
-            pygame.draw.line(
+            self._draw_line(
                 self.screen,
                 WOOD_DARK,
                 self._board_center(row_a, 5),
@@ -1986,7 +2338,8 @@ class ChessApp:
             x = center_x - (sum(widths) + spacing) // 2
             for character, width in zip(text, widths):
                 glyph = self.river_font.render(character, True, WOOD_DARK)
-                self.screen.blit(
+                self._blit(
+                    self.screen,
                     glyph,
                     (
                         x,
@@ -2019,7 +2372,7 @@ class ChessApp:
                 animation_ms,
                 attention_marks,
             )
-        self.screen.blit(self.effect_layer, (0, 0))
+        self._blit(self.screen, self.effect_layer, (0, 0))
         tremor_squares = set()
         selected_square = (
             self.selected[0] * BOARD_WIDTH + self.selected[1]
@@ -2132,15 +2485,15 @@ class ChessApp:
     def _build_attention_marker(self) -> pygame.Surface:
         size = ATTENTION_MARKER_SIZE * ATTENTION_MARKER_SUPERSAMPLE
         center = size // 2
-        surface = pygame.Surface((size, size), pygame.SRCALPHA)
+        surface = self._new_surface((size, size), pygame.SRCALPHA)
         for radius, alpha in ((33, 12), (30, 24), (27, 42)):
-            pygame.draw.circle(
+            self._draw_circle(
                 surface,
                 HINT_RED + (alpha,),
                 (center, center),
                 radius * ATTENTION_MARKER_SUPERSAMPLE,
             )
-        pygame.draw.circle(
+        self._draw_circle(
             surface,
             HINT_RED + (135,),
             (center, center),
@@ -2149,7 +2502,9 @@ class ChessApp:
         )
         return pygame.transform.smoothscale(
             surface,
-            (ATTENTION_MARKER_SIZE, ATTENTION_MARKER_SIZE),
+            self._size_px(
+                (ATTENTION_MARKER_SIZE, ATTENTION_MARKER_SIZE)
+            ),
         )
 
     def _draw_attention_rings(
@@ -2165,7 +2520,7 @@ class ChessApp:
             BOARD_BOTTOM - BOARD_TOP + BOARD_FRAME_MARGIN * 2,
         )
         previous_clip = layer.get_clip()
-        layer.set_clip(board_rect)
+        layer.set_clip(self._rect_px(board_rect))
         try:
             for mark in marks:
                 fade = self._attention_fade(mark, now_ms)
@@ -2186,15 +2541,16 @@ class ChessApp:
                 )
                 marker = pygame.transform.smoothscale(
                     self.attention_marker,
-                    (marker_size, marker_size),
+                    (self._px(marker_size), self._px(marker_size)),
                 )
                 if fade < 1.0:
                     marker.set_alpha(round(255 * fade))
                 row, col = divmod(mark.square, BOARD_WIDTH)
                 center = self._board_center(row, col)
-                layer.blit(
+                self._blit_centered(
+                    layer,
                     marker,
-                    marker.get_rect(center=center),
+                    center,
                 )
         finally:
             layer.set_clip(previous_clip)
@@ -2241,9 +2597,10 @@ class ChessApp:
                 max(1, round(sprite.get_height() * scale)),
             )
             sprite = pygame.transform.smoothscale(sprite, scaled_size)
-            self.screen.blit(
+            self._blit_centered(
+                self.screen,
                 sprite,
-                sprite.get_rect(center=center),
+                center,
             )
 
     def _draw_attention_chips(
@@ -2259,7 +2616,7 @@ class ChessApp:
         )
         self.effect_layer.fill((0, 0, 0, 0))
         previous_clip = self.effect_layer.get_clip()
-        self.effect_layer.set_clip(board_rect)
+        self.effect_layer.set_clip(self._rect_px(board_rect))
         drew_any = False
         try:
             for mark in marks:
@@ -2331,12 +2688,12 @@ class ChessApp:
                             (-1, 1),
                         )
                     ]
-                    pygame.draw.polygon(
+                    self._draw_polygon(
                         self.effect_layer,
                         (49, 32, 22, round(alpha * 0.42)),
                         [(px + 1, py + 1) for px, py in corners],
                     )
-                    pygame.draw.polygon(
+                    self._draw_polygon(
                         self.effect_layer,
                         fill + (alpha,),
                         corners,
@@ -2345,7 +2702,7 @@ class ChessApp:
         finally:
             self.effect_layer.set_clip(previous_clip)
         if drew_any:
-            self.screen.blit(self.effect_layer, (0, 0))
+            self._blit(self.screen, self.effect_layer, (0, 0))
 
     def _build_callout_surfaces(self) -> Dict[str, pygame.Surface]:
         surfaces: Dict[str, pygame.Surface] = {}
@@ -2361,11 +2718,15 @@ class ChessApp:
             (2, 2),
         )
         for text, style in CALLOUT_STYLES.items():
-            font = pygame.font.Font(str(BRUSH_FONT_PATH), style.size)
+            font = _font_from_path(
+                BRUSH_FONT_PATH,
+                style.size,
+                self.ui_scale,
+            )
             glyph = font.render(text, True, style.fill)
             outline = font.render(text, True, style.outline)
             shadow = font.render(text, True, style.shadow)
-            surface = pygame.Surface(
+            surface = self._new_surface(
                 (
                     glyph.get_width() + padding * 2,
                     glyph.get_height() + padding * 2,
@@ -2374,16 +2735,18 @@ class ChessApp:
             )
             for offset in ((0, 7), (4, 5), (-4, 5)):
                 shadow.set_alpha(76)
-                surface.blit(
+                self._blit(
+                    surface,
                     shadow,
                     (padding + offset[0], padding + offset[1]),
                 )
             for offset in outline_offsets:
-                surface.blit(
+                self._blit(
+                    surface,
                     outline,
                     (padding + offset[0], padding + offset[1]),
                 )
-            surface.blit(glyph, (padding, padding))
+            self._blit(surface, glyph, (padding, padding))
             surfaces[text] = surface
         return surfaces
 
@@ -2443,9 +2806,10 @@ class ChessApp:
             (BOARD_LEFT + BOARD_RIGHT) // 2,
             (BOARD_TOP + BOARD_BOTTOM) // 2 + y_offset,
         )
-        self.screen.blit(
+        self._blit_centered(
+            self.screen,
             surface,
-            surface.get_rect(center=center),
+            center,
         )
 
     def _draw_last_move_marker(self, layer: pygame.Surface) -> None:
@@ -2455,13 +2819,13 @@ class ChessApp:
         to_row, to_col = divmod(self.last_move.to_square, BOARD_WIDTH)
         target = self._board_center(to_row, to_col)
         for radius, alpha in ((36, 18), (33, 30), (30, 48)):
-            pygame.draw.circle(
+            self._draw_circle(
                 layer,
                 HALO_WHITE + (alpha,),
                 target,
                 radius,
             )
-        pygame.draw.circle(
+        self._draw_circle(
             layer,
             HALO_WHITE + (190,),
             target,
@@ -2471,7 +2835,7 @@ class ChessApp:
 
         from_row, from_col = divmod(self.last_move.from_square, BOARD_WIDTH)
         origin = self._board_center(from_row, from_col)
-        pygame.draw.circle(
+        self._draw_circle(
             layer,
             HALO_WHITE + (82,),
             origin,
@@ -2488,14 +2852,14 @@ class ChessApp:
             (origin[0] - 7, origin[1]),
             (origin[0] - 2, origin[1] - 2),
         )
-        pygame.draw.polygon(layer, HALO_WHITE + (220,), star)
+        self._draw_polygon(layer, HALO_WHITE + (220,), star)
 
     def _draw_move_hints(self, layer: pygame.Surface) -> None:
         for move in self.selected_targets:
             row, col = divmod(move.to_square, BOARD_WIDTH)
             target = self.position.piece_at(move.to_square)
             if target is None:
-                pygame.draw.circle(
+                self._draw_circle(
                     layer,
                     HINT_GREEN + (HINT_DOT_ALPHA,),
                     self._board_center(row, col),
@@ -2506,7 +2870,7 @@ class ChessApp:
         if self.selected is None:
             return
         center = self._board_center(*self.selected)
-        pygame.draw.ellipse(
+        self._draw_ellipse(
             layer,
             (20, 10, 2, 48),
             pygame.Rect(
@@ -2554,7 +2918,7 @@ class ChessApp:
             ink = self._capture_ink_color(effect)
             alpha = round(120 * (1 - progress) ** 1.6)
             radius = round(PIECE_RADIUS + 22 * eased)
-            pygame.draw.circle(
+            self._draw_circle(
                 layer,
                 ink + (alpha,),
                 (round(target[0]), round(target[1])),
@@ -2562,7 +2926,7 @@ class ChessApp:
                 3,
             )
             inner_alpha = round(58 * (1 - progress) ** 1.8)
-            pygame.draw.circle(
+            self._draw_circle(
                 layer,
                 ink + (inner_alpha,),
                 (round(target[0]), round(target[1])),
@@ -2572,7 +2936,7 @@ class ChessApp:
             if progress < 0.55:
                 halo_progress = progress / 0.55
                 halo_alpha = round(44 * (1 - halo_progress) ** 2)
-                pygame.draw.circle(
+                self._draw_circle(
                     layer,
                     ink + (halo_alpha,),
                     (round(target[0]), round(target[1])),
@@ -2619,9 +2983,10 @@ class ChessApp:
                 round(target[0]),
                 round(target[1] + 2.0 * impact),
             )
-            self.screen.blit(
+            self._blit_centered(
+                self.screen,
                 sprite,
-                sprite.get_rect(center=center),
+                center,
             )
 
     def _draw_capture_residue(self, now_ms: int) -> None:
@@ -2663,9 +3028,10 @@ class ChessApp:
                     round(target[0] + direction_x * push),
                     round(target[1] + direction_y * push),
                 )
-                self.effect_layer.blit(
+                self._blit_centered(
+                    self.effect_layer,
                     victim_sprite,
-                    victim_sprite.get_rect(center=victim_center),
+                    victim_center,
                 )
 
             ink = self._capture_ink_color(effect)
@@ -2703,27 +3069,27 @@ class ChessApp:
                         round(x - math.cos(angle) * length),
                         round(y - math.sin(angle) * length),
                     )
-                    pygame.draw.line(
+                    self._draw_line(
                         self.effect_layer,
                         color,
                         tail,
                         point,
                         max(2, radius),
                     )
-                    pygame.draw.circle(
+                    self._draw_circle(
                         self.effect_layer,
                         color,
                         point,
                         max(1, radius - 1),
                     )
                 else:
-                    pygame.draw.circle(
+                    self._draw_circle(
                         self.effect_layer,
                         color,
                         point,
                         radius,
                     )
-        self.screen.blit(self.effect_layer, (0, 0))
+        self._blit(self.screen, self.effect_layer, (0, 0))
 
     def _draw_replay_motion(self, now_ms: int) -> None:
         frame = self._replay_frame(now_ms)
@@ -2819,29 +3185,32 @@ class ChessApp:
         render_size = display_size * PIECE_SUPERSAMPLE
         render_radius = display_radius * PIECE_SUPERSAMPLE
         center = render_size // 2
-        surface = pygame.Surface((render_size, render_size), pygame.SRCALPHA)
+        surface = self._new_surface(
+            (render_size, render_size),
+            pygame.SRCALPHA,
+        )
 
         shadow_offset = round(3 * PIECE_SUPERSAMPLE)
-        pygame.draw.circle(
+        self._draw_circle(
             surface,
             (69, 44, 24, 105),
             (center + shadow_offset, center + shadow_offset + 2 * PIECE_SUPERSAMPLE),
             render_radius,
         )
-        pygame.draw.circle(
+        self._draw_circle(
             surface,
             (248, 234, 202),
             (center, center),
             render_radius,
         )
-        pygame.draw.circle(
+        self._draw_circle(
             surface,
             piece_color,
             (center, center),
             render_radius,
             max(4, round(3.2 * PIECE_SUPERSAMPLE)),
         )
-        pygame.draw.circle(
+        self._draw_circle(
             surface,
             (205, 174, 119),
             (center, center),
@@ -2849,8 +3218,15 @@ class ChessApp:
             max(2, round(1.4 * PIECE_SUPERSAMPLE)),
         )
         text = self.piece_highres_font.render(label, True, piece_color)
-        surface.blit(text, text.get_rect(center=(center, center - PIECE_SUPERSAMPLE)))
-        return pygame.transform.smoothscale(surface, (display_size, display_size))
+        self._blit_centered(
+            surface,
+            text,
+            (center, center - PIECE_SUPERSAMPLE),
+        )
+        return pygame.transform.smoothscale(
+            surface,
+            self._size_px((display_size, display_size)),
+        )
 
     def _build_piece_sprites(self) -> Dict[Tuple[int, int, bool], pygame.Surface]:
         sprites = {}
@@ -2878,9 +3254,10 @@ class ChessApp:
         selected: bool = False,
     ) -> None:
         sprite = self.piece_sprites[(color, piece_type, selected)]
-        self.screen.blit(
+        self._blit_centered(
+            self.screen,
             sprite,
-            sprite.get_rect(center=center),
+            center,
         )
 
     def _draw_panel(self) -> None:
@@ -2890,8 +3267,8 @@ class ChessApp:
             PANEL_RIGHT - PANEL_LEFT + PANEL_MARGIN,
             PANEL_BOTTOM - PANEL_TOP,
         )
-        pygame.draw.rect(self.screen, PANEL, panel_rect, border_radius=12)
-        pygame.draw.rect(
+        self._draw_rect(self.screen, PANEL, panel_rect, border_radius=12)
+        self._draw_rect(
             self.screen,
             PANEL_BORDER,
             panel_rect,
@@ -2899,7 +3276,8 @@ class ChessApp:
             border_radius=12,
         )
         title = self.title_font.render("对弈信息", True, TEXT)
-        self.screen.blit(
+        self._blit(
+            self.screen,
             title,
             title.get_rect(midleft=(PANEL_LEFT, HEADER_CENTER)),
         )
@@ -2927,7 +3305,7 @@ class ChessApp:
             self._draw_score(192)
             pv_cn = self.engine_info.get("pv_cn", ())
             self._draw_main_variation(pv_cn, 230, 2, 8)
-        pygame.draw.line(
+        self._draw_line(
             self.screen,
             PANEL_BORDER,
             (PANEL_LEFT, INFO_DIVIDER_Y),
@@ -2960,8 +3338,8 @@ class ChessApp:
             border = (
                 RED_COLOR if side == RED else BLACK_COLOR
             ) if active else PANEL_BORDER
-            pygame.draw.rect(self.screen, fill, card, border_radius=9)
-            pygame.draw.rect(
+            self._draw_rect(self.screen, fill, card, border_radius=9)
+            self._draw_rect(
                 self.screen,
                 border,
                 card,
@@ -2974,7 +3352,8 @@ class ChessApp:
             label_ink = label.get_bounding_rect()
             label_top = button_top + 4 - label_ink.top
             label_center_y = label_top + label_ink.centery
-            self.screen.blit(
+            self._blit(
+                self.screen,
                 label,
                 (card.left + 12, label_top),
             )
@@ -2986,7 +3365,7 @@ class ChessApp:
                 phase = (tick // 300) % 3
                 for index in range(3):
                     dot_color = border if index == phase else PANEL_BORDER
-                    pygame.draw.circle(
+                    self._draw_circle(
                         self.screen,
                         dot_color,
                         (card.left + 58 + index * 8, label_center_y),
@@ -3022,7 +3401,7 @@ class ChessApp:
         max_width = PANEL_RIGHT - 16 - PANEL_LEFT
         if surface.get_width() > max_width:
             surface = self.small_font.render(self.status, True, color)
-        self.screen.blit(surface, (PANEL_LEFT, top))
+        self._blit(self.screen, surface, (PANEL_LEFT, top))
 
     def _red_score(self, score: int) -> int:
         return score if self.search_side == RED else -score
@@ -3042,16 +3421,17 @@ class ChessApp:
     def _draw_score(self, top: int) -> None:
         badge = pygame.Rect(PANEL_LEFT + 88, top, 224, 30)
         label = self.small_font.render("局面评估", True, MUTED)
-        self.screen.blit(
+        self._blit(
+            self.screen,
             label,
             label.get_rect(midleft=(PANEL_LEFT, badge.centery)),
         )
         if not self.engine_info:
             return
         text, _, background, foreground = self._score_display()
-        pygame.draw.rect(self.screen, background, badge, border_radius=15)
+        self._draw_rect(self.screen, background, badge, border_radius=15)
         surface = self.body_font.render(text, True, foreground)
-        self.screen.blit(surface, surface.get_rect(center=badge.center))
+        self._blit_centered(self.screen, surface, badge.center)
 
     def _layout_notation(
         self,
@@ -3081,7 +3461,8 @@ class ChessApp:
         max_lines: int,
         max_moves: int,
     ) -> int:
-        self.screen.blit(
+        self._blit(
+            self.screen,
             self.small_font.render("推荐主变", True, MUTED),
             (PANEL_LEFT, top),
         )
@@ -3118,13 +3499,14 @@ class ChessApp:
                         token_width,
                         surface.get_height() + 4,
                     )
-                    pygame.draw.rect(
+                    self._draw_rect(
                         self.screen,
                         HINT_GREEN,
                         rect,
                         border_radius=6,
                     )
-                    self.screen.blit(
+                    self._blit(
+                        self.screen,
                         highlighted,
                         (
                             x + (token_width - highlighted.get_width()) // 2,
@@ -3134,10 +3516,11 @@ class ChessApp:
                 else:
                     color = PANEL_RED_TEXT if move.side == RED else TEXT
                     rendered = self.body_font.render(move.text, True, color)
-                    self.screen.blit(rendered, (x, y))
+                    self._blit(self.screen, rendered, (x, y))
                 x += token_width + 15
             if truncated and row == len(visible_lines) - 1:
-                self.screen.blit(
+                self._blit(
+                    self.screen,
                     self.small_font.render("…", True, MUTED),
                     (x, y + 4),
                 )
@@ -3150,7 +3533,8 @@ class ChessApp:
         return move_count // 2 + 1
 
     def _draw_history(self, top: int) -> None:
-        self.screen.blit(
+        self._blit(
+            self.screen,
             self.small_font.render("棋谱", True, MUTED),
             (PANEL_LEFT, top),
         )
@@ -3200,7 +3584,8 @@ class ChessApp:
         else:
             self.history_latest_button = pygame.Rect(0, 0, 0, 0)
             round_right = PANEL_RIGHT - 16
-        self.screen.blit(
+        self._blit(
+            self.screen,
             round_surface,
             (round_right - round_surface.get_width(), top),
         )
@@ -3224,7 +3609,7 @@ class ChessApp:
                 x = PANEL_LEFT + block * (block_width + block_gap)
                 round_number = round_index + 1
                 if round_number == current_round:
-                    pygame.draw.rect(
+                    self._draw_rect(
                         self.screen,
                         PANEL_ELEVATED,
                         (x - 3, y - 1, block_width, HISTORY_ROW_HEIGHT),
@@ -3235,7 +3620,8 @@ class ChessApp:
                     True,
                     MUTED,
                 )
-                self.screen.blit(
+                self._blit(
+                    self.screen,
                     number_surface,
                     (x, y + 1),
                 )
@@ -3246,7 +3632,7 @@ class ChessApp:
                     move = moves[move_index]
                     color = PANEL_RED_TEXT if ply == 0 else TEXT
                     surface = self.small_font.render(move.text, True, color)
-                    self.screen.blit(surface, (x + offset, y + 1))
+                    self._blit(self.screen, surface, (x + offset, y + 1))
 
         if total_rows > visible_rows:
             track = pygame.Rect(
@@ -3255,7 +3641,7 @@ class ChessApp:
                 3,
                 visible_rows * HISTORY_ROW_HEIGHT - 2,
             )
-            pygame.draw.rect(
+            self._draw_rect(
                 self.screen,
                 PANEL_BORDER,
                 track,
@@ -3269,7 +3655,7 @@ class ChessApp:
             thumb_top = track.top + round(
                 travel * first_row / max(1, max_first)
             )
-            pygame.draw.rect(
+            self._draw_rect(
                 self.screen,
                 MUTED,
                 (track.left, thumb_top, track.width, thumb_height),
@@ -3279,8 +3665,8 @@ class ChessApp:
     def _draw_label(self, label: str, value: str, top: int) -> None:
         label_surface = self.small_font.render(label, True, MUTED)
         value_surface = self.body_font.render(value, True, TEXT)
-        self.screen.blit(label_surface, (PANEL_LEFT, top))
-        self.screen.blit(value_surface, (PANEL_LEFT, top + 20))
+        self._blit(self.screen, label_surface, (PANEL_LEFT, top))
+        self._blit(self.screen, value_surface, (PANEL_LEFT, top + 20))
 
     def _draw_button(
         self,
@@ -3295,13 +3681,13 @@ class ChessApp:
             fill = (178, 174, 166) if enabled else (201, 196, 188)
             border = (139, 135, 128) if enabled else (181, 176, 168)
             foreground = TEXT if enabled else (139, 135, 128)
-        pygame.draw.rect(
+        self._draw_rect(
             self.screen,
             fill,
             rect,
             border_radius=8,
         )
-        pygame.draw.rect(
+        self._draw_rect(
             self.screen,
             border,
             rect,
@@ -3309,16 +3695,16 @@ class ChessApp:
             border_radius=8,
         )
         surface = self.small_font.render(text, True, foreground)
-        self.screen.blit(surface, surface.get_rect(center=rect.center))
+        self._blit_centered(self.screen, surface, rect.center)
 
     def _draw_value_box(self, rect: pygame.Rect, value: str) -> int:
-        pygame.draw.rect(
+        self._draw_rect(
             self.screen,
             PANEL_ELEVATED,
             rect,
             border_radius=8,
         )
-        pygame.draw.rect(
+        self._draw_rect(
             self.screen,
             PANEL_BORDER,
             rect,
@@ -3327,7 +3713,7 @@ class ChessApp:
         )
         surface = self.control_number_font.render(value, True, TEXT)
         surface_rect = surface.get_rect(center=rect.center)
-        self.screen.blit(surface, surface_rect)
+        self._blit(self.screen, surface, surface_rect)
         ink = surface.get_bounding_rect()
         return surface_rect.top + ink.bottom - 1
 
@@ -3339,7 +3725,8 @@ class ChessApp:
     ) -> None:
         surface = self.small_font.render(text, True, MUTED)
         ink = surface.get_bounding_rect()
-        self.screen.blit(
+        self._blit(
+            self.screen,
             surface,
             (x, visible_bottom - (ink.bottom - 1)),
         )
@@ -3401,10 +3788,10 @@ class ChessApp:
         height = max(
             y + surface.get_height() for surface, y in rendered
         )
-        result = pygame.Surface((width, height), pygame.SRCALPHA)
+        result = self._new_surface((width, height), pygame.SRCALPHA)
         x = 0
         for surface, y in rendered:
-            result.blit(surface, (x, y))
+            self._blit(result, surface, (x, y))
             x += surface.get_width()
         return result
 
@@ -3415,8 +3802,8 @@ class ChessApp:
             DEBUG_PANEL_RIGHT - DEBUG_PANEL_LEFT + PANEL_MARGIN,
             PANEL_BOTTOM - PANEL_TOP,
         )
-        pygame.draw.rect(self.screen, PANEL, panel_rect, border_radius=12)
-        pygame.draw.rect(
+        self._draw_rect(self.screen, PANEL, panel_rect, border_radius=12)
+        self._draw_rect(
             self.screen,
             PANEL_BORDER,
             panel_rect,
@@ -3427,14 +3814,14 @@ class ChessApp:
         title_rect = title.get_rect(
             midleft=(DEBUG_PANEL_LEFT, HEADER_CENTER)
         )
-        self.screen.blit(title, title_rect)
+        self._blit(self.screen, title, title_rect)
         if self.awaiting_engine and self._active_engine_side is not None:
             accent = (
                 RED_COLOR
                 if self._active_engine_side == RED
                 else BLACK_COLOR
             )
-            pygame.draw.circle(
+            self._draw_circle(
                 self.screen,
                 accent,
                 (title_rect.right + 12, title_rect.centery),
@@ -3468,13 +3855,14 @@ class ChessApp:
             self.copy_button_text,
         )
 
-        pygame.draw.line(
+        self._draw_line(
             self.screen,
             PANEL_BORDER,
             (DEBUG_PANEL_LEFT, 158),
             (DEBUG_PANEL_RIGHT - 16, 158),
         )
-        self.screen.blit(
+        self._blit(
+            self.screen,
             self.small_font.render("逐层结果", True, MUTED),
             (DEBUG_PANEL_LEFT, 174),
         )
@@ -3492,8 +3880,8 @@ class ChessApp:
             x = DEBUG_PANEL_LEFT + offset
             if right_aligned:
                 x += width - surface.get_width()
-            self.screen.blit(surface, (x, table_top))
-        pygame.draw.line(
+            self._blit(self.screen, surface, (x, table_top))
+        self._draw_line(
             self.screen,
             PANEL_BORDER,
             (DEBUG_PANEL_LEFT, table_top + 22),
@@ -3505,7 +3893,7 @@ class ChessApp:
         rows = self._visible_iteration_rows(all_rows)
         if rows:
             latest_row = len(rows) - 1
-            pygame.draw.rect(
+            self._draw_rect(
                 self.screen,
                 PANEL_ELEVATED,
                 (
@@ -3554,18 +3942,20 @@ class ChessApp:
                         self.small_font.get_ascent()
                         - self.number_font.get_ascent()
                     )
-                self.screen.blit(
+                self._blit(
+                    self.screen,
                     surface,
                     (x, y),
                 )
         if all_rows:
-            pygame.draw.line(
+            self._draw_line(
                 self.screen,
                 PANEL_BORDER,
                 (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_SEPARATOR_Y),
                 (DEBUG_PANEL_RIGHT - 16, DEBUG_SUMMARY_SEPARATOR_Y),
             )
-            self.screen.blit(
+            self._blit(
+                self.screen,
                 self.small_font.render("合计", True, MUTED),
                 (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_LABEL_Y),
             )
@@ -3589,7 +3979,8 @@ class ChessApp:
                         (" 节点/秒", False),
                     )
                 )
-            self.screen.blit(
+            self._blit(
+                self.screen,
                 self._render_mixed_number_text(summary_parts, TEXT),
                 (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_TEXT_Y),
             )
