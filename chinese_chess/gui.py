@@ -86,6 +86,7 @@ CALLOUT_FADE_IN_MS = 130
 CALLOUT_CHECK_FADE_OUT_MS = 400
 CAPTURE_EFFECT_DURATION_MS = 340
 MOVE_ANIMATION_MS = 150
+LANDING_EFFECT_DURATION_MS = 140
 ATTENTION_TREMOR_MS = 160
 ATTENTION_FADE_OUT_MS = 150
 ATTENTION_CONTRACT_MS = 180
@@ -402,6 +403,18 @@ class _CaptureEffect(NamedTuple):
     flecks: Tuple[_InkFleck, ...]
 
 
+class _LandingEffect(NamedTuple):
+    square: int
+    piece: int
+    started_ms: int
+    duration_ms: int
+
+
+class _ScheduledSound(NamedTuple):
+    play_at_ms: int
+    kind: str
+
+
 class _MoveStep(NamedTuple):
     move: Move
     captured_piece: Optional[int]
@@ -478,6 +491,8 @@ class ChessApp:
         self.callout_surfaces = self._build_callout_surfaces()
         self.board_callout: Optional[_BoardCallout] = None
         self.capture_effects: List[_CaptureEffect] = []
+        self.landing_effects: List[_LandingEffect] = []
+        self.scheduled_sounds: List[_ScheduledSound] = []
         self.replay_motion: Optional[_ReplayMotion] = None
         self.attention_marks: Dict[int, _AttentionMark] = {}
         self.effect_layer = pygame.Surface(
@@ -750,6 +765,32 @@ class ChessApp:
     def _clear_capture_effects(self) -> None:
         self.capture_effects = []
 
+    def _clear_landing_effects(self) -> None:
+        self.landing_effects = []
+
+    def _clear_scheduled_sounds(self) -> None:
+        self.scheduled_sounds = []
+
+    def _schedule_sound(self, kind: str, play_at_ms: int) -> None:
+        self.scheduled_sounds.append(
+            _ScheduledSound(play_at_ms, kind)
+        )
+
+    def _flush_scheduled_sounds(self, now_ms: int) -> None:
+        due = []
+        remaining = []
+        for scheduled in self.scheduled_sounds:
+            if scheduled.play_at_ms <= now_ms:
+                due.append(scheduled)
+            else:
+                remaining.append(scheduled)
+        self.scheduled_sounds = remaining
+        for scheduled in sorted(
+            due,
+            key=lambda item: item.play_at_ms,
+        ):
+            self.sound.play(scheduled.kind)
+
     def _clear_replay_motion(self) -> None:
         self.replay_motion = None
 
@@ -801,6 +842,13 @@ class ChessApp:
             if now_ms < effect.started_ms + effect.duration_ms
         ]
 
+    def _refresh_landing_effects(self, now_ms: int) -> None:
+        self.landing_effects = [
+            effect
+            for effect in self.landing_effects
+            if now_ms < effect.started_ms + effect.duration_ms
+        ]
+
     def _start_replay_motion(
         self,
         steps: Sequence[_MoveStep],
@@ -808,6 +856,8 @@ class ChessApp:
         forward: bool,
     ) -> None:
         self._clear_capture_effects()
+        self._clear_landing_effects()
+        self._clear_scheduled_sounds()
         if not steps:
             self._clear_replay_motion()
             return
@@ -828,6 +878,10 @@ class ChessApp:
             for index, (before, after, move, captured) in enumerate(
                 forward_records
             ):
+                arrival_ms = (
+                    started_ms
+                    + (index + 1) * MOVE_ANIMATION_MS
+                )
                 replay_steps.append(
                     _ReplayStep(
                         before,
@@ -837,12 +891,26 @@ class ChessApp:
                         move.to_square,
                     )
                 )
+                self.landing_effects.append(
+                    _LandingEffect(
+                        move.to_square,
+                        move.piece,
+                        arrival_ms,
+                        LANDING_EFFECT_DURATION_MS,
+                    )
+                )
+                if (
+                    index == len(forward_records) - 1
+                    and self.game_over
+                ):
+                    sound_kind = "win"
+                elif captured is not None:
+                    sound_kind = "capture"
+                else:
+                    sound_kind = "move"
+                self._schedule_sound(sound_kind, arrival_ms)
                 if captured is None:
                     continue
-                arrival_ms = (
-                    started_ms
-                    + (index + 1) * MOVE_ANIMATION_MS
-                )
                 effect = self._make_capture_effect(
                     move,
                     captured,
@@ -850,7 +918,9 @@ class ChessApp:
                 )
                 self.capture_effects.append(effect)
         else:
-            for before, after, move, _ in reversed(forward_records):
+            for index, (before, after, move, _) in enumerate(
+                reversed(forward_records)
+            ):
                 replay_steps.append(
                     _ReplayStep(
                         after,
@@ -858,6 +928,15 @@ class ChessApp:
                         move.piece,
                         move.to_square,
                         move.from_square,
+                    )
+                )
+                self.landing_effects.append(
+                    _LandingEffect(
+                        move.from_square,
+                        move.piece,
+                        started_ms
+                        + (index + 1) * MOVE_ANIMATION_MS,
+                        LANDING_EFFECT_DURATION_MS,
                     )
                 )
         self.replay_motion = _ReplayMotion(
@@ -906,12 +985,21 @@ class ChessApp:
                 MOVE_ANIMATION_MS,
                 True,
             )
+        arrival_ms = step_start_ms + MOVE_ANIMATION_MS
+        self.landing_effects.append(
+            _LandingEffect(
+                move.to_square,
+                move.piece,
+                arrival_ms,
+                LANDING_EFFECT_DURATION_MS,
+            )
+        )
         if captured_piece is not None:
             self.capture_effects.append(
                 self._make_capture_effect(
                     move,
                     captured_piece,
-                    step_start_ms + MOVE_ANIMATION_MS,
+                    arrival_ms,
                 )
             )
 
@@ -979,6 +1067,8 @@ class ChessApp:
         self._cancel_current_search()
         self._clear_board_callout()
         self._clear_capture_effects()
+        self._clear_landing_effects()
+        self._clear_scheduled_sounds()
         self._clear_replay_motion()
         self._clear_attention_marks()
         self.position = Position.from_fen(START_FEN)
@@ -1061,6 +1151,8 @@ class ChessApp:
         self._cancel_current_search()
         self._clear_board_callout()
         self._clear_capture_effects()
+        self._clear_landing_effects()
+        self._clear_scheduled_sounds()
         self._clear_replay_motion()
         self._clear_attention_marks()
         self.position = position
@@ -1288,7 +1380,10 @@ class ChessApp:
         )
         if self._evaluate_after_move():
             return
-        self.sound.play("capture" if captured_piece is not None else "move")
+        self._schedule_sound(
+            "capture" if captured_piece is not None else "move",
+            self._latest_move_arrival_ms(),
+        )
         self.status = ""
         self._maybe_start_computer_search()
 
@@ -1342,7 +1437,7 @@ class ChessApp:
         self._engine_search_id = None
         self.status = self._rule_status(decision)
         self._sync_terminal_callout(self._latest_move_arrival_ms())
-        self.sound.play("win")
+        self._schedule_sound("win", self._latest_move_arrival_ms())
         return True
 
     def _maybe_start_computer_search(self) -> None:
@@ -1399,7 +1494,10 @@ class ChessApp:
         )
         if self._evaluate_after_move():
             return
-        self.sound.play("capture" if captured_piece is not None else "move")
+        self._schedule_sound(
+            "capture" if captured_piece is not None else "move",
+            self._latest_move_arrival_ms(),
+        )
         self.status = "开局库：{} · {}/{}".format(
             notation.text,
             choice.weight,
@@ -1548,7 +1646,10 @@ class ChessApp:
         )
         if self._evaluate_after_move():
             return
-        self.sound.play("capture" if captured_piece is not None else "move")
+        self._schedule_sound(
+            "capture" if captured_piece is not None else "move",
+            self._latest_move_arrival_ms(),
+        )
         self.status = ""
         self._maybe_start_computer_search()
 
@@ -1779,6 +1880,7 @@ class ChessApp:
                 self.handle_square_click(*square)
 
     def draw(self) -> None:
+        self._flush_scheduled_sounds(pygame.time.get_ticks())
         self.screen.fill(BACKGROUND)
         self._draw_board()
         self._draw_panel()
@@ -1874,6 +1976,7 @@ class ChessApp:
 
         animation_ms = pygame.time.get_ticks()
         self._refresh_capture_effects(animation_ms)
+        self._refresh_landing_effects(animation_ms)
         self._refresh_replay_motion(animation_ms)
         self.effect_layer.fill((0, 0, 0, 0))
         replay_frame = self._replay_frame(animation_ms)
@@ -1918,12 +2021,10 @@ class ChessApp:
                 display_position,
                 attention_marks,
             )
-        for effect in self.capture_effects:
-            if (
-                display_position.piece_at(effect.to_square)
-                == effect.moving_piece
-            ):
-                self._draw_capture_attacker(effect, animation_ms)
+        self._draw_landing_effects(
+            animation_ms,
+            display_position,
+        )
         self._draw_capture_residue(animation_ms)
         if attention_marks:
             self._draw_attention_chips(
@@ -2457,48 +2558,50 @@ class ChessApp:
                     round(PIECE_RADIUS - 3 + 12 * eased),
                 )
 
-    def _draw_capture_attacker(
+    def _draw_landing_effects(
         self,
-        effect: _CaptureEffect,
         now_ms: int,
+        display_position: Position,
     ) -> None:
-        if now_ms < effect.started_ms:
-            return
-        elapsed = now_ms - effect.started_ms
-        if elapsed >= effect.duration_ms:
-            return
-        target, direction_x, direction_y, base_angle = (
-            self._capture_geometry(effect)
+        selected_square = (
+            self.selected[0] * BOARD_WIDTH + self.selected[1]
+            if self.selected is not None
+            else None
         )
-        moving_color = effect.moving_piece // PIECES_PER_SIDE
-        moving_type = effect.moving_piece % PIECES_PER_SIDE
-        attacker_sprite = self.piece_sprites[
-            (moving_color, moving_type, False)
-        ]
-        impact_progress = min(1.0, elapsed / 180)
-        impact = (
-            math.sin(math.pi * impact_progress)
-            if elapsed < 180
-            else 0.0
-        )
-        if impact > 0:
-            scale = 1 - 0.075 * impact
+        for effect in self.landing_effects:
+            if (
+                effect.square == selected_square
+                or now_ms < effect.started_ms
+                or now_ms >= effect.started_ms + effect.duration_ms
+                or display_position.piece_at(effect.square)
+                != effect.piece
+            ):
+                continue
+            elapsed = now_ms - effect.started_ms
+            progress = min(1.0, elapsed / effect.duration_ms)
+            impact = math.sin(math.pi * progress)
+            row, col = divmod(effect.square, BOARD_WIDTH)
+            target = self._board_center(row, col)
+            color = effect.piece // PIECES_PER_SIDE
+            piece_type = effect.piece % PIECES_PER_SIDE
+            sprite = self.piece_sprites[(color, piece_type, False)]
+            scale = 1 - 0.055 * impact
             scaled_size = (
-                max(1, round(attacker_sprite.get_width() * scale)),
-                max(1, round(attacker_sprite.get_height() * scale)),
+                max(1, round(sprite.get_width() * scale)),
+                max(1, round(sprite.get_height() * scale)),
             )
-            attacker_sprite = pygame.transform.smoothscale(
-                attacker_sprite,
+            sprite = pygame.transform.smoothscale(
+                sprite,
                 scaled_size,
             )
-        attacker_center = (
-            round(target[0]),
-            round(target[1] + 2.4 * impact),
-        )
-        self.screen.blit(
-            attacker_sprite,
-            attacker_sprite.get_rect(center=attacker_center),
-        )
+            center = (
+                round(target[0]),
+                round(target[1] + 2.0 * impact),
+            )
+            self.screen.blit(
+                sprite,
+                sprite.get_rect(center=center),
+            )
 
     def _draw_capture_residue(self, now_ms: int) -> None:
         effects = [
@@ -2644,14 +2747,14 @@ class ChessApp:
         if tremor_squares is None:
             tremor_squares = set()
 
-        active_capture_squares = {
-            effect.to_square
-            for effect in self.capture_effects
+        active_landing_squares = {
+            effect.square
+            for effect in self.landing_effects
             if (
                 effect.started_ms <= now_ms
                 and now_ms - effect.started_ms < effect.duration_ms
-                and position.piece_at(effect.to_square)
-                == effect.moving_piece
+                and effect.square != selected_index
+                and position.piece_at(effect.square) == effect.piece
             )
         }
 
@@ -2663,7 +2766,7 @@ class ChessApp:
                     square_index == selected_index
                     or square_index == replay_square
                     or square_index in tremor_squares
-                    or square_index in active_capture_squares
+                    or square_index in active_landing_squares
                 ):
                     continue
                 row, col = divmod(square_index, BOARD_WIDTH)

@@ -1,5 +1,6 @@
 import os
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -9,6 +10,7 @@ import pygame
 from chinese_chess import sound, sound_wood
 from chinese_chess.engine_client import EngineEvent
 from chinese_chess.gui import ChessApp
+from chinese_chess.layout import BLACK
 from chinese_chess.position import Position
 
 
@@ -55,15 +57,34 @@ class FakeEngine:
 
 
 class GuiSoundTests(unittest.TestCase):
+    FAR_FUTURE_MS = 24 * 60 * 60 * 1000
+
     def test_quiet_move_plays_move_cue(self):
         sound = RecordingSound()
         app = ChessApp(FakeEngine(), show_window=False, sound=sound)
         try:
-            app.handle_square_click(3, 4)
-            app.handle_square_click(4, 4)
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=1000,
+            ):
+                app.handle_square_click(3, 4)
+                app.handle_square_click(4, 4)
+            self.assertEqual(sound.played, [])
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=1000,
+            ):
+                app.draw()
+            self.assertEqual(sound.played, [])
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=self.FAR_FUTURE_MS,
+            ):
+                app.draw()
             self.assertEqual(sound.played, ["move"])
         finally:
             app.engine.close()
+
     def test_engine_capture_plays_capture_cue(self):
         sound = RecordingSound()
         app = ChessApp(FakeEngine(), show_window=False, sound=sound)
@@ -78,10 +99,80 @@ class GuiSoundTests(unittest.TestCase):
                 for move in app.legal_moves
                 if app.position.piece_at(move.to_square) is not None
             )
-            app._apply_engine_bestmove(
-                EngineEvent("bestmove", "bestmove " + capture.coordinate())
-            )
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=1000,
+            ):
+                app._apply_engine_bestmove(
+                    EngineEvent("bestmove", "bestmove " + capture.coordinate())
+                )
+            self.assertEqual(sound.played, [])
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=self.FAR_FUTURE_MS,
+            ):
+                app.draw()
             self.assertEqual(sound.played, ["capture"])
+        finally:
+            app.engine.close()
+
+    def test_redo_replays_ordered_landing_sounds_while_undo_stays_quiet(self):
+        sound = RecordingSound()
+        app = ChessApp(FakeEngine(), show_window=False, sound=sound)
+        try:
+            app.side_is_computer[BLACK] = False
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=1000,
+            ):
+                app.handle_square_click(2, 7)
+                app.handle_square_click(2, 4)
+                app.handle_square_click(9, 7)
+                app.handle_square_click(7, 6)
+                app.handle_square_click(2, 4)
+                app.handle_square_click(6, 4)
+                app.handle_square_click(9, 1)
+                app.handle_square_click(7, 2)
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=self.FAR_FUTURE_MS,
+            ):
+                app.draw()
+            self.assertEqual(
+                sound.played,
+                ["move", "move", "capture", "move"],
+            )
+            sound.played.clear()
+
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=2000,
+            ):
+                app.undo_move()
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=self.FAR_FUTURE_MS,
+            ):
+                app.draw()
+            self.assertEqual(sound.played, [])
+
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=3000,
+            ):
+                app.redo_move()
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=3000,
+            ):
+                app.draw()
+            self.assertEqual(sound.played, [])
+            with patch(
+                "chinese_chess.gui.pygame.time.get_ticks",
+                return_value=self.FAR_FUTURE_MS,
+            ):
+                app.draw()
+            self.assertEqual(sound.played, ["capture", "move"])
         finally:
             app.engine.close()
 
