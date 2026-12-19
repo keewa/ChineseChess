@@ -35,6 +35,7 @@ class UcciEngine:
         self.use_milliseconds = True
         self.stop_event = threading.Event()
         self.search_thread: Optional[threading.Thread] = None
+        self.search_active = False
         self.search_started = 0.0
         self.output_lock = threading.Lock()
         self.quitting = False
@@ -66,24 +67,22 @@ class UcciEngine:
         elif command == "isready":
             self.write("readyok")
         elif command == "ucinewgame":
-            if self.search_thread and self.search_thread.is_alive():
+            if self.search_active:
                 self.stop_search()
                 self.wait_for_search()
             self.position = Position.from_fen(START_FEN)
             self.rule_history = RuleHistory(self.position)
         elif command == "position":
-            if self.search_thread and self.search_thread.is_alive():
+            if self.search_active:
                 return
             self.set_position(parts[1:])
         elif command == "go":
-            if self.search_thread and self.search_thread.is_alive():
+            if self.search_active:
                 return
             self.start_search(parts[1:])
         elif command == "stop":
-            if self.search_thread and self.search_thread.is_alive():
+            if self.search_active:
                 self.stop_search()
-            else:
-                self.write("nobestmove")
         elif command == "setoption":
             self.set_option(parts[1:])
         elif command == "quit":
@@ -93,7 +92,7 @@ class UcciEngine:
             self.quitting = True
 
     def set_option(self, args: Sequence[str]) -> None:
-        if self.search_thread and self.search_thread.is_alive():
+        if self.search_active:
             return
         if len(args) == 2 and args[0].lower() == "usemillisec":
             value = args[1].lower()
@@ -214,6 +213,7 @@ class UcciEngine:
         snapshot = Position.from_fen(self.position.fen())
         history_snapshot = self.rule_history.copy()
         self.stop_event.clear()
+        self.search_active = True
         self.search_started = time.perf_counter()
         reported_nodes = 0
 
@@ -244,6 +244,7 @@ class UcciEngine:
                 evaluator=self.evaluator,
                 mate_policy=mate_policy,
             )
+            self.search_active = False
             self.write_bestmove(result)
 
         self.search_thread = threading.Thread(target=worker, daemon=True)

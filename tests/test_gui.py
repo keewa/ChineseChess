@@ -56,6 +56,7 @@ class FakeEngine:
         self.searching = False
         self.started = []
         self.cancelled = 0
+        self.stopped = 0
         self.events = []
         self.search_calls = 0
         self.evaluators = []
@@ -77,6 +78,10 @@ class FakeEngine:
 
     def cancel_search(self):
         self.cancelled += 1
+        self.searching = False
+
+    def stop_search(self):
+        self.stopped += 1
         self.searching = False
 
     def set_evaluator(self, nnue_model):
@@ -1507,7 +1512,7 @@ class GuiTests(unittest.TestCase):
                 pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)
             )
             self.assertTrue(app.paused)
-            self.assertGreaterEqual(engine.cancelled, 1)
+            self.assertGreaterEqual(engine.stopped, 1)
             engine.events = [
                 EngineEvent(
                     "bestmove",
@@ -1637,6 +1642,7 @@ class GuiTests(unittest.TestCase):
             )
             self.assertEqual(app._active_engine_side, BLACK)
             app.toggle_pause()
+            app.legal_moves = []
             app._apply_engine_bestmove(
                 EngineEvent(
                     "bestmove",
@@ -1837,6 +1843,30 @@ class GuiTests(unittest.TestCase):
             )
         finally:
             app.engine.close()
+
+    def test_nobestmove_on_legal_position_does_not_end_the_game(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            self.assertTrue(app.legal_moves)
+            engine.events = [
+                EngineEvent(
+                    "bestmove",
+                    "nobestmove",
+                    engine.search_calls,
+                )
+            ]
+            app.process_engine_events()
+
+            self.assertFalse(app.game_over)
+            self.assertIsNone(app.rule_decision)
+            self.assertEqual(app.history, ["e3e4"])
+            self.assertTrue(app.legal_moves)
+        finally:
+            app.engine.close()
+
 
 if __name__ == "__main__":
     unittest.main()

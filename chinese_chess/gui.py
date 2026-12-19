@@ -922,7 +922,7 @@ class ChessApp:
     def _stop_current_search(self) -> None:
         side = self._active_engine_side
         if side is not None:
-            self.engines[side].cancel_search()
+            self.engines[side].stop_search()
 
     def toggle_pause(self) -> None:
         if self.game_over:
@@ -1835,7 +1835,13 @@ class ChessApp:
             return
         self._finish_current_search(event)
         parts = event.line.split()
-        if len(parts) < 2 or parts[1] == "none":
+        if len(parts) < 2 or parts[1] in ("none", "nobestmove"):
+            if self.legal_moves:
+                self.awaiting_engine = False
+                self._active_engine_side = None
+                self._engine_search_id = None
+                self.status = "引擎返回了无效的空着法"
+                return
             self.rule_decision = RuleDecision(
                 NO_LEGAL_MOVES,
                 self.position.side,

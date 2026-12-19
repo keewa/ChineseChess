@@ -240,6 +240,21 @@ class UcciProcessTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertRegex(result.stdout, r"(?m)^(bestmove [a-i][0-9][a-i][0-9]|nobestmove)$")
 
+    def test_idle_stop_does_not_pretend_a_search_finished(self):
+        result = run_engine(
+            (
+                "ucci",
+                "position startpos",
+                "stop",
+                "isready",
+                "quit",
+            )
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("nobestmove", result.stdout)
+        self.assertNotIn("bestmove ", result.stdout)
+        self.assertIn("readyok", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

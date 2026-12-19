@@ -34,15 +34,71 @@ class EngineClientTests(unittest.TestCase):
         finally:
             engine.close()
 
-    def test_cancel_search_still_returns_bestmove_to_caller(self):
+    def test_stop_search_still_returns_bestmove_to_caller(self):
         engine = EngineClient()
         try:
             engine.start_search((), depth=64)
-            engine.cancel_search()
+            engine.stop_search()
             events = self._poll_until_bestmove(engine)
             self.assertEqual(
                 len([event for event in events if event.kind == "bestmove"]),
                 1,
+            )
+        finally:
+            engine.close()
+
+    def test_cancel_search_discards_result_and_keeps_client_usable(self):
+        engine = EngineClient()
+        try:
+            engine.start_search((), depth=64)
+            engine.cancel_search()
+            events = []
+            for _ in range(500):
+                events.extend(engine.poll_events())
+                if not engine.searching:
+                    break
+                import time
+
+                time.sleep(0.01)
+            self.assertFalse(engine.searching)
+            self.assertEqual(
+                [event for event in events if event.kind == "bestmove"],
+                [],
+            )
+
+            search_id = engine.start_search((), depth=1)
+            events = self._poll_until_bestmove(engine)
+            bestmove = [
+                event for event in events if event.kind == "bestmove"
+            ]
+            self.assertEqual(len(bestmove), 1)
+            self.assertEqual(bestmove[0].search_id, search_id)
+            self.assertRegex(
+                bestmove[0].line,
+                r"^bestmove [a-i][0-9][a-i][0-9]$",
+            )
+        finally:
+            engine.close()
+
+    def test_replacement_search_does_not_receive_cancelled_result(self):
+        engine = EngineClient()
+        try:
+            engine.start_search((), depth=1)
+            import time
+
+            time.sleep(0.2)
+            engine.cancel_search()
+            replacement_id = engine.start_search((), depth=1)
+
+            events = self._poll_until_bestmove(engine)
+            bestmove = [
+                event for event in events if event.kind == "bestmove"
+            ]
+            self.assertEqual(len(bestmove), 1)
+            self.assertEqual(bestmove[0].search_id, replacement_id)
+            self.assertRegex(
+                bestmove[0].line,
+                r"^bestmove [a-i][0-9][a-i][0-9]$",
             )
         finally:
             engine.close()

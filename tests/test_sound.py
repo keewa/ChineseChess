@@ -55,6 +55,9 @@ class FakeEngine:
     def cancel_search(self):
         pass
 
+    def stop_search(self):
+        pass
+
     def poll_events(self):
         return []
 
@@ -186,6 +189,10 @@ class GuiSoundTests(unittest.TestCase):
         sound = RecordingSound()
         app = ChessApp(FakeEngine(), show_window=False, sound=sound)
         try:
+            app.position = Position.from_fen(
+                "3rkr3/9/9/9/9/9/9/9/9/4K4 w - - 0 1"
+            )
+            app.legal_moves = app.position.legal_moves()
             app.awaiting_engine = True
             app._apply_engine_bestmove(EngineEvent("bestmove", "bestmove none"))
             self.assertEqual(sound.played, ["win"])

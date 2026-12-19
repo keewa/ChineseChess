@@ -15,6 +15,11 @@ class EngineEvent(NamedTuple):
     search_id: Optional[int] = None
 
 
+_IDLE = "idle"
+_RUNNING = "running"
+_STOPPING = "stopping"
+
+
 class EngineClient:
     def __init__(
         self,
@@ -24,8 +29,9 @@ class EngineClient:
         self.startup_timeout = startup_timeout
         self.nnue_model: Optional[Path] = None
         self._messages: "queue.Queue[Optional[str]]" = queue.Queue()
-        self._searching = False
-        self._suppress_output = False
+        self._state = _IDLE
+        self._discard_active = False
+        self._stop_pending = False
         self._next_search_id = 0
         self._active_search_id: Optional[int] = None
         self._pending_search: Optional[
@@ -42,8 +48,9 @@ class EngineClient:
 
     def _start_process(self, nnue_model: Optional[Path]) -> None:
         self._messages: "queue.Queue[Optional[str]]" = queue.Queue()
-        self._searching = False
-        self._suppress_output = False
+        self._state = _IDLE
+        self._discard_active = False
+        self._stop_pending = False
         self._active_search_id = None
         self._pending_search: Optional[
             Tuple[int, Tuple[str, ...], int, Optional[float], str]
@@ -87,7 +94,7 @@ class EngineClient:
 
     @property
     def searching(self) -> bool:
-        return self._searching
+        return self._state != _IDLE
 
     def _read_output(
         self,
@@ -135,12 +142,19 @@ class EngineClient:
             time_limit,
             mate_policy,
         )
-        if self._searching:
+        if self._state == _IDLE:
+            self._launch_search(search)
+            return search[0]
+        if self._state == _RUNNING:
             self._pending_search = search
-            self._suppress_output = True
+            self._discard_active = True
+            self._stop_pending = False
+            self._state = _STOPPING
             self.send("stop")
             return search[0]
-        self._launch_search(search)
+        self._pending_search = search
+        self._discard_active = True
+        self._stop_pending = False
         return search[0]
 
     def _launch_search(
@@ -158,14 +172,33 @@ class EngineClient:
         if mate_policy != "shortest":
             command += " matepolicy {}".format(mate_policy)
         self.send(command)
-        self._searching = True
-        self._suppress_output = False
+        self._state = _RUNNING
+        self._discard_active = False
         self._active_search_id = search_id
+        if self._stop_pending:
+            self._stop_pending = False
+            self._state = _STOPPING
+            self.send("stop")
+
+    def stop_search(self) -> None:
+        if self._state == _IDLE:
+            return
+        if self._pending_search is not None:
+            self._stop_pending = True
+            return
+        if self._state == _RUNNING:
+            self._discard_active = False
+            self._state = _STOPPING
+            self.send("stop")
 
     def cancel_search(self) -> None:
         self._pending_search = None
-        if self._searching:
-            self._suppress_output = False
+        self._stop_pending = False
+        if self._state == _IDLE:
+            return
+        self._discard_active = True
+        if self._state == _RUNNING:
+            self._state = _STOPPING
             self.send("stop")
 
     def set_evaluator(self, nnue_model: Optional[Path]) -> None:
@@ -203,19 +236,29 @@ class EngineClient:
                     events.append(EngineEvent("error", "engine process exited"))
                 break
             if line.startswith("bestmove ") or line == "nobestmove":
-                self._searching = False
-                search_id = self._active_search_id
-                self._active_search_id = None
-                if self._suppress_output:
-                    self._suppress_output = False
-                    if self._pending_search is not None:
-                        pending = self._pending_search
-                        self._pending_search = None
-                        self._launch_search(pending)
+                if self._state == _IDLE:
+                    events.append(
+                        EngineEvent(
+                            "error",
+                            "info string error: unexpected engine result: {}".format(
+                                line
+                            ),
+                        )
+                    )
                     continue
-                events.append(EngineEvent("bestmove", line, search_id))
+                search_id = self._active_search_id
+                discard = self._discard_active
+                self._active_search_id = None
+                self._discard_active = False
+                self._state = _IDLE
+                if not discard:
+                    events.append(EngineEvent("bestmove", line, search_id))
+                if self._pending_search is not None:
+                    pending = self._pending_search
+                    self._pending_search = None
+                    self._launch_search(pending)
             elif line.startswith("info depth "):
-                if not self._suppress_output:
+                if self._state != _IDLE and not self._discard_active:
                     events.append(
                         EngineEvent("info", line, self._active_search_id)
                     )
@@ -252,8 +295,9 @@ class EngineClient:
                 if stream is not None and not stream.closed:
                     stream.close()
         self.process = None
-        self._searching = False
-        self._suppress_output = False
+        self._state = _IDLE
+        self._discard_active = False
+        self._stop_pending = False
         self._active_search_id = None
         self._pending_search = None
 
