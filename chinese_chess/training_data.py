@@ -43,6 +43,7 @@ class TrainingSample(NamedTuple):
     move_to: int
     opening_id: str
     game_id: str
+    outcome_labeled: bool = True
 
 
 class TrainingDataset(NamedTuple):

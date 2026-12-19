@@ -7,7 +7,7 @@ import struct
 import zlib
 from collections import Counter
 from pathlib import Path
-from typing import Dict, Iterable, List, Mapping, Sequence, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from .position import Position
 from .training_data import TrainingDataError, TrainingSample
@@ -114,11 +114,20 @@ def sample_to_dict(sample: TrainingSample) -> dict:
         "move_to": sample.move_to,
         "opening_id": sample.opening_id,
         "game_id": sample.game_id,
+        "outcome_labeled": bool(sample.outcome_labeled),
     }
 
 
-def sample_from_dict(value: Mapping) -> TrainingSample:
+def sample_from_dict(
+    value: Mapping,
+    outcome_labeled: Optional[bool] = None,
+) -> TrainingSample:
     position = Position.from_fen(str(value["fen"]))
+    labeled = (
+        bool(value.get("outcome_labeled", True))
+        if outcome_labeled is None
+        else bool(outcome_labeled)
+    )
     return TrainingSample(
         position,
         int(value["outcome"]),
@@ -130,11 +139,21 @@ def sample_from_dict(value: Mapping) -> TrainingSample:
         int(value["move_to"]),
         str(value["opening_id"]),
         str(value["game_id"]),
+        labeled,
     )
 
 
 def _packet_samples(packet: Mapping) -> Tuple[TrainingSample, ...]:
-    return tuple(sample_from_dict(value) for value in packet["samples"])
+    outcome_labeled = bool(
+        packet.get(
+            "outcome_labeled",
+            packet.get("winner") is not None,
+        )
+    )
+    return tuple(
+        sample_from_dict(value, outcome_labeled)
+        for value in packet["samples"]
+    )
 
 
 def _position_key(sample: TrainingSample) -> Tuple[Tuple[int, ...], int]:

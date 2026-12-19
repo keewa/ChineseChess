@@ -155,6 +155,11 @@ class ShardDataTests(unittest.TestCase):
         self.assertEqual(restored.position.fen(), original.position.fen())
         self.assertEqual(restored.outcome, -1)
         self.assertEqual(restored.search_score, -321)
+        self.assertTrue(restored.outcome_labeled)
+
+        unresolved = original._replace(outcome=0, outcome_labeled=False)
+        restored_unresolved = sample_from_dict(sample_to_dict(unresolved))
+        self.assertFalse(restored_unresolved.outcome_labeled)
 
     def test_framed_shard_ignores_only_an_incomplete_tail(self):
         with tempfile.TemporaryDirectory() as directory:
