@@ -70,7 +70,7 @@ PIECE_RADIUS = 25
 PIECE_SUPERSAMPLE = 4
 PIECE_SPRITE_PADDING = 4
 SELECTED_PIECE_SCALE = 1.22
-DEFAULT_SEARCH_DEPTH = 6
+DEFAULT_SEARCH_DEPTH = 8
 DEFAULT_TIME_LIMIT = 0
 MIN_SEARCH_DEPTH = 0
 MAX_SEARCH_DEPTH = 64
@@ -78,13 +78,16 @@ MIN_TIME_LIMIT = 0
 MAX_TIME_LIMIT = 60
 TIME_LIMIT_STEP = 1
 SEAT_TOP = 104
-SEAT_HEIGHT = 76
+SEAT_HEIGHT = 110
 SEAT_GAP = 8
 SEAT_BUTTON_HEIGHT = 27
+SEAT_EVALUATION_TOP = 76
 HISTORY_ROW_HEIGHT = 22
+HISTORY_MAX_VISIBLE_ROWS = 9
 INFO_DIVIDER_Y = 323
 INFO_HISTORY_TOP = 332
-INFO_FOOTER_BOTTOM_MARGIN = 48
+INFO_ANALYSIS_TOP = SEAT_TOP + SEAT_HEIGHT + 14
+INFO_FOOTER_BOTTOM_MARGIN = 60
 INFO_HISTORY_FOOTER_GAP = 5
 CALLOUT_FADE_IN_MS = 130
 CALLOUT_CHECK_FADE_OUT_MS = 400
@@ -129,11 +132,8 @@ HINT_RED = (206, 40, 44)
 HINT_DOT_RADIUS = 6
 HINT_DOT_ALPHA = 204
 HALO_WHITE = (255, 248, 232)
-SCORE_RED_BG = (240, 220, 216)
 SCORE_RED_TEXT = PANEL_RED_TEXT
-SCORE_BLACK_BG = PANEL_ELEVATED
 SCORE_BLACK_TEXT = TEXT
-SCORE_EVEN_BG = (224, 219, 211)
 APP_ICON_PATH = Path(__file__).resolve().parent.parent / "assets" / "app-icon.png"
 BRUSH_FONT_PATH = (
     Path(__file__).resolve().parent.parent
@@ -493,6 +493,7 @@ class _GameSnapshot(NamedTuple):
     notation: Tuple[ChineseMove, ...]
     last_move: Optional[Move]
     engine_info: Dict[str, object]
+    side_scores: Dict[int, Optional[int]]
     search_root_fen: str
     search_side: int
     search_traces: Tuple[SearchTrace, ...]
@@ -722,6 +723,10 @@ class ChessApp:
             RED: DEFAULT_SEARCH_DEPTH,
             BLACK: DEFAULT_SEARCH_DEPTH,
         }
+        self.side_scores: Dict[int, Optional[int]] = {
+            RED: None,
+            BLACK: None,
+        }
         self._engine_search_id: Optional[int] = None
         self._active_engine_side: Optional[int] = None
         self.board_flipped = False
@@ -933,6 +938,7 @@ class ChessApp:
     def _cancel_current_search(self) -> None:
         side = self._active_engine_side
         if side is not None:
+            self.side_scores[side] = None
             engine = self.engines.get(side)
             if engine is not None:
                 engine.cancel_search()
@@ -1346,6 +1352,7 @@ class ChessApp:
         self.last_move: Optional[Move] = None
         self.awaiting_engine = False
         self.engine_info: Dict[str, object] = {}
+        self.side_scores = {RED: None, BLACK: None}
         self.search_root_fen = START_FEN
         self.search_side = RED
         self.search_traces: List[SearchTrace] = []
@@ -1434,6 +1441,7 @@ class ChessApp:
         self.last_move = last_move
         self.awaiting_engine = False
         self.engine_info = {}
+        self.side_scores = {RED: None, BLACK: None}
         self.search_root_fen = position.fen()
         self.search_side = position.side
         self.search_traces = []
@@ -1460,6 +1468,25 @@ class ChessApp:
 
     def _restore_search_display(self, history: Sequence[str]) -> None:
         history_key = tuple(history)
+        side_scores: Dict[int, Optional[int]] = {RED: None, BLACK: None}
+        for side in (RED, BLACK):
+            for trace in reversed(self.search_traces):
+                prefix = trace.history_prefix
+                if (
+                    trace.side != side
+                    or len(prefix) > len(history_key)
+                    or history_key[: len(prefix)] != prefix
+                    or not trace.info_lines
+                ):
+                    continue
+                for line in reversed(trace.info_lines):
+                    score = _parse_info(line).get("score")
+                    if score is not None:
+                        side_scores[side] = int(score)
+                        break
+                if side_scores[side] is not None:
+                    break
+        self.side_scores = side_scores
         selected: Optional[SearchTrace] = None
         for trace in reversed(self.search_traces):
             if trace.info_lines and trace.history_prefix == history_key:
@@ -1584,6 +1611,7 @@ class ChessApp:
             tuple(self.history_notation),
             self.last_move,
             dict(self.engine_info),
+            dict(self.side_scores),
             self.search_root_fen,
             self.search_side,
             tuple(self.search_traces),
@@ -1641,6 +1669,7 @@ class ChessApp:
         )
         self.turn_started_at = None
         self.engine_info = dict(snapshot.engine_info)
+        self.side_scores = dict(snapshot.side_scores)
         self.search_traces = list(snapshot.search_traces)
         self.current_search_trace = None
         self.search_root_fen = snapshot.search_root_fen
@@ -1876,6 +1905,7 @@ class ChessApp:
         self.awaiting_engine = True
         self.status = ""
         self.engine_info = {}
+        self.side_scores[side] = None
         self.search_root_fen = self.position.fen()
         self.search_side = side
         self.current_search_trace = trace
@@ -1916,10 +1946,14 @@ class ChessApp:
             if event.kind == "info":
                 if self.current_search_trace is not None:
                     self.current_search_trace.info_lines.append(event.line)
-                self.engine_info = _engine_info_from_search_line(
+                info = _engine_info_from_search_line(
                     event.line,
                     self.search_root_fen,
                 )
+                self.engine_info = info
+                score = info.get("score")
+                if score is not None and self._active_engine_side is not None:
+                    self.side_scores[self._active_engine_side] = int(score)
             elif event.kind == "error":
                 self.status = event.line.replace("info string error: ", "")
             elif event.kind == "bestmove":
@@ -2024,6 +2058,7 @@ class ChessApp:
         if restart_needed:
             self._cancel_current_search()
         self.side_is_computer[side] = is_computer
+        self.side_scores[side] = None
         if self.position.side == side:
             self.selected = None
             self.selected_targets = []
@@ -2066,6 +2101,7 @@ class ChessApp:
             self.status = "切换评估失败：{}".format(exc)
             return
         self.nnue_model = model_path if mode == "nnue" else self.nnue_model
+        self.side_scores[side] = None
         if restart_search:
             self._cancel_current_search()
             self._maybe_start_computer_search()
@@ -2163,6 +2199,7 @@ class ChessApp:
             DEPTH_NUMBER_FONT_SIZE,
             scale=scale,
         )
+        self.evaluation_text_font = _font(18, bold=True, scale=scale)
         self.river_font = _font(30, bold=True, scale=scale)
         self.piece_highres_font = _font(
             32 * PIECE_SUPERSAMPLE,
@@ -3499,18 +3536,25 @@ class ChessApp:
         )
         self._draw_sound_control()
         self._draw_seat_cards()
-        abnormal_status = (
-            self.status
-            and not self.status.startswith("已载入")
+        visible_status = bool(
+            self.status and not self.status.startswith("已载入")
         )
-        if self.game_over or abnormal_status:
-            self._draw_status(192)
+        if self.game_over or visible_status:
+            prefix = (
+                "终局"
+                if self.game_over
+                else (
+                    None
+                    if self.status.startswith("开局库")
+                    else "异常"
+                )
+            )
+            self._draw_status(INFO_ANALYSIS_TOP, prefix)
         else:
-            self._draw_score(192)
             pv_cn = self.engine_info.get("pv_cn", ())
             self._draw_main_variation(
                 pv_cn,
-                230,
+                INFO_ANALYSIS_TOP,
                 2,
                 MAIN_VARIATION_MAX_MOVES,
             )
@@ -3624,51 +3668,110 @@ class ChessApp:
                 enabled=computer,
                 font=self.depth_number_font,
             )
+            if computer:
+                evaluation_center_y = (
+                    card.top
+                    + SEAT_EVALUATION_TOP
+                    + SEAT_BUTTON_HEIGHT / 2
+                )
+                evaluation_label = self.small_font.render(
+                    "评估",
+                    True,
+                    MUTED,
+                )
+                evaluation_ink = evaluation_label.get_bounding_rect()
+                self._blit(
+                    self.screen,
+                    evaluation_label,
+                    (
+                        card.left + 12,
+                        round(evaluation_center_y - evaluation_ink.centery),
+                    ),
+                )
+                presentation = self._seat_score_display(side)
+                if presentation is not None:
+                    text, color = presentation
+                    font = (
+                        self.evaluation_text_font
+                        if mate_distance(self.side_scores[side]) is not None
+                        else self.depth_number_font
+                    )
+                    evaluation = font.render(text, True, color)
+                    evaluation_ink = evaluation.get_bounding_rect()
+                    self._blit(
+                        self.screen,
+                        evaluation,
+                        (
+                            self.seat_mode_buttons[side]["human"].left,
+                            round(
+                                evaluation_center_y
+                                - evaluation_ink.centery
+                            ),
+                        ),
+                    )
 
-    def _draw_status(self, top: int) -> None:
+    def _draw_status(
+        self,
+        top: int,
+        prefix: Optional[str],
+    ) -> None:
         draw_ending = (
             self.game_over
             and self.rule_decision is not None
             and self.rule_decision.is_draw
         )
         color = RED_COLOR if self.game_over and not draw_ending else MUTED
-        surface = self.body_font.render(self.status, True, color)
         max_width = PANEL_RIGHT - 16 - PANEL_LEFT
-        if surface.get_width() > max_width:
-            surface = self.small_font.render(self.status, True, color)
-        self._blit(self.screen, surface, (PANEL_LEFT, top))
+        prefix_gap = 14
+        prefix_font = self.small_font
+        prefix_surface = (
+            prefix_font.render(prefix, True, MUTED)
+            if prefix is not None
+            else None
+        )
+        reason_font = self.body_font
+        text_surface = reason_font.render(self.status, True, color)
+        required_width = text_surface.get_width()
+        if prefix_surface is not None:
+            required_width += prefix_surface.get_width() + prefix_gap
+        if required_width > max_width:
+            reason_font = self.small_font
+            text_surface = reason_font.render(self.status, True, color)
+        text_x = PANEL_LEFT
+        if prefix_surface is not None:
+            prefix_y = (
+                top
+                + reason_font.get_ascent()
+                - prefix_font.get_ascent()
+            )
+            self._blit(
+                self.screen,
+                prefix_surface,
+                (PANEL_LEFT, prefix_y),
+            )
+            text_x += prefix_surface.get_width() + prefix_gap
+        self._blit(self.screen, text_surface, (text_x, top))
 
     def _red_score(self, score: int) -> int:
         return score if self.search_side == RED else -score
 
-    def _score_display(self) -> Tuple[str, int, Tuple[int, int, int], Tuple[int, int, int]]:
-        score = int(self.engine_info.get("score", 0))
-        red_score = self._red_score(score)
+    def _seat_score_display(
+        self,
+        side: int,
+    ) -> Optional[Tuple[str, Tuple[int, int, int]]]:
+        score = self.side_scores[side]
+        if score is None:
+            return None
         plies = mate_distance(score)
         if plies is not None:
-            if red_score > 0:
-                return "红方胜 · 还需{}着".format(plies), 1, SCORE_RED_BG, SCORE_RED_TEXT
-            return "黑方胜 · 还需{}着".format(plies), -1, SCORE_BLACK_BG, SCORE_BLACK_TEXT
-        if red_score > 0:
-            return "红方优势 +{}".format(red_score), 1, SCORE_RED_BG, SCORE_RED_TEXT
-        if red_score < 0:
-            return "红方劣势 {}".format(red_score), -1, SCORE_BLACK_BG, SCORE_BLACK_TEXT
-        return "均势 0", 0, SCORE_EVEN_BG, MUTED
-
-    def _draw_score(self, top: int) -> None:
-        badge = pygame.Rect(PANEL_LEFT + 88, top, 224, 30)
-        label = self.small_font.render("局面评估", True, MUTED)
-        self._blit(
-            self.screen,
-            label,
-            label.get_rect(midleft=(PANEL_LEFT, badge.centery)),
-        )
-        if not self.engine_info:
-            return
-        text, _, background, foreground = self._score_display()
-        self._draw_rect(self.screen, background, badge, border_radius=15)
-        surface = self.body_font.render(text, True, foreground)
-        self._blit_centered(self.screen, surface, badge.center)
+            if score > 0:
+                return "胜 · {}着".format(plies), SCORE_RED_TEXT
+            return "负 · {}着".format(plies), SCORE_BLACK_TEXT
+        if score > 0:
+            return "+{}".format(score), SCORE_RED_TEXT
+        if score < 0:
+            return str(score), SCORE_BLACK_TEXT
+        return "0", MUTED
 
     def _layout_notation(
         self,
@@ -3771,15 +3874,19 @@ class ChessApp:
 
         content_top = top + 24
         bottom_limit = self.undo_button.top - INFO_HISTORY_FOOTER_GAP
+        available_height = max(
+            HISTORY_ROW_HEIGHT,
+            bottom_limit - content_top,
+        )
+        visible_rows = min(
+            HISTORY_MAX_VISIBLE_ROWS,
+            max(1, available_height // HISTORY_ROW_HEIGHT),
+        )
         self.history_viewport = pygame.Rect(
             PANEL_LEFT,
             content_top,
             PANEL_RIGHT - 16 - PANEL_LEFT,
-            max(HISTORY_ROW_HEIGHT, bottom_limit - content_top),
-        )
-        visible_rows = max(
-            1,
-            self.history_viewport.height // HISTORY_ROW_HEIGHT,
+            visible_rows * HISTORY_ROW_HEIGHT,
         )
         self.history_visible_rows = visible_rows
         moves = self.history_notation
