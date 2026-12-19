@@ -102,6 +102,7 @@ DEBUG_CONTROL_NUMBER_FONT_SIZE = 24
 DEBUG_SUMMARY_SEPARATOR_Y = 558
 DEBUG_SUMMARY_LABEL_Y = 570
 DEBUG_SUMMARY_TEXT_Y = 594
+MAIN_VARIATION_MAX_MOVES = 10
 
 RED_PIECE_TEXT = ("帅", "仕", "相", "马", "车", "炮", "兵")
 BLACK_PIECE_TEXT = ("将", "士", "象", "马", "车", "炮", "卒")
@@ -383,6 +384,18 @@ def _parse_info(line: str) -> Dict[str, object]:
     return info
 
 
+def _engine_info_from_search_line(
+    line: str,
+    root_fen: str,
+) -> Dict[str, object]:
+    info = _parse_info(line)
+    raw_pv = info.get("pv", [])
+    if raw_pv:
+        root = Position.from_fen(root_fen)
+        info["pv_cn"] = translate_move_sequence(root, raw_pv)
+    return info
+
+
 def _copy_to_clipboard(text: str) -> bool:
     root = None
     try:
@@ -475,6 +488,7 @@ class _GameSnapshot(NamedTuple):
     notation: Tuple[ChineseMove, ...]
     last_move: Optional[Move]
     engine_info: Dict[str, object]
+    search_root_fen: str
     search_side: int
     search_traces: Tuple[SearchTrace, ...]
     status: str
@@ -1361,6 +1375,34 @@ class ChessApp:
         else:
             self._maybe_start_computer_search()
 
+    def _restore_search_display(self, history: Sequence[str]) -> None:
+        history_key = tuple(history)
+        selected: Optional[SearchTrace] = None
+        for trace in reversed(self.search_traces):
+            if trace.info_lines and trace.history_prefix == history_key:
+                selected = trace
+                break
+        if selected is None:
+            for trace in reversed(self.search_traces):
+                if (
+                    trace.info_lines
+                    and trace.best_move not in (None, "none")
+                    and trace.history_prefix + (trace.best_move,) == history_key
+                ):
+                    selected = trace
+                    break
+        if selected is None:
+            self.engine_info = {}
+            self.search_root_fen = self.position.fen()
+            self.search_side = self.position.side
+            return
+        self.engine_info = _engine_info_from_search_line(
+            selected.info_lines[-1],
+            selected.root_fen,
+        )
+        self.search_root_fen = selected.root_fen
+        self.search_side = selected.side
+
     def undo_move(self) -> None:
         if not self.history:
             return
@@ -1431,6 +1473,7 @@ class ChessApp:
             for trace in self.search_traces
             if history_tuple[: len(trace.history_prefix)] == trace.history_prefix
         ]
+        self._restore_search_display(history_tuple)
         self.copy_button_text = "复制诊断"
         self.status = ""
         self._reset_history_view()
@@ -1449,6 +1492,7 @@ class ChessApp:
             tuple(self.history_notation),
             self.last_move,
             dict(self.engine_info),
+            self.search_root_fen,
             self.search_side,
             tuple(self.search_traces),
             self.status,
@@ -1483,7 +1527,7 @@ class ChessApp:
         self.engine_info = dict(snapshot.engine_info)
         self.search_traces = list(snapshot.search_traces)
         self.current_search_trace = None
-        self.search_root_fen = self.position.fen()
+        self.search_root_fen = snapshot.search_root_fen
         self.search_side = snapshot.search_side
         self.copy_button_text = "复制诊断"
         self.awaiting_engine = False
@@ -1746,12 +1790,10 @@ class ChessApp:
             if event.kind == "info":
                 if self.current_search_trace is not None:
                     self.current_search_trace.info_lines.append(event.line)
-                info = _parse_info(event.line)
-                raw_pv = info.get("pv", [])
-                if raw_pv:
-                    root = Position.from_fen(self.search_root_fen)
-                    info["pv_cn"] = translate_move_sequence(root, raw_pv)
-                self.engine_info = info
+                self.engine_info = _engine_info_from_search_line(
+                    event.line,
+                    self.search_root_fen,
+                )
             elif event.kind == "error":
                 self.status = event.line.replace("info string error: ", "")
             elif event.kind == "bestmove":
@@ -3305,7 +3347,12 @@ class ChessApp:
         else:
             self._draw_score(192)
             pv_cn = self.engine_info.get("pv_cn", ())
-            self._draw_main_variation(pv_cn, 230, 2, 8)
+            self._draw_main_variation(
+                pv_cn,
+                230,
+                2,
+                MAIN_VARIATION_MAX_MOVES,
+            )
         self._draw_line(
             self.screen,
             PANEL_BORDER,
@@ -3440,12 +3487,14 @@ class ChessApp:
         self,
         moves: Sequence[ChineseMove],
         highlight_first: bool = False,
+        font: Optional[_ScaledFont] = None,
     ) -> List[List[Tuple[int, ChineseMove, int]]]:
         available_width = PANEL_RIGHT - 16 - PANEL_LEFT
+        font = self.body_font if font is None else font
         lines: List[List[Tuple[int, ChineseMove, int]]] = [[]]
         used_width = 0
         for index, move in enumerate(moves):
-            token_width = self.body_font.size(move.text)[0]
+            token_width = font.size(move.text)[0]
             if highlight_first and index == 0:
                 token_width += 12
             needed = token_width if not lines[-1] else 15 + token_width
@@ -3473,25 +3522,22 @@ class ChessApp:
             return 0
 
         displayed_moves = moves[:max_moves]
-        all_lines = self._layout_notation(displayed_moves, highlight_first=True)
-        truncated = len(moves) > max_moves or len(all_lines) > max_lines
+        all_lines = self._layout_notation(
+            displayed_moves,
+            highlight_first=True,
+            font=self.small_font,
+        )
         visible_lines = [list(line) for line in all_lines[:max_lines]]
-        if truncated:
-            ellipsis_width = self.small_font.size("…")[0]
-            used_width = sum(token[2] for token in visible_lines[-1])
-            used_width += max(0, len(visible_lines[-1]) - 1) * 15
-            if used_width + 15 + ellipsis_width > PANEL_RIGHT - 16 - PANEL_LEFT:
-                visible_lines[-1].pop()
 
         for row, line in enumerate(visible_lines):
             x = PANEL_LEFT
             y = top + 31 + row * 29
             for index, move, token_width in line:
-                surface = self.body_font.render(move.text, True, TEXT)
+                surface = self.small_font.render(move.text, True, TEXT)
                 text_width = surface.get_width()
                 if index == 0:
                     foreground = (255, 255, 255)
-                    highlighted = self.body_font.render(
+                    highlighted = self.small_font.render(
                         move.text,
                         True,
                         foreground,
@@ -3518,15 +3564,9 @@ class ChessApp:
                     )
                 else:
                     color = PANEL_RED_TEXT if move.side == RED else TEXT
-                    rendered = self.body_font.render(move.text, True, color)
+                    rendered = self.small_font.render(move.text, True, color)
                     self._blit(self.screen, rendered, (x, y))
                 x += token_width + 15
-            if truncated and row == len(visible_lines) - 1:
-                self._blit(
-                    self.screen,
-                    self.small_font.render("…", True, MUTED),
-                    (x, y + 4),
-                )
         return len(visible_lines)
 
     def _current_round_number(self) -> int:

@@ -954,6 +954,93 @@ class GuiTests(unittest.TestCase):
         finally:
             app.engine.close()
 
+    def test_undo_and_redo_restore_search_evaluation_and_variation(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            first_search = engine.search_calls
+            engine.events = [
+                EngineEvent(
+                    "info",
+                    "info depth 2 score -18 nodes 200 time 4 pv b7b0",
+                    first_search,
+                ),
+                EngineEvent(
+                    "bestmove",
+                    "bestmove b7b0",
+                    first_search,
+                ),
+            ]
+            app.process_engine_events()
+            first_score = app._score_display()[0]
+            first_variation = tuple(
+                move.text
+                for move in app.engine_info.get("pv_cn", ())
+            )
+
+            app.handle_square_click(2, 1)
+            app.handle_square_click(6, 1)
+            second_search = engine.search_calls
+            engine.events = [
+                EngineEvent(
+                    "info",
+                    "info depth 3 score -25 nodes 320 time 7 pv b9c7",
+                    second_search,
+                ),
+                EngineEvent(
+                    "bestmove",
+                    "bestmove b9c7",
+                    second_search,
+                ),
+            ]
+            app.process_engine_events()
+            second_score = app._score_display()[0]
+            second_variation = tuple(
+                move.text
+                for move in app.engine_info.get("pv_cn", ())
+            )
+            full_history = list(app.history)
+
+            app.undo_move()
+            self.assertEqual(app.history, full_history[:2])
+            self.assertEqual(app._score_display()[0], first_score)
+            self.assertEqual(
+                tuple(
+                    move.text
+                    for move in app.engine_info.get("pv_cn", ())
+                ),
+                first_variation,
+            )
+
+            app.undo_move()
+            self.assertEqual(app.history, [])
+
+            app.redo_move()
+            self.assertEqual(app.history, full_history[:2])
+            self.assertEqual(app._score_display()[0], first_score)
+            self.assertEqual(
+                tuple(
+                    move.text
+                    for move in app.engine_info.get("pv_cn", ())
+                ),
+                first_variation,
+            )
+
+            app.redo_move()
+            self.assertEqual(app.history, full_history)
+            self.assertEqual(app._score_display()[0], second_score)
+            self.assertEqual(
+                tuple(
+                    move.text
+                    for move in app.engine_info.get("pv_cn", ())
+                ),
+                second_variation,
+            )
+        finally:
+            app.engine.close()
+
     def test_redo_replays_each_restored_move_then_clears(self):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
@@ -1713,7 +1800,6 @@ class GuiTests(unittest.TestCase):
             )
         finally:
             app.engine.close()
-
 
 if __name__ == "__main__":
     unittest.main()
