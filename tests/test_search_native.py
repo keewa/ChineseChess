@@ -31,7 +31,7 @@ class SearchBackendFallbackTests(unittest.TestCase):
         self.assertEqual(result, expected)
         self.assertEqual([item.depth for item in observed], [1, 2])
 
-    def test_auto_falls_back_for_nnue_evaluator(self):
+    def test_auto_supports_nnue_evaluator(self):
         position = Position.from_fen(START_FEN)
         evaluator = NNUEEvaluator(NNUEModel.random(17))
         result = search(position, 2, evaluator=evaluator, backend="auto")
@@ -157,15 +157,114 @@ class NativeSearchParityTests(unittest.TestCase):
         self.assertEqual(result, expected)
         self.assertEqual([item.depth for item in observed], [1, 2])
 
-    def test_explicit_native_rejects_nnue_until_supported(self):
+    def test_explicit_native_supports_nnue_evaluator(self):
         position = Position.from_fen(START_FEN)
-        with self.assertRaises(RuntimeError):
-            search(
-                position,
-                1,
-                evaluator=NNUEEvaluator(NNUEModel.random(1)),
-                backend="native",
+        evaluator = NNUEEvaluator(NNUEModel.random(1))
+        actual = search(
+            position,
+            2,
+            evaluator=evaluator,
+            backend="native",
+        )
+        expected = search(
+            position,
+            2,
+            evaluator=evaluator,
+            backend="python",
+        )
+
+        self.assertEqual(actual, expected)
+
+
+@unittest.skipUnless(
+    native_search_available(),
+    "optional native search extension is not built",
+)
+class NativeNNUEAlignmentTests(unittest.TestCase):
+    WIDTHS = (
+        (128, 16, 32),
+        (256, 16, 32),
+        (512, 16, 32),
+        (128, 32, 64),
+    )
+
+    def native_arguments(self, model):
+        from numpy import ascontiguousarray, float32
+        from chinese_chess.nnue.model import PARAMETER_NAMES
+
+        buffers = tuple(
+            ascontiguousarray(getattr(model, name), dtype=float32).reshape(-1)
+            for name in PARAMETER_NAMES
+        )
+        return (
+            model.feature_width,
+            model.hidden1_width,
+            model.hidden2_width,
+        ) + buffers
+
+    def test_static_evaluation_matches_python_across_model_widths(self):
+        from chinese_chess import _search_native
+
+        positions = [
+            Position.from_fen(START_FEN),
+            Position.from_fen(BENCHMARK_CASES[0].fen),
+            Position.from_fen(BENCHMARK_CASES[2].fen),
+        ]
+        for feature_width, hidden1_width, hidden2_width in self.WIDTHS:
+            with self.subTest(
+                widths=(feature_width, hidden1_width, hidden2_width)
+            ):
+                model = NNUEModel.random(
+                    seed=feature_width + hidden1_width,
+                    feature_width=feature_width,
+                    hidden1_width=hidden1_width,
+                    hidden2_width=hidden2_width,
+                )
+                evaluator = NNUEEvaluator(model)
+                arguments = self.native_arguments(model)
+                for position in positions:
+                    expected = evaluator.new_context(position).score_for_side(
+                        position
+                    )
+                    actual = _search_native.evaluate_native(
+                        position,
+                        arguments,
+                    )
+                    self.assertLessEqual(abs(actual - expected), 1)
+
+    def test_search_results_match_python_with_nnue(self):
+        positions = [
+            Position.from_fen(START_FEN),
+            Position.from_fen(BENCHMARK_CASES[0].fen),
+            Position.from_fen(BENCHMARK_CASES[2].fen),
+        ]
+        for feature_width, hidden1_width, hidden2_width in self.WIDTHS:
+            evaluator = NNUEEvaluator(
+                NNUEModel.random(
+                    seed=feature_width + hidden2_width,
+                    feature_width=feature_width,
+                    hidden1_width=hidden1_width,
+                    hidden2_width=hidden2_width,
+                )
             )
+            for position in positions:
+                with self.subTest(
+                    widths=(feature_width, hidden1_width, hidden2_width),
+                    fen=position.fen,
+                ):
+                    expected = search(
+                        position,
+                        2,
+                        evaluator=evaluator,
+                        backend="python",
+                    )
+                    actual = search(
+                        position,
+                        2,
+                        evaluator=evaluator,
+                        backend="native",
+                    )
+                    self.assertEqual(actual, expected)
 
 
 if __name__ == "__main__":

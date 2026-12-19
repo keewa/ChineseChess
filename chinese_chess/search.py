@@ -7,6 +7,8 @@ import time
 from functools import lru_cache
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
+import numpy as np
+
 from .evaluation import (
     BASELINE_EVALUATOR,
     PIECE_VALUES,
@@ -15,6 +17,8 @@ from .evaluation import (
     evaluate_for_side,
 )
 from .layout import CANNON, HORSE, PIECES_PER_SIDE, ROOK, SQUARE_COUNT
+from .nnue import NNUEEvaluator
+from .nnue.model import PARAMETER_NAMES
 from .position import Move, Position, START_FEN
 from .rules import (
     RULE_CRITICAL_PLIES,
@@ -809,9 +813,24 @@ def _native_unsupported_reason(
     *,
     evaluator: Evaluator,
 ) -> Optional[str]:
-    if evaluator is not BASELINE_EVALUATOR:
-        return "non-baseline evaluators"
-    return None
+    if evaluator is BASELINE_EVALUATOR or isinstance(evaluator, NNUEEvaluator):
+        return None
+    return "non-baseline evaluators"
+
+
+def _native_nnue_arguments(evaluator: Evaluator) -> Optional[Tuple]:
+    if not isinstance(evaluator, NNUEEvaluator):
+        return None
+    model = evaluator.model
+    buffers = tuple(
+        np.ascontiguousarray(getattr(model, name), dtype=np.float32).reshape(-1)
+        for name in PARAMETER_NAMES
+    )
+    return (
+        model.feature_width,
+        model.hidden1_width,
+        model.hidden2_width,
+    ) + buffers
 
 
 def native_search_available() -> bool:
@@ -887,6 +906,7 @@ def search(
         deadline,
         stop_requested,
         native_callback,
+        nnue_model=_native_nnue_arguments(evaluator),
     )
     iterations = tuple(
         IterationInfo(depth, score, nodes, tuple(variation))

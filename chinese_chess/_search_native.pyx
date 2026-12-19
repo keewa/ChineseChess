@@ -2,6 +2,8 @@
 
 from libc.stdint cimport int8_t, int16_t, int32_t, int64_t, uint8_t, uint32_t, uint64_t
 from libc.stdlib cimport calloc, free
+from libc.math cimport nearbyint
+from libc.string cimport memset
 from cpython.ref cimport PyObject
 
 from .position import Move
@@ -93,6 +95,7 @@ cdef enum:
     OCC_DELETED = 2
     NO_MOVE = -1
     NO_SQUARE = -1
+    NNUE_SCORE_LIMIT = 30_000
 
 
 cdef uint64_t KING_TARGETS[2][SQUARE_COUNT][2]
@@ -121,6 +124,23 @@ cdef uint64_t ZOBRIST_PIECE[PIECE_TYPE_COUNT][SQUARE_COUNT]
 cdef uint64_t ZOBRIST_SIDE = 0
 
 
+ctypedef struct NNUEState:
+    int feature_width
+    int input_width
+    int hidden1_width
+    int hidden2_width
+    const float* feature_weights
+    const float* hidden1_weights
+    const float* hidden1_bias
+    const float* hidden2_weights
+    const float* hidden2_bias
+    const float* output_weights
+    const float* output_bias
+    float* accumulators
+    float* hidden1
+    float* hidden2
+
+
 ctypedef struct Board:
     uint64_t pieces[PIECE_TYPE_COUNT][2]
     uint64_t color_mask[2][2]
@@ -129,6 +149,7 @@ ctypedef struct Board:
     int32_t halfmove_clock
     int32_t fullmove_number
     int8_t side
+    NNUEState* nnue
 
 
 ctypedef struct Undo:
@@ -176,6 +197,7 @@ ctypedef struct TTEntry:
 ctypedef struct Search:
     Board board
     RuleState rule
+    NNUEState nnue
     int64_t nodes
     int64_t node_limit
     double deadline
@@ -1020,6 +1042,151 @@ cdef int generate_moves(
     return count
 
 
+cdef inline void nnue_add_piece(
+    NNUEState* nnue,
+    int piece,
+    int square_index,
+    float direction,
+) noexcept nogil:
+    cdef int color = piece // PIECES_PER_SIDE
+    cdef int piece_type = piece % PIECES_PER_SIDE
+    cdef int width = nnue.feature_width
+    cdef int red_local_piece = piece_type if color == RED else PIECES_PER_SIDE + piece_type
+    cdef int black_local_piece = piece_type if color == BLACK else PIECES_PER_SIDE + piece_type
+    cdef int red_row = red_local_piece * SQUARE_COUNT + square_index
+    cdef int black_row = (
+        black_local_piece * SQUARE_COUNT + (SQUARE_COUNT - 1 - square_index)
+    )
+    cdef const float* red_weights = nnue.feature_weights + red_row * width
+    cdef const float* black_weights = nnue.feature_weights + black_row * width
+    cdef float* red_accumulator = nnue.accumulators
+    cdef float* black_accumulator = nnue.accumulators + width
+    cdef int index
+    for index in range(width):
+        red_accumulator[index] += direction * red_weights[index]
+        black_accumulator[index] += direction * black_weights[index]
+
+
+cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
+    cdef int piece
+    cdef int word
+    cdef int square_index
+    cdef uint64_t mask
+    memset(nnue.accumulators, 0, 2 * nnue.feature_width * sizeof(float))
+    for piece in range(PIECE_TYPE_COUNT):
+        for word in range(2):
+            mask = board.pieces[piece][word]
+            while mask:
+                square_index = cc_ctz64(mask) + word * 64
+                if square_index < SQUARE_COUNT:
+                    nnue_add_piece(nnue, piece, square_index, 1.0)
+                mask &= mask - 1
+
+
+cdef float nnue_forward(NNUEState* nnue, int side) noexcept nogil:
+    cdef int width = nnue.feature_width
+    cdef int hidden1_width = nnue.hidden1_width
+    cdef int hidden2_width = nnue.hidden2_width
+    cdef const float* first = nnue.accumulators
+    cdef const float* second = nnue.accumulators + width
+    cdef int index
+    cdef int output_index
+    cdef float input_value
+    cdef float total
+    if side == BLACK:
+        first = nnue.accumulators + width
+        second = nnue.accumulators
+    for output_index in range(hidden1_width):
+        nnue.hidden1[output_index] = nnue.hidden1_bias[output_index]
+    for index in range(width):
+        input_value = first[index]
+        for output_index in range(hidden1_width):
+            nnue.hidden1[output_index] += (
+                input_value
+                * nnue.hidden1_weights[index * hidden1_width + output_index]
+            )
+    for index in range(width):
+        input_value = second[index]
+        for output_index in range(hidden1_width):
+            nnue.hidden1[output_index] += (
+                input_value
+                * nnue.hidden1_weights[
+                    (width + index) * hidden1_width + output_index
+                ]
+            )
+    for output_index in range(hidden1_width):
+        if nnue.hidden1[output_index] < 0.0:
+            nnue.hidden1[output_index] = 0.0
+    for output_index in range(hidden2_width):
+        nnue.hidden2[output_index] = nnue.hidden2_bias[output_index]
+    for index in range(hidden1_width):
+        input_value = nnue.hidden1[index]
+        for output_index in range(hidden2_width):
+            nnue.hidden2[output_index] += (
+                input_value
+                * nnue.hidden2_weights[index * hidden2_width + output_index]
+            )
+    for output_index in range(hidden2_width):
+        if nnue.hidden2[output_index] < 0.0:
+            nnue.hidden2[output_index] = 0.0
+    total = nnue.output_bias[0]
+    for index in range(hidden2_width):
+        total += nnue.hidden2[index] * nnue.output_weights[index]
+    return total
+
+
+cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
+    cdef int feature_width = <int>nnue_model[0]
+    cdef int hidden1_width = <int>nnue_model[1]
+    cdef int hidden2_width = <int>nnue_model[2]
+    cdef const float[::1] feature_buffer
+    cdef const float[::1] hidden1_weights_buffer
+    cdef const float[::1] hidden1_bias_buffer
+    cdef const float[::1] hidden2_weights_buffer
+    cdef const float[::1] hidden2_bias_buffer
+    cdef const float[::1] output_weights_buffer
+    cdef const float[::1] output_bias_buffer
+    if feature_width < 1 or hidden1_width < 1 or hidden2_width < 1:
+        raise ValueError("NNUE widths must be positive")
+    feature_buffer = nnue_model[3]
+    hidden1_weights_buffer = nnue_model[4]
+    hidden1_bias_buffer = nnue_model[5]
+    hidden2_weights_buffer = nnue_model[6]
+    hidden2_bias_buffer = nnue_model[7]
+    output_weights_buffer = nnue_model[8]
+    output_bias_buffer = nnue_model[9]
+    if (
+        len(feature_buffer) != PIECE_TYPE_COUNT * SQUARE_COUNT * feature_width
+        or len(hidden1_weights_buffer) != 2 * feature_width * hidden1_width
+        or len(hidden1_bias_buffer) != hidden1_width
+        or len(hidden2_weights_buffer) != hidden1_width * hidden2_width
+        or len(hidden2_bias_buffer) != hidden2_width
+        or len(output_weights_buffer) != hidden2_width
+        or len(output_bias_buffer) != 1
+    ):
+        raise ValueError("NNUE weight buffers do not match model widths")
+    nnue.feature_width = feature_width
+    nnue.input_width = 2 * feature_width
+    nnue.hidden1_width = hidden1_width
+    nnue.hidden2_width = hidden2_width
+    nnue.feature_weights = &feature_buffer[0]
+    nnue.hidden1_weights = &hidden1_weights_buffer[0]
+    nnue.hidden1_bias = &hidden1_bias_buffer[0]
+    nnue.hidden2_weights = &hidden2_weights_buffer[0]
+    nnue.hidden2_bias = &hidden2_bias_buffer[0]
+    nnue.output_weights = &output_weights_buffer[0]
+    nnue.output_bias = &output_bias_buffer[0]
+    nnue.accumulators = <float*>calloc(2 * feature_width, sizeof(float))
+    nnue.hidden1 = <float*>calloc(hidden1_width, sizeof(float))
+    nnue.hidden2 = <float*>calloc(hidden2_width, sizeof(float))
+    if (
+        nnue.accumulators == NULL
+        or nnue.hidden1 == NULL
+        or nnue.hidden2 == NULL
+    ):
+        raise MemoryError()
+
+
 cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogil:
     cdef int piece = move_piece(move)
     cdef int from_square = move_from(move)
@@ -1037,6 +1204,11 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
     undo.fullmove_number = board.fullmove_number
     undo.hash = board.hash
 
+    if board.nnue != NULL:
+        if captured >= 0:
+            nnue_add_piece(board.nnue, captured, to_square, -1.0)
+        nnue_add_piece(board.nnue, piece, from_square, -1.0)
+        nnue_add_piece(board.nnue, piece, to_square, 1.0)
     if captured >= 0:
         board.pieces[captured][to_word] &= ~to_bit
         board.color_mask[moving_color ^ 1][to_word] &= ~to_bit
@@ -1072,6 +1244,11 @@ cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
     cdef int to_word = to_square >> 6
     cdef uint64_t from_bit = <uint64_t>1 << (from_square & 63)
     cdef uint64_t to_bit = <uint64_t>1 << (to_square & 63)
+    if board.nnue != NULL:
+        nnue_add_piece(board.nnue, piece, to_square, -1.0)
+        nnue_add_piece(board.nnue, piece, from_square, 1.0)
+        if captured >= 0:
+            nnue_add_piece(board.nnue, captured, to_square, 1.0)
     board.pieces[piece][to_word] &= ~to_bit
     board.pieces[piece][from_word] |= from_bit
     board.square_piece[from_square] = piece
@@ -1114,6 +1291,16 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
     cdef int square_index
     cdef uint64_t mask
     cdef int32_t total = 0
+    cdef float score
+    cdef double rounded
+    if board.nnue != NULL:
+        score = nnue_forward(board.nnue, board.side)
+        rounded = nearbyint(<double>score)
+        if rounded > NNUE_SCORE_LIMIT:
+            return NNUE_SCORE_LIMIT
+        if rounded < -NNUE_SCORE_LIMIT:
+            return -NNUE_SCORE_LIMIT
+        return <int32_t>rounded
     for piece in range(PIECE_TYPE_COUNT):
         for word in range(2):
             mask = board.pieces[piece][word]
@@ -1849,6 +2036,7 @@ def search_native(
     object deadline=None,
     object stop_requested=None,
     object on_iteration=None,
+    object nnue_model=None,
 ):
     cdef Search* search = <Search*>calloc(1, sizeof(Search))
     cdef int index
@@ -1893,6 +2081,10 @@ def search_native(
 
     try:
         initialize_board(&search.board, position)
+        if nnue_model is not None:
+            nnue_configure(&search.nnue, nnue_model)
+            search.board.nnue = &search.nnue
+            nnue_refresh(&search.nnue, &search.board)
         search.node_limit = <int64_t>node_limit if node_limit is not None else -1
         search.has_deadline = deadline is not None
         search.deadline = <double>deadline if deadline is not None else 0.0
@@ -2005,7 +2197,38 @@ def search_native(
         free(search.tt_depth)
         free(search.tt_meta)
         free(search.tt_recapture)
+        free(search.nnue.accumulators)
+        free(search.nnue.hidden1)
+        free(search.nnue.hidden2)
         free(search)
+
+
+def evaluate_native(object position, object nnue_model):
+    cdef NNUEState* nnue = <NNUEState*>calloc(1, sizeof(NNUEState))
+    cdef Board* board = <Board*>calloc(1, sizeof(Board))
+    cdef float raw
+    cdef double rounded
+    if nnue == NULL or board == NULL:
+        free(nnue)
+        free(board)
+        raise MemoryError()
+    try:
+        initialize_board(board, position)
+        nnue_configure(nnue, nnue_model)
+        nnue_refresh(nnue, board)
+        raw = nnue_forward(nnue, board.side)
+        rounded = nearbyint(<double>raw)
+        if rounded > NNUE_SCORE_LIMIT:
+            return NNUE_SCORE_LIMIT
+        if rounded < -NNUE_SCORE_LIMIT:
+            return -NNUE_SCORE_LIMIT
+        return <int32_t>rounded
+    finally:
+        free(nnue.accumulators)
+        free(nnue.hidden1)
+        free(nnue.hidden2)
+        free(board)
+        free(nnue)
 
 
 _initialize_tables()
