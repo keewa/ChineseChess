@@ -1507,6 +1507,23 @@ class ChessApp:
             return
         snapshot = self.redo_stack.pop()
         base_position = Position.from_fen(self.position.fen())
+        probe = Position.from_fen(base_position.fen())
+        for step in snapshot.redo_steps:
+            move = next(
+                (
+                    candidate
+                    for candidate in probe.legal_moves()
+                    if candidate.coordinate() == step.move.coordinate()
+                ),
+                None,
+            )
+            if move is None or move != step.move:
+                self.redo_stack.clear()
+                return
+            probe.push(step.move)
+        if probe.fen() != snapshot.position_fen:
+            self.redo_stack.clear()
+            return
         self._clear_board_callout()
         self._clear_capture_effects()
         self._clear_replay_motion()
@@ -1844,6 +1861,7 @@ class ChessApp:
             self.status = "引擎返回了非法着法：{}".format(coordinate)
             return
 
+        self.redo_stack.clear()
         before_position = Position.from_fen(self.position.fen())
         captured_piece = self.position.piece_at(move.to_square)
         notation = translate_move(self.position, coordinate)

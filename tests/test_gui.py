@@ -779,6 +779,43 @@ class GuiTests(unittest.TestCase):
         finally:
             app.engine.close()
 
+    def test_computer_move_after_undo_cancels_stale_redo(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            app.opening_book_enabled = False
+            app.handle_square_click(3, 4)
+            app.handle_square_click(4, 4)
+            engine.events = [
+                EngineEvent(
+                    "bestmove",
+                    "bestmove b7b0",
+                    engine.search_calls,
+                )
+            ]
+            app.process_engine_events()
+            self.assertEqual(app.history, ["e3e4", "b7b0"])
+
+            app.undo_move()
+            self.assertEqual(app.history, [])
+
+            app.set_side_controller(BLACK, False)
+            app.set_side_controller(RED, True)
+            engine.events = [
+                EngineEvent(
+                    "bestmove",
+                    "bestmove e3e4",
+                    engine.search_calls,
+                )
+            ]
+            app.process_engine_events()
+            self.assertEqual(app.history, ["e3e4"])
+
+            app.redo_move()
+            self.assertEqual(app.history, ["e3e4"])
+        finally:
+            app.engine.close()
+
     def test_unfinished_round_undo_removes_only_its_red_move(self):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
