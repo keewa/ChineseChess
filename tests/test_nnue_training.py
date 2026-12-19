@@ -177,6 +177,68 @@ class NNUETrainingTests(unittest.TestCase):
             self.assertAlmostEqual(loss, expected_loss)
             self.assertAlmostEqual(gradient, expected_gradient)
 
+    def test_draw_soft_target_uses_labeled_draws_only(self):
+        score = 400.0
+        margin = score / 400.0
+        expected_loss = 0.5 * (
+            np.logaddexp(0.0, -margin)
+            + np.logaddexp(0.0, margin)
+        )
+        probability = 1.0 / (1.0 + np.exp(-margin))
+        expected_gradient = (probability - 0.5) / 400.0
+
+        loss, gradient = loss_and_output_gradient(
+            score,
+            0,
+            1_000_000,
+            outcome_loss_weight=1.0,
+            draw_loss_weight=1.0,
+            outcome_labeled=True,
+        )
+        self.assertAlmostEqual(loss, expected_loss)
+        self.assertAlmostEqual(gradient, expected_gradient)
+
+        unresolved_loss, unresolved_gradient = loss_and_output_gradient(
+            score,
+            0,
+            1_000_000,
+            outcome_loss_weight=1.0,
+            draw_loss_weight=1.0,
+            outcome_labeled=False,
+        )
+        self.assertEqual(unresolved_loss, 0.0)
+        self.assertEqual(unresolved_gradient, 0.0)
+
+        disabled_loss, disabled_gradient = loss_and_output_gradient(
+            score,
+            0,
+            1_000_000,
+            outcome_loss_weight=1.0,
+            draw_loss_weight=0.0,
+            outcome_labeled=True,
+        )
+        self.assertEqual(disabled_loss, 0.0)
+        self.assertEqual(disabled_gradient, 0.0)
+
+    def test_draw_loss_is_in_validation_metrics_only_for_labeled_draws(self):
+        model = NNUEModel.random(23)
+        draw = training_sample(1_000_000, 0)
+        unresolved = training_sample(1_000_000, 0)._replace(
+            outcome_labeled=False
+        )
+        metrics = evaluate_samples(
+            model,
+            [draw, unresolved],
+            outcome_loss_weight=1.0,
+            draw_loss_weight=1.0,
+        )
+        self.assertEqual(metrics["draw_samples"], 1)
+        self.assertIsNotNone(metrics["draw_loss"])
+        self.assertAlmostEqual(
+            metrics["total_loss"],
+            metrics["draw_loss"] * 0.5,
+        )
+
     def test_early_stopping_keeps_the_best_epoch_immediately(self):
         train_sample = training_sample(300, 1)
         conflicting_validation = training_sample(-300, -1)
