@@ -23,7 +23,8 @@ class DiagnosticReportTests(unittest.TestCase):
             position,
             ["e3e4"],
             [ChineseMove("兵五进一", 0)],
-            search_depth=5,
+            red_search_depth=5,
+            black_search_depth=3,
             time_limit=1.5,
             traces=[trace],
             rule_set="simplified_anti_repetition_v1",
@@ -34,7 +35,8 @@ class DiagnosticReportTests(unittest.TestCase):
         self.assertIn("fen: {}".format(position.fen()), report)
         self.assertIn("position startpos moves e3e4", report)
         self.assertIn("  1. red e3e4 兵五进一", report)
-        self.assertIn("  max_depth: 5", report)
+        self.assertIn("  red_max_depth: 5", report)
+        self.assertIn("  black_max_depth: 3", report)
         self.assertIn("  move_time_limit_seconds: 1.5", report)
         self.assertIn("    after_moves: 0", report)
         self.assertIn("    root_fen: {}".format(position.fen()), report)
@@ -55,7 +57,8 @@ class DiagnosticReportTests(unittest.TestCase):
             position,
             [],
             [],
-            search_depth=4,
+            red_search_depth=4,
+            black_search_depth=4,
             time_limit=0.0,
             traces=[],
             current_trace=trace,

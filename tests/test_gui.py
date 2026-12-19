@@ -12,6 +12,8 @@ import pygame
 
 from chinese_chess.gui import (
     APP_ICON_PATH,
+    DEBUG_PANEL_LEFT,
+    DEBUG_PANEL_RIGHT,
     DEFAULT_SEARCH_DEPTH,
     INFO_DIVIDER_Y,
     INFO_HISTORY_TOP,
@@ -21,6 +23,7 @@ from chinese_chess.gui import (
     MIN_TIME_LIMIT,
     PANEL_BORDER,
     PANEL_LEFT,
+    PANEL_RIGHT,
     ChessApp,
     _screen_to_square,
     _square_center,
@@ -617,36 +620,56 @@ class GuiTests(unittest.TestCase):
         finally:
             app.engine.close()
 
-    def test_depth_control_clamps_and_search_uses_selected_depth(self):
+    def test_side_depths_are_independent_and_search_uses_each_depth(self):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
         try:
-            app.search_depth = MAX_SEARCH_DEPTH - 1
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.depth_plus_button.center,
-                )
-            )
-            self.assertEqual(app.search_depth, MAX_SEARCH_DEPTH)
+            app.opening_book_enabled = False
+            app.set_side_depth(RED, MAX_SEARCH_DEPTH - 1)
+            app._adjust_side_depth(RED, 1)
+            self.assertEqual(app.search_depths[RED], MAX_SEARCH_DEPTH)
+            app.set_side_depth(BLACK, 3)
+            self.assertEqual(app.search_depths[RED], MAX_SEARCH_DEPTH)
+            self.assertEqual(app.search_depths[BLACK], 3)
 
             app.reset_game()
-            self.assertEqual(app.search_depth, MAX_SEARCH_DEPTH)
-            app.handle_square_click(3, 4)
-            app.handle_square_click(4, 4)
-            self.assertEqual(engine.started[-1], (("e3e4",), MAX_SEARCH_DEPTH, None))
+            self.assertEqual(app.search_depths[RED], MAX_SEARCH_DEPTH)
+            self.assertEqual(app.search_depths[BLACK], 3)
 
-            app.search_depth = 1
-            app.time_limit = 1.0
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.depth_minus_button.center,
+            app.set_side_controller(RED, True)
+            self.assertEqual(
+                engine.started[-1],
+                ((), MAX_SEARCH_DEPTH, None),
+            )
+            app._apply_engine_bestmove(
+                EngineEvent(
+                    "bestmove",
+                    "bestmove e3e4",
+                    engine.search_calls,
                 )
             )
-            self.assertEqual(app.search_depth, MIN_SEARCH_DEPTH)
+            self.assertEqual(
+                engine.started[-1],
+                (("e3e4",), 3, None),
+            )
+        finally:
+            app.engine.close()
+
+    def test_seat_panels_fit_independent_modes_and_depths(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            self.assertEqual(PANEL_RIGHT - PANEL_LEFT, 480)
+            self.assertEqual(DEBUG_PANEL_RIGHT - DEBUG_PANEL_LEFT, 400)
+            app.opening_book_enabled = False
+            app.set_side_depth(RED, 4)
+            app._select_seat_mode(RED, "baseline")
+            app._select_seat_mode(BLACK, "human")
+
+            self.assertTrue(app.side_is_computer[RED])
+            self.assertEqual(app.side_evaluator[RED], "baseline")
+            self.assertFalse(app.side_is_computer[BLACK])
+            self.assertEqual(engine.started[-1][1], 4)
         finally:
             app.engine.close()
 
@@ -654,8 +677,9 @@ class GuiTests(unittest.TestCase):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
         try:
-            self.assertGreaterEqual(app.search_depth, MIN_SEARCH_DEPTH)
-            self.assertLessEqual(app.search_depth, MAX_SEARCH_DEPTH)
+            for depth in app.search_depths.values():
+                self.assertGreaterEqual(depth, MIN_SEARCH_DEPTH)
+                self.assertLessEqual(depth, MAX_SEARCH_DEPTH)
             self.assertGreaterEqual(app.time_limit, MIN_TIME_LIMIT)
             self.assertLessEqual(app.time_limit, MAX_TIME_LIMIT)
 
@@ -678,22 +702,17 @@ class GuiTests(unittest.TestCase):
             self.assertGreaterEqual(app.time_limit, MIN_TIME_LIMIT)
             self.assertLessEqual(app.time_limit, MAX_TIME_LIMIT)
 
-            app.search_depth = 1
+            app.set_side_depth(RED, 1)
+            app.set_side_depth(BLACK, 1)
             app.time_limit = MIN_TIME_LIMIT
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.depth_minus_button.center,
-                )
-            )
+            app._adjust_side_depth(RED, -1)
             self.assertTrue(
-                app.search_depth > MIN_SEARCH_DEPTH
+                app.search_depths[RED] > MIN_SEARCH_DEPTH
                 or app.time_limit > MIN_TIME_LIMIT
             )
 
-            app.search_depth = MIN_SEARCH_DEPTH
             app.time_limit = MAX_TIME_LIMIT
+            app.set_side_depth(RED, MIN_SEARCH_DEPTH)
             app.handle_square_click(3, 4)
             app.handle_square_click(4, 4)
             self.assertTrue(engine.started)
@@ -710,6 +729,95 @@ class GuiTests(unittest.TestCase):
             self.assertLessEqual(app.time_limit, MAX_TIME_LIMIT)
         finally:
             app.engine.close()
+
+    def test_side_clocks_accumulate_and_pause(self):
+        clock = [100.0]
+        engine = FakeEngine()
+        with patch(
+            "chinese_chess.gui.time.perf_counter",
+            side_effect=lambda: clock[0],
+        ):
+            app = ChessApp(engine, show_window=False)
+            try:
+                app.opening_book_enabled = False
+                clock[0] = 103.5
+                app.handle_square_click(3, 4)
+                app.handle_square_click(4, 4)
+                engine.events = [
+                    EngineEvent(
+                        "bestmove",
+                        "bestmove b7b0",
+                        engine.search_calls,
+                    )
+                ]
+                clock[0] = 105.0
+                app.process_engine_events()
+                clock[0] = 107.2
+
+                self.assertEqual(
+                    app._format_elapsed_time(
+                        app._current_side_time(RED)
+                    ),
+                    "00:05",
+                )
+                self.assertEqual(
+                    app._format_elapsed_time(
+                        app._current_side_time(BLACK)
+                    ),
+                    "00:01",
+                )
+
+                app.toggle_pause()
+                clock[0] = 110.0
+                paused_red = app._current_side_time(RED)
+                app.toggle_pause()
+                clock[0] = 112.4
+                self.assertEqual(
+                    app._format_elapsed_time(paused_red),
+                    "00:05",
+                )
+                self.assertEqual(
+                    app._format_elapsed_time(
+                        app._current_side_time(RED)
+                    ),
+                    "00:08",
+                )
+            finally:
+                app.engine.close()
+
+    def test_undo_and_redo_restore_side_clocks(self):
+        clock = [100.0]
+        engine = FakeEngine()
+        with patch(
+            "chinese_chess.gui.time.perf_counter",
+            side_effect=lambda: clock[0],
+        ):
+            app = ChessApp(engine, show_window=False)
+            try:
+                app.opening_book_enabled = False
+                clock[0] = 102.0
+                app.handle_square_click(3, 4)
+                app.handle_square_click(4, 4)
+                engine.events = [
+                    EngineEvent(
+                        "bestmove",
+                        "bestmove b7b0",
+                        engine.search_calls,
+                    )
+                ]
+                clock[0] = 104.0
+                app.process_engine_events()
+                clock[0] = 106.0
+                app.undo_move()
+                self.assertEqual(app._current_side_time(RED), 0.0)
+                self.assertEqual(app._current_side_time(BLACK), 0.0)
+
+                clock[0] = 108.0
+                app.redo_move()
+                self.assertEqual(app._current_side_time(RED), 4.0)
+                self.assertEqual(app._current_side_time(BLACK), 2.0)
+            finally:
+                app.engine.close()
 
     def test_undo_while_engine_is_thinking_removes_human_move(self):
         engine = FakeEngine()
@@ -1248,7 +1356,7 @@ class GuiTests(unittest.TestCase):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
         try:
-            app.search_depth = 3
+            app.search_depths[BLACK] = 3
             app.handle_square_click(3, 4)
             app.handle_square_click(4, 4)
             first_info = "info depth 1 score -8 nodes 40 time 1 pv b7b0"
@@ -1810,7 +1918,7 @@ class GuiTests(unittest.TestCase):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
         try:
-            app.search_depth = 3
+            app.search_depths[BLACK] = 3
             app.handle_square_click(3, 4)
             app.handle_square_click(4, 4)
             engine.events = [

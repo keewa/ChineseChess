@@ -5,6 +5,7 @@ import ctypes
 import math
 import random
 import sys
+import time
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
@@ -47,9 +48,11 @@ PANEL_GAP = 16
 PANEL_LEFT = (
     BOARD_RIGHT + BOARD_FRAME_MARGIN + PANEL_GAP + PANEL_MARGIN
 )
-PANEL_RIGHT = PANEL_LEFT + 440
+INFO_PANEL_WIDTH = 480
+DEBUG_PANEL_WIDTH = 400
+PANEL_RIGHT = PANEL_LEFT + INFO_PANEL_WIDTH
 DEBUG_PANEL_LEFT = PANEL_RIGHT + PANEL_GAP + PANEL_MARGIN
-DEBUG_PANEL_RIGHT = DEBUG_PANEL_LEFT + 440
+DEBUG_PANEL_RIGHT = DEBUG_PANEL_LEFT + DEBUG_PANEL_WIDTH
 WINDOW_WIDTH = DEBUG_PANEL_RIGHT + 30
 WINDOW_HEIGHT = 700
 PANEL_TOP = BOARD_TOP - BOARD_FRAME_MARGIN
@@ -99,10 +102,12 @@ DEBUG_TABLE_TOP = 202
 DEBUG_ROW_HEIGHT = 26
 DEBUG_NUMBER_FONT_SIZE = 15
 DEBUG_CONTROL_NUMBER_FONT_SIZE = 24
+DEPTH_NUMBER_FONT_SIZE = 18
+TIME_VALUE_WIDTH = 42
 DEBUG_SUMMARY_SEPARATOR_Y = 558
 DEBUG_SUMMARY_LABEL_Y = 570
 DEBUG_SUMMARY_TEXT_Y = 594
-MAIN_VARIATION_MAX_MOVES = 10
+MAIN_VARIATION_MAX_MOVES = 12
 
 RED_PIECE_TEXT = ("帅", "仕", "相", "马", "车", "炮", "兵")
 BLACK_PIECE_TEXT = ("将", "士", "象", "马", "车", "炮", "卒")
@@ -495,6 +500,8 @@ class _GameSnapshot(NamedTuple):
     awaiting_engine: bool
     rule_decision: Optional[RuleDecision]
     game_over: bool
+    side_elapsed: Dict[int, float]
+    side_time_checkpoints: Tuple[Tuple[float, float], ...]
     redo_steps: Tuple["_MoveStep", ...]
 
 
@@ -711,6 +718,10 @@ class ChessApp:
             self._applied_evaluator[RED] = "baseline"
         self.side_is_computer = {RED: False, BLACK: True}
         self.side_evaluator = {RED: "baseline", BLACK: "baseline"}
+        self.search_depths = {
+            RED: DEFAULT_SEARCH_DEPTH,
+            BLACK: DEFAULT_SEARCH_DEPTH,
+        }
         self._engine_search_id: Optional[int] = None
         self._active_engine_side: Optional[int] = None
         self.board_flipped = False
@@ -727,8 +738,10 @@ class ChessApp:
         self.sound_style = sound_style if sound_style in self.sound_styles else "classic"
         self.sound = self.sound_styles[self.sound_style]
         self.running = True
-        self.search_depth = DEFAULT_SEARCH_DEPTH
         self.time_limit = DEFAULT_TIME_LIMIT
+        self.side_elapsed: Dict[int, float] = {RED: 0.0, BLACK: 0.0}
+        self.side_time_checkpoints: List[Tuple[float, float]] = [(0.0, 0.0)]
+        self.turn_started_at: Optional[float] = None
         self._opening_book_rng = random.Random()
         self.opening_book: Optional[PlayBook] = opening_book
         if self.opening_book is None:
@@ -744,28 +757,9 @@ class ChessApp:
                     self.opening_book = None
         self.opening_book_enabled = self.opening_book is not None
 
-        self.depth_label_x = DEBUG_PANEL_LEFT
-        self.depth_minus_button = pygame.Rect(
-            DEBUG_PANEL_LEFT + 68,
-            110,
-            DEPTH_BUTTON_WIDTH,
-            CONTROL_HEIGHT,
-        )
-        self.depth_value_box = pygame.Rect(
-            self.depth_minus_button.right + DEPTH_CONTROL_GAP,
-            110,
-            DEPTH_VALUE_WIDTH,
-            CONTROL_HEIGHT,
-        )
-        self.depth_plus_button = pygame.Rect(
-            self.depth_value_box.right + DEPTH_CONTROL_GAP,
-            110,
-            DEPTH_BUTTON_WIDTH,
-            CONTROL_HEIGHT,
-        )
-        self.time_label_x = DEBUG_PANEL_LEFT + 220
+        self.time_label_x = DEBUG_PANEL_LEFT
         self.time_minus_button = pygame.Rect(
-            DEBUG_PANEL_LEFT + 286,
+            DEBUG_PANEL_LEFT + 68,
             110,
             DEPTH_BUTTON_WIDTH,
             CONTROL_HEIGHT,
@@ -773,7 +767,7 @@ class ChessApp:
         self.time_value_box = pygame.Rect(
             self.time_minus_button.right + DEPTH_CONTROL_GAP,
             110,
-            DEPTH_VALUE_WIDTH,
+            TIME_VALUE_WIDTH,
             CONTROL_HEIGHT,
         )
         self.time_plus_button = pygame.Rect(
@@ -782,6 +776,8 @@ class ChessApp:
             DEPTH_BUTTON_WIDTH,
             CONTROL_HEIGHT,
         )
+        self.black_time_right_x = DEBUG_PANEL_RIGHT - 16
+        self.red_black_time_gap = 14
         self.sound_wood_button = pygame.Rect(
             CONTROL_RIGHT - TOGGLE_SEGMENT_WIDTH,
             CONTROL_TOP,
@@ -796,27 +792,35 @@ class ChessApp:
         )
         button_top = PANEL_BOTTOM - INFO_FOOTER_BOTTOM_MARGIN
         footer_button_width = 96
-        footer_button_gap = 10
+        inner_width = PANEL_RIGHT - 16 - PANEL_LEFT
+        footer_button_gap = (
+            inner_width - footer_button_width * 4
+        ) / 3
+        footer_button_lefts = [
+            PANEL_LEFT
+            + round(index * (footer_button_width + footer_button_gap))
+            for index in range(4)
+        ]
         self.undo_button = pygame.Rect(
-            PANEL_LEFT,
+            footer_button_lefts[0],
             button_top,
             footer_button_width,
             42,
         )
         self.redo_button = pygame.Rect(
-            self.undo_button.right + footer_button_gap,
+            footer_button_lefts[1],
             button_top,
             footer_button_width,
             42,
         )
         self.reset_button = pygame.Rect(
-            self.redo_button.right + footer_button_gap,
+            footer_button_lefts[2],
             button_top,
             footer_button_width,
             42,
         )
         self.stop_button = pygame.Rect(
-            self.reset_button.right + footer_button_gap,
+            footer_button_lefts[3],
             button_top,
             footer_button_width,
             42,
@@ -845,7 +849,6 @@ class ChessApp:
             62,
             CONTROL_HEIGHT,
         )
-        inner_width = PANEL_RIGHT - 16 - PANEL_LEFT
         seat_width = (inner_width - SEAT_GAP) // 2
         self.seat_cards = {
             RED: pygame.Rect(PANEL_LEFT, SEAT_TOP, seat_width, SEAT_HEIGHT),
@@ -856,42 +859,62 @@ class ChessApp:
                 SEAT_HEIGHT,
             ),
         }
-        self.controller_buttons: Dict[int, Dict[bool, pygame.Rect]] = {}
-        self.evaluator_buttons: Dict[int, Dict[str, pygame.Rect]] = {}
-        seat_button_width = 58
+        self.seat_mode_buttons: Dict[
+            int,
+            Dict[str, pygame.Rect],
+        ] = {}
+        self.seat_depth_buttons: Dict[
+            int,
+            Dict[str, pygame.Rect],
+        ] = {}
+        self.seat_depth_value_boxes: Dict[int, pygame.Rect] = {}
         for side, card in self.seat_cards.items():
-            computer_rect = pygame.Rect(
-                card.right - 10 - seat_button_width,
-                card.top + 8,
-                seat_button_width,
-                SEAT_BUTTON_HEIGHT,
-            )
-            human_rect = pygame.Rect(
-                computer_rect.left - 3 - seat_button_width,
-                computer_rect.top,
-                seat_button_width,
-                SEAT_BUTTON_HEIGHT,
-            )
-            self.controller_buttons[side] = {
-                False: human_rect,
-                True: computer_rect,
+            mode_left = card.left + 68
+            mode_width = 48
+            mode_gap = 2
+            self.seat_mode_buttons[side] = {
+                "human": pygame.Rect(
+                    mode_left,
+                    card.top + 8,
+                    mode_width,
+                    SEAT_BUTTON_HEIGHT,
+                ),
+                "baseline": pygame.Rect(
+                    mode_left + mode_width + mode_gap,
+                    card.top + 8,
+                    mode_width,
+                    SEAT_BUTTON_HEIGHT,
+                ),
+                "nnue": pygame.Rect(
+                    mode_left + 2 * (mode_width + mode_gap),
+                    card.top + 8,
+                    mode_width,
+                    SEAT_BUTTON_HEIGHT,
+                ),
             }
-            network_rect = pygame.Rect(
-                card.right - 10 - seat_button_width,
+            minus = pygame.Rect(
+                mode_left,
                 card.top + 42,
-                seat_button_width,
+                mode_width,
                 SEAT_BUTTON_HEIGHT,
             )
-            baseline_rect = pygame.Rect(
-                network_rect.left - 3 - seat_button_width,
-                network_rect.top,
-                seat_button_width,
+            value = pygame.Rect(
+                minus.right + mode_gap,
+                minus.top,
+                mode_width,
                 SEAT_BUTTON_HEIGHT,
             )
-            self.evaluator_buttons[side] = {
-                "baseline": baseline_rect,
-                "nnue": network_rect,
+            plus = pygame.Rect(
+                value.right + mode_gap,
+                minus.top,
+                mode_width,
+                SEAT_BUTTON_HEIGHT,
+            )
+            self.seat_depth_buttons[side] = {
+                "minus": minus,
+                "plus": plus,
             }
+            self.seat_depth_value_boxes[side] = value
         self.copy_button_text = "复制诊断"
         self.loaded_game: Optional[Opening] = None
         self.reset_game()
@@ -924,14 +947,62 @@ class ChessApp:
         if side is not None:
             self.engines[side].stop_search()
 
+    def _start_turn_timer(self) -> None:
+        if (
+            self.turn_started_at is None
+            and not self.paused
+            and not self.game_over
+        ):
+            self.turn_started_at = time.perf_counter()
+
+    def _freeze_turn_timer(self) -> None:
+        if self.turn_started_at is None:
+            return
+        elapsed = max(0.0, time.perf_counter() - self.turn_started_at)
+        self.side_elapsed[self.position.side] += elapsed
+        self.turn_started_at = None
+
+    def _record_time_checkpoint(self) -> None:
+        self.side_time_checkpoints.append(
+            (
+                self.side_elapsed[RED],
+                self.side_elapsed[BLACK],
+            )
+        )
+
+    def _current_side_time(self, side: int) -> float:
+        elapsed = self.side_elapsed[side]
+        if (
+            side == self.position.side
+            and self.turn_started_at is not None
+            and not self.paused
+            and not self.game_over
+        ):
+            elapsed += max(
+                0.0,
+                time.perf_counter() - self.turn_started_at,
+            )
+        return max(0.0, elapsed)
+
+    @staticmethod
+    def _format_elapsed_time(seconds: float) -> str:
+        total = int(max(0.0, seconds))
+        hours, remainder = divmod(total, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        if hours:
+            return "{}:{:02d}:{:02d}".format(hours, minutes, seconds)
+        return "{:02d}:{:02d}".format(minutes, seconds)
+
     def toggle_pause(self) -> None:
         if self.game_over:
             return
         if self.paused:
             self.paused = False
+            self._start_turn_timer()
             self._maybe_start_computer_search()
             return
         self.paused = True
+        self._freeze_turn_timer()
         if self.awaiting_engine:
             self._stop_current_search()
 
@@ -1283,7 +1354,11 @@ class ChessApp:
         self.copy_button_text = "复制诊断"
         self.loaded_game = None
         self.status = ""
+        self.side_elapsed = {RED: 0.0, BLACK: 0.0}
+        self.side_time_checkpoints = [(0.0, 0.0)]
+        self.turn_started_at = None
         self._reset_history_view()
+        self._start_turn_timer()
         self._maybe_start_computer_search()
 
     def load_game_file(self, path: Optional[Path] = None) -> bool:
@@ -1366,14 +1441,22 @@ class ChessApp:
         self.redo_stack = []
         self.copy_button_text = "复制诊断"
         self.loaded_game = opening
+        self.side_elapsed = {RED: 0.0, BLACK: 0.0}
+        self.side_time_checkpoints = [
+            (0.0, 0.0)
+            for _ in range(len(coordinates) + 1)
+        ]
+        self.turn_started_at = None
         self._reset_history_view()
         if decision is not None:
             self.status = self._rule_status(decision)
             self._sync_terminal_callout()
-        elif not self.side_is_computer[position.side]:
-            self.status = "已载入：{} · 红方走棋".format(opening.name)
         else:
-            self._maybe_start_computer_search()
+            self._start_turn_timer()
+            if not self.side_is_computer[position.side]:
+                self.status = "已载入：{} · 红方走棋".format(opening.name)
+            else:
+                self._maybe_start_computer_search()
 
     def _restore_search_display(self, history: Sequence[str]) -> None:
         history_key = tuple(history)
@@ -1406,6 +1489,7 @@ class ChessApp:
     def undo_move(self) -> None:
         if not self.history:
             return
+        self._freeze_turn_timer()
         remove_count = (
             2
             if self.position.side == RED and len(self.history) >= 2
@@ -1464,6 +1548,13 @@ class ChessApp:
         self.selected = None
         self.selected_targets = []
         self.last_move = None
+        checkpoint_count = len(history) + 1
+        self.side_time_checkpoints = self.side_time_checkpoints[
+            :checkpoint_count
+        ]
+        red_time, black_time = self.side_time_checkpoints[-1]
+        self.side_elapsed = {RED: red_time, BLACK: black_time}
+        self.turn_started_at = None
         self.engine_info = {}
         self.search_root_fen = position.fen()
         self.search_side = position.side
@@ -1480,6 +1571,7 @@ class ChessApp:
         self._start_replay_motion(redo_steps, position, forward=False)
         if self.side_is_computer[self.position.side]:
             self.paused = True
+        self._start_turn_timer()
         self._maybe_start_computer_search()
 
     def _game_snapshot(
@@ -1499,6 +1591,8 @@ class ChessApp:
             self.awaiting_engine,
             self.rule_decision,
             self.game_over,
+            dict(self.side_elapsed),
+            tuple(self.side_time_checkpoints),
             tuple(redo_steps),
         )
 
@@ -1541,6 +1635,11 @@ class ChessApp:
         self.selected = None
         self.selected_targets = []
         self.last_move = snapshot.last_move
+        self.side_elapsed = dict(snapshot.side_elapsed)
+        self.side_time_checkpoints = list(
+            snapshot.side_time_checkpoints
+        )
+        self.turn_started_at = None
         self.engine_info = dict(snapshot.engine_info)
         self.search_traces = list(snapshot.search_traces)
         self.current_search_trace = None
@@ -1561,6 +1660,7 @@ class ChessApp:
             self._sync_terminal_callout(self._latest_move_arrival_ms())
         else:
             self._clear_board_callout()
+        self._start_turn_timer()
         self._maybe_start_computer_search()
 
     def handle_square_click(self, row: int, col: int) -> None:
@@ -1596,6 +1696,7 @@ class ChessApp:
             self.selected_targets = []
 
     def _play_human_move(self, move: Move) -> None:
+        self._freeze_turn_timer()
         self.redo_stack.clear()
         before_position = Position.from_fen(self.position.fen())
         captured_piece = self.position.piece_at(move.to_square)
@@ -1608,6 +1709,7 @@ class ChessApp:
         )
         self.history.append(move.coordinate())
         self.history_notation.append(notation)
+        self._record_time_checkpoint()
         self.last_move = move
         self.selected = None
         self.selected_targets = []
@@ -1623,6 +1725,7 @@ class ChessApp:
             self._latest_move_arrival_ms(),
         )
         self.status = ""
+        self._start_turn_timer()
         self._maybe_start_computer_search()
 
     def _side_name(self, side: int) -> str:
@@ -1710,6 +1813,7 @@ class ChessApp:
     def _play_opening_book_move(self, choice: PlayBookChoice) -> None:
         move = choice.move
         coordinate = move.coordinate()
+        self._freeze_turn_timer()
         before_position = Position.from_fen(self.position.fen())
         captured_piece = self.position.piece_at(move.to_square)
         notation = translate_move(self.position, coordinate)
@@ -1722,6 +1826,7 @@ class ChessApp:
         )
         self.history.append(coordinate)
         self.history_notation.append(notation)
+        self._record_time_checkpoint()
         self.last_move = move
         self.selected = None
         self.selected_targets = []
@@ -1741,6 +1846,7 @@ class ChessApp:
             choice.weight,
             choice.total_weight,
         )
+        self._start_turn_timer()
 
     def _start_engine_search(self) -> None:
         if self.paused or self.game_over:
@@ -1764,7 +1870,7 @@ class ChessApp:
             self.history,
             self.position.fen(),
             side,
-            self.search_depth,
+            self.search_depths[side],
             self.time_limit,
         )
         self.awaiting_engine = True
@@ -1774,7 +1880,10 @@ class ChessApp:
         self.search_side = side
         self.current_search_trace = trace
         self._active_engine_side = side
-        effective_depth = self.search_depth if self.search_depth > 0 else MAX_SEARCH_DEPTH
+        selected_depth = self.search_depths[side]
+        effective_depth = (
+            selected_depth if selected_depth > 0 else MAX_SEARCH_DEPTH
+        )
         time_limit = self.time_limit if self.time_limit > 0 else None
         self._engine_search_id = engine.start_search(
             self.history,
@@ -1842,6 +1951,7 @@ class ChessApp:
                 self._engine_search_id = None
                 self.status = "引擎返回了无效的空着法"
                 return
+            self._freeze_turn_timer()
             self.rule_decision = RuleDecision(
                 NO_LEGAL_MOVES,
                 self.position.side,
@@ -1868,6 +1978,7 @@ class ChessApp:
             return
 
         self.redo_stack.clear()
+        self._freeze_turn_timer()
         before_position = Position.from_fen(self.position.fen())
         captured_piece = self.position.piece_at(move.to_square)
         notation = translate_move(self.position, coordinate)
@@ -1879,6 +1990,7 @@ class ChessApp:
         )
         self.history.append(coordinate)
         self.history_notation.append(notation)
+        self._record_time_checkpoint()
         self.last_move = move
         self.awaiting_engine = False
         self._active_engine_side = None
@@ -1895,6 +2007,7 @@ class ChessApp:
             self._latest_move_arrival_ms(),
         )
         self.status = ""
+        self._start_turn_timer()
         self._maybe_start_computer_search()
 
     def _set_sound_style(self, style: str) -> None:
@@ -1986,7 +2099,8 @@ class ChessApp:
             self.position,
             self.history,
             self.history_notation,
-            self.search_depth,
+            self.search_depths[RED],
+            self.search_depths[BLACK],
             self.time_limit,
             self.search_traces,
             self.current_search_trace,
@@ -2010,6 +2124,28 @@ class ChessApp:
         )
         return report
 
+    def _select_seat_mode(self, side: int, mode: str) -> None:
+        if mode == "human":
+            self.set_side_controller(side, False)
+            return
+        self.set_side_controller(side, True)
+        self._set_side_evaluator(side, mode)
+
+    def set_side_depth(self, side: int, value: int) -> None:
+        value = min(
+            MAX_SEARCH_DEPTH,
+            max(MIN_SEARCH_DEPTH, value),
+        )
+        if value == 0 and self.time_limit == 0:
+            return
+        self.search_depths[side] = value
+
+    def _adjust_side_depth(self, side: int, delta: int) -> None:
+        self.set_side_depth(
+            side,
+            self.search_depths[side] + delta,
+        )
+
     def _build_render_resources(self) -> None:
         scale = self.ui_scale
         self.title_font = _font(26, bold=True, scale=scale)
@@ -2021,6 +2157,10 @@ class ChessApp:
         )
         self.control_number_font = _tabular_font(
             DEBUG_CONTROL_NUMBER_FONT_SIZE,
+            scale=scale,
+        )
+        self.depth_number_font = _tabular_font(
+            DEPTH_NUMBER_FONT_SIZE,
             scale=scale,
         )
         self.river_font = _font(30, bold=True, scale=scale)
@@ -2269,36 +2409,33 @@ class ChessApp:
                 self._show_latest_history()
                 return
             for side in (RED, BLACK):
-                if self.controller_buttons[side][False].collidepoint(event.pos):
-                    self.set_side_controller(side, False)
-                    return
-                if self.controller_buttons[side][True].collidepoint(event.pos):
-                    self.set_side_controller(side, True)
-                    return
+                for mode in ("human", "baseline", "nnue"):
+                    if self.seat_mode_buttons[side][mode].collidepoint(
+                        event.pos
+                    ):
+                        self._select_seat_mode(side, mode)
+                        return
                 if self.side_is_computer[side]:
-                    for mode, rect in self.evaluator_buttons[side].items():
-                        if rect.collidepoint(event.pos):
-                            self._set_side_evaluator(side, mode)
+                    for action, delta in (
+                        ("minus", -1),
+                        ("plus", 1),
+                    ):
+                        if self.seat_depth_buttons[side][
+                            action
+                        ].collidepoint(event.pos):
+                            self._adjust_side_depth(side, delta)
                             return
             if self.copy_diagnostics_button.collidepoint(event.pos):
                 self.copy_diagnostics()
-                return
-            if self.depth_minus_button.collidepoint(event.pos):
-                value = max(MIN_SEARCH_DEPTH, self.search_depth - 1)
-                if value > 0 or self.time_limit > 0:
-                    self.search_depth = value
-                    self.copy_button_text = "复制诊断"
-                return
-            if self.depth_plus_button.collidepoint(event.pos):
-                self.search_depth = min(MAX_SEARCH_DEPTH, self.search_depth + 1)
-                self.copy_button_text = "复制诊断"
                 return
             if self.time_minus_button.collidepoint(event.pos):
                 value = max(
                     MIN_TIME_LIMIT,
                     self.time_limit - TIME_LIMIT_STEP,
                 )
-                if value > 0 or self.search_depth > 0:
+                if value > 0 or all(
+                    depth > 0 for depth in self.search_depths.values()
+                ):
                     self.time_limit = value
                     self.copy_button_text = "复制诊断"
                 return
@@ -3420,10 +3557,11 @@ class ChessApp:
             )
             side_color = RED_COLOR if side == RED else TEXT
             label = self.body_font.render(self._side_name(side), True, side_color)
-            button_top = self.controller_buttons[side][False].top
             label_ink = label.get_bounding_rect()
-            label_top = button_top + 4 - label_ink.top
-            label_center_y = label_top + label_ink.centery
+            row1_center_y = (
+                card.top + 8 + SEAT_BUTTON_HEIGHT / 2
+            )
+            label_top = round(row1_center_y - label_ink.centery)
             self._blit(
                 self.screen,
                 label,
@@ -3440,27 +3578,52 @@ class ChessApp:
                     self._draw_circle(
                         self.screen,
                         dot_color,
-                        (card.left + 58 + index * 8, label_center_y),
-                        2,
+                        (card.left + 54 + index * 5, row1_center_y),
+                        1.5,
                     )
             computer = self.side_is_computer[side]
-            self._draw_button(
-                self.controller_buttons[side][False],
-                "玩家",
-                selected=not computer,
+            selected_mode = (
+                self.side_evaluator[side] if computer else "human"
             )
-            self._draw_button(
-                self.controller_buttons[side][True],
-                "电脑",
-                selected=computer,
+            for mode, text in (
+                ("human", "玩家"),
+                ("baseline", "传统"),
+                ("nnue", "网络"),
+            ):
+                self._draw_button(
+                    self.seat_mode_buttons[side][mode],
+                    text,
+                    selected=selected_mode == mode,
+                )
+            for action, text in (("minus", "−"), ("plus", "+")):
+                self._draw_button(
+                    self.seat_depth_buttons[side][action],
+                    text,
+                    enabled=computer,
+                )
+            depth_label = self.small_font.render(
+                "深度",
+                True,
+                MUTED if computer else (139, 135, 128),
             )
-            if computer:
-                for mode, text in (("baseline", "传统"), ("nnue", "网络")):
-                    self._draw_button(
-                        self.evaluator_buttons[side][mode],
-                        text,
-                        selected=self.side_evaluator[side] == mode,
-                    )
+            depth_ink = depth_label.get_bounding_rect()
+            row2_center_y = (
+                card.top + 42 + SEAT_BUTTON_HEIGHT / 2
+            )
+            self._blit(
+                self.screen,
+                depth_label,
+                (
+                    card.left + 12,
+                    round(row2_center_y - depth_ink.centery),
+                ),
+            )
+            self._draw_value_box(
+                self.seat_depth_value_boxes[side],
+                str(self.search_depths[side]),
+                enabled=computer,
+                font=self.depth_number_font,
+            )
 
     def _draw_status(self, top: int) -> None:
         draw_ending = (
@@ -3764,7 +3927,13 @@ class ChessApp:
         surface = self.small_font.render(text, True, foreground)
         self._blit_centered(self.screen, surface, rect.center)
 
-    def _draw_value_box(self, rect: pygame.Rect, value: str) -> int:
+    def _draw_value_box(
+        self,
+        rect: pygame.Rect,
+        value: str,
+        enabled: bool = True,
+        font: Optional[_ScaledFont] = None,
+    ) -> int:
         self._draw_rect(
             self.screen,
             PANEL_ELEVATED,
@@ -3778,11 +3947,19 @@ class ChessApp:
             1,
             border_radius=8,
         )
-        surface = self.control_number_font.render(value, True, TEXT)
-        surface_rect = surface.get_rect(center=rect.center)
-        self._blit(self.screen, surface, surface_rect)
+        font = self.control_number_font if font is None else font
+        surface = font.render(
+            value,
+            True,
+            TEXT if enabled else (139, 135, 128),
+        )
         ink = surface.get_bounding_rect()
-        return surface_rect.top + ink.bottom - 1
+        position = (
+            rect.centerx - ink.centerx,
+            rect.centery - ink.centery,
+        )
+        self._blit(self.screen, surface, position)
+        return position[1] + ink.bottom - 1
 
     def _draw_control_label(
         self,
@@ -3895,28 +4072,65 @@ class ChessApp:
                 4,
             )
 
-        self._draw_button(self.depth_minus_button, "−")
-        depth_value_bottom = self._draw_value_box(
-            self.depth_value_box,
-            str(self.search_depth),
-        )
-        self._draw_button(self.depth_plus_button, "+")
-        self._draw_control_label(
-            "基础层数",
-            self.depth_label_x,
-            depth_value_bottom,
-        )
         self._draw_button(self.time_minus_button, "−")
         time_value_bottom = self._draw_value_box(
             self.time_value_box,
             str(self.time_limit),
+            font=self.depth_number_font,
         )
         self._draw_button(self.time_plus_button, "+")
         self._draw_control_label(
-            "限时/秒",
+            "公共限时",
             self.time_label_x,
             time_value_bottom,
         )
+        control_center_y = self.time_minus_button.centery
+        red_label = self.small_font.render("红方", True, RED_COLOR)
+        red_value = self.number_font.render(
+            self._format_elapsed_time(
+                self._current_side_time(RED)
+            ),
+            True,
+            RED_COLOR,
+        )
+        black_label = self.small_font.render("黑方", True, TEXT)
+        black_value = self.number_font.render(
+            self._format_elapsed_time(
+                self._current_side_time(BLACK)
+            ),
+            True,
+            TEXT,
+        )
+        black_value_x = self.black_time_right_x - black_value.get_width()
+        black_label_x = black_value_x - 4 - black_label.get_width()
+        red_value_x = (
+            black_label_x
+            - self.red_black_time_gap
+            - red_value.get_width()
+        )
+        red_label_x = red_value_x - 4 - red_label.get_width()
+        for label, label_x, value, value_x in (
+            (red_label, red_label_x, red_value, red_value_x),
+            (black_label, black_label_x, black_value, black_value_x),
+        ):
+            label_ink = label.get_bounding_rect()
+            self._blit(
+                self.screen,
+                label,
+                (
+                    label_x,
+                    round(control_center_y - label_ink.centery),
+                ),
+            )
+            value_ink = value.get_bounding_rect()
+            self._blit(
+                self.screen,
+                value,
+                (
+                    value_x,
+                    round(control_center_y - value_ink.centery),
+                ),
+            )
         self._draw_button(
             self.copy_diagnostics_button,
             self.copy_button_text,
@@ -3934,11 +4148,11 @@ class ChessApp:
             (DEBUG_PANEL_LEFT, 174),
         )
         columns = (
-            ("层数", 0, 32, False),
-            ("红方分", 46, 56, True),
-            ("本层节点", 116, 96, True),
-            ("用时/秒", 226, 64, True),
-            ("本层节点/秒", 304, 104, True),
+            ("层数", 0, 32, True),
+            ("红方分", 42, 52, True),
+            ("本层节点", 100, 108, True),
+            ("用时/秒", 224, 55, True),
+            ("本层节点/秒", 284, 92, True),
         )
         table_top = DEBUG_TABLE_TOP
         row_height = DEBUG_ROW_HEIGHT
