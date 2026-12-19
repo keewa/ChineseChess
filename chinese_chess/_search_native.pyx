@@ -2037,12 +2037,14 @@ def search_native(
     object stop_requested=None,
     object on_iteration=None,
     object nnue_model=None,
+    object mate_policy="shortest",
 ):
     cdef Search* search = <Search*>calloc(1, sizeof(Search))
     cdef int index
     cdef int ply
     cdef int depth
     cdef int64_t nodes_before
+    cdef int32_t shortest_win = 0
     cdef int32_t fallback
     cdef int32_t best_move = NO_MOVE
     cdef int32_t score
@@ -2054,6 +2056,8 @@ def search_native(
     cdef object last_variation = ()
     cdef object iterations = []
 
+    if mate_policy not in ("first", "shortest"):
+        raise ValueError("unknown mate policy: {}".format(mate_policy))
     if search == NULL:
         raise MemoryError()
     search.tt_key = <uint64_t*>calloc(TT_SIZE, sizeof(uint64_t))
@@ -2118,6 +2122,12 @@ def search_native(
         for depth in range(1, max_depth + 1):
             if search.stopped or search.overflow:
                 break
+            if (
+                mate_policy == "shortest"
+                and shortest_win > 0
+                and depth >= shortest_win
+            ):
+                break
             if node_limit is not None and search.nodes >= search.node_limit:
                 break
             if deadline is not None and _python_perf_counter() >= deadline:
@@ -2173,6 +2183,14 @@ def search_native(
                         pv,
                     )
                 )
+            if mate_policy == "shortest":
+                if abs(score) >= MATE_DISTANCE_THRESHOLD and score > 0:
+                    shortest_win = MATE_SCORE - abs(score)
+                else:
+                    shortest_win = 0
+            if abs(score) >= MATE_DISTANCE_THRESHOLD:
+                if mate_policy == "first":
+                    break
             if search.node_limit >= 0 and search.nodes >= search.node_limit:
                 stopped = True
                 break

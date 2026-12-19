@@ -29,7 +29,7 @@ from .rules import (
     RuleHistory,
     judge_simplified_rules,
 )
-from .search import MATE_SCORE
+from .search import MATE_POLICY_FIRST, MATE_SCORE, mate_distance
 from .layout import iter_bits
 from .sound import SoundBank
 from .sound_wood import SoundBank as WoodSoundBank
@@ -1719,6 +1719,7 @@ class ChessApp:
             self.history,
             depth=effective_depth,
             time_limit=time_limit,
+            mate_policy=MATE_POLICY_FIRST,
         )
 
     def process_engine_events(self) -> None:
@@ -3407,11 +3408,13 @@ class ChessApp:
         return score if self.search_side == RED else -score
 
     def _score_display(self) -> Tuple[str, int, Tuple[int, int, int], Tuple[int, int, int]]:
-        red_score = self._red_score(int(self.engine_info.get("score", 0)))
-        if abs(red_score) >= MATE_SCORE - 1000:
+        score = int(self.engine_info.get("score", 0))
+        red_score = self._red_score(score)
+        plies = mate_distance(score)
+        if plies is not None:
             if red_score > 0:
-                return "红方将死", 1, SCORE_RED_BG, SCORE_RED_TEXT
-            return "黑方将死", -1, SCORE_BLACK_BG, SCORE_BLACK_TEXT
+                return "红方胜 · 还需{}着".format(plies), 1, SCORE_RED_BG, SCORE_RED_TEXT
+            return "黑方胜 · 还需{}着".format(plies), -1, SCORE_BLACK_BG, SCORE_BLACK_TEXT
         if red_score > 0:
             return "红方优势 +{}".format(red_score), 1, SCORE_RED_BG, SCORE_RED_TEXT
         if red_score < 0:

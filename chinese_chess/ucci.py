@@ -11,7 +11,13 @@ from .evaluation import BASELINE_EVALUATOR, Evaluator
 from .nnue import NNUEEvaluator, load_model
 from .position import Move, Position, START_FEN
 from .rules import RuleHistory
-from .search import IterationInfo, SearchResult, search
+from .search import (
+    MATE_POLICIES,
+    MATE_POLICY_SHORTEST,
+    IterationInfo,
+    SearchResult,
+    search,
+)
 
 
 class UcciEngine:
@@ -140,13 +146,14 @@ class UcciEngine:
     def search_limits(
         self,
         args: Sequence[str],
-    ) -> Tuple[int, Optional[float], Optional[int]]:
+    ) -> Tuple[int, Optional[float], Optional[int], str]:
         max_depth = 3
         budget_ms: Optional[float] = None
         exact_budget_ms: Optional[float] = None
         time_ms: Optional[float] = None
         increment_ms = 0.0
         node_limit: Optional[int] = None
+        mate_policy = MATE_POLICY_SHORTEST
         index = 0
         while index < len(args):
             token = args[index].lower()
@@ -165,6 +172,9 @@ class UcciEngine:
             elif token == "nodes" and index + 1 < len(args):
                 node_limit = int(args[index + 1])
                 index += 2
+            elif token == "matepolicy" and index + 1 < len(args):
+                mate_policy = args[index + 1].lower()
+                index += 2
             elif token == "infinite":
                 max_depth = 64
                 index += 1
@@ -175,6 +185,8 @@ class UcciEngine:
             raise ValueError("search depth must be at least 1")
         if node_limit is not None and node_limit < 1:
             raise ValueError("node limit must be at least 1")
+        if mate_policy not in MATE_POLICIES:
+            raise ValueError("unknown mate policy: {}".format(mate_policy))
 
         if exact_budget_ms is not None:
             budget_ms = max(1.0, exact_budget_ms)
@@ -188,11 +200,13 @@ class UcciEngine:
         deadline = None
         if budget_ms is not None:
             deadline = time.perf_counter() + budget_ms / 1000
-        return max_depth, deadline, node_limit
+        return max_depth, deadline, node_limit, mate_policy
 
     def start_search(self, args: Sequence[str]) -> None:
         try:
-            max_depth, deadline, node_limit = self.search_limits(args)
+            max_depth, deadline, node_limit, mate_policy = self.search_limits(
+                args
+            )
         except (TypeError, ValueError) as exc:
             self.write("info string error: {}".format(exc))
             return
@@ -228,6 +242,7 @@ class UcciEngine:
                 rule_history=history_snapshot,
                 node_limit=node_limit,
                 evaluator=self.evaluator,
+                mate_policy=mate_policy,
             )
             self.write_bestmove(result)
 

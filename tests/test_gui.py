@@ -60,10 +60,18 @@ class FakeEngine:
         self.search_calls = 0
         self.evaluators = []
         self.evaluator = None
+        self.mate_policies = []
 
-    def start_search(self, moves, depth=3, time_limit=None):
+    def start_search(
+        self,
+        moves,
+        depth=3,
+        time_limit=None,
+        mate_policy="shortest",
+    ):
         self.search_calls += 1
         self.searching = True
+        self.mate_policies.append(mate_policy)
         self.started.append((tuple(moves), depth, time_limit))
         return self.search_calls
 
@@ -458,6 +466,7 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(app.history_notation[0].text, "兵五进一")
             self.assertTrue(app.awaiting_engine)
             self.assertEqual(engine.started, [(("e3e4",), 6, None)])
+            self.assertEqual(engine.mate_policies, ["first"])
             app.draw()
         finally:
             app.engine.close()
@@ -818,6 +827,9 @@ class GuiTests(unittest.TestCase):
             app.search_side = BLACK
             self.assertEqual(app._score_display()[0], "红方优势 +339")
             self.assertEqual(app._red_score(-2), 2)
+            app.engine_info = {"score": -(1_000_000 - 7)}
+            app.search_side = BLACK
+            self.assertEqual(app._score_display()[0], "红方胜 · 还需7着")
         finally:
             app.engine.close()
 

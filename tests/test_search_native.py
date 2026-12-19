@@ -5,7 +5,12 @@ from chinese_chess.benchmark import BENCHMARK_CASES
 from chinese_chess.nnue import NNUEModel, NNUEEvaluator
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.rules import RuleHistory
-from chinese_chess.search import native_search_available, search
+from chinese_chess.search import (
+    MATE_POLICY_FIRST,
+    MATE_POLICY_SHORTEST,
+    native_search_available,
+    search,
+)
 from tests.rule_cases import RULE_CASES
 
 
@@ -61,6 +66,18 @@ class NativeSearchParityTests(unittest.TestCase):
                 self.assert_same_search(
                     Position.from_fen(case.fen),
                     case.depth,
+                )
+
+    def test_mate_finish_policies_match_python(self):
+        position = Position.from_fen(
+            "3aka3/4a4/9/1N7/9/9/9/9/9/3K5 w - - 0 1"
+        )
+        for policy in (MATE_POLICY_FIRST, MATE_POLICY_SHORTEST):
+            with self.subTest(policy=policy):
+                self.assert_same_search(
+                    position,
+                    6,
+                    mate_policy=policy,
                 )
 
     def test_depth_six_middlegame_matches_python(self):

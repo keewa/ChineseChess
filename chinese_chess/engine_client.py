@@ -29,7 +29,7 @@ class EngineClient:
         self._next_search_id = 0
         self._active_search_id: Optional[int] = None
         self._pending_search: Optional[
-            Tuple[int, Tuple[str, ...], int, Optional[float]]
+            Tuple[int, Tuple[str, ...], int, Optional[float], str]
         ] = None
         self._closed = True
         self.process = None
@@ -46,7 +46,7 @@ class EngineClient:
         self._suppress_output = False
         self._active_search_id = None
         self._pending_search: Optional[
-            Tuple[int, Tuple[str, ...], int, Optional[float]]
+            Tuple[int, Tuple[str, ...], int, Optional[float], str]
         ] = None
         self._closed = False
         self.nnue_model = nnue_model
@@ -125,6 +125,7 @@ class EngineClient:
         moves: Sequence[str],
         depth: int = 3,
         time_limit: Optional[float] = None,
+        mate_policy: str = "shortest",
     ) -> int:
         self._next_search_id += 1
         search = (
@@ -132,6 +133,7 @@ class EngineClient:
             tuple(moves),
             depth,
             time_limit,
+            mate_policy,
         )
         if self._searching:
             self._pending_search = search
@@ -143,9 +145,9 @@ class EngineClient:
 
     def _launch_search(
         self,
-        search: Tuple[int, Tuple[str, ...], int, Optional[float]],
+        search: Tuple[int, Tuple[str, ...], int, Optional[float], str],
     ) -> None:
-        search_id, moves, depth, time_limit = search
+        search_id, moves, depth, time_limit, mate_policy = search
         position = "position startpos"
         if moves:
             position += " moves " + " ".join(moves)
@@ -153,6 +155,8 @@ class EngineClient:
         command = "go depth {}".format(depth)
         if time_limit is not None:
             command += " movetime {}".format(max(1, round(time_limit * 1000)))
+        if mate_policy != "shortest":
+            command += " matepolicy {}".format(mate_policy)
         self.send(command)
         self._searching = True
         self._suppress_output = False

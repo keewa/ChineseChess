@@ -93,9 +93,11 @@ class UcciProcessTests(unittest.TestCase):
             rule_history=None,
             node_limit=None,
             evaluator=None,
+            mate_policy=None,
         ):
             self.assertEqual(len(rule_history), 1)
             self.assertIsNone(node_limit)
+            self.assertEqual(mate_policy, "shortest")
             on_iteration(IterationInfo(1, 5, 100, ()))
             on_iteration(IterationInfo(2, 8, 50, ()))
             return SearchResult(None, 8, 2, 150, (), ())
@@ -122,8 +124,10 @@ class UcciProcessTests(unittest.TestCase):
             rule_history=None,
             node_limit=None,
             evaluator=None,
+            mate_policy=None,
         ):
             self.assertEqual(node_limit, 200)
+            self.assertEqual(mate_policy, "shortest")
             return SearchResult(None, 0, 1, 200, (), ())
 
         with patch("chinese_chess.ucci.search", side_effect=fake_search):
@@ -131,6 +135,29 @@ class UcciProcessTests(unittest.TestCase):
             engine.wait_for_search()
 
         self.assertIn("nobestmove", output.getvalue())
+
+    def test_mate_policy_is_passed_to_search(self):
+        output = io.StringIO()
+        engine = UcciEngine(io.StringIO(), output)
+        engine.set_position(["startpos"])
+
+        def fake_search(
+            position,
+            max_depth,
+            deadline=None,
+            stop_requested=None,
+            on_iteration=None,
+            rule_history=None,
+            node_limit=None,
+            evaluator=None,
+            mate_policy=None,
+        ):
+            self.assertEqual(mate_policy, "first")
+            return SearchResult(None, 0, 1, 1, (), ())
+
+        with patch("chinese_chess.ucci.search", side_effect=fake_search):
+            engine.start_search(["depth", "2", "matepolicy", "first"])
+            engine.wait_for_search()
 
     def test_new_game_resets_the_position(self):
         engine = UcciEngine(io.StringIO(), io.StringIO())

@@ -43,7 +43,13 @@ class SoundTests(unittest.TestCase):
 
 
 class FakeEngine:
-    def start_search(self, moves, depth=3, time_limit=None):
+    def start_search(
+        self,
+        moves,
+        depth=3,
+        time_limit=None,
+        mate_policy="shortest",
+    ):
         pass
 
     def cancel_search(self):

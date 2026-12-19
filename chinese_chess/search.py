@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import os
 import sys
 import time
@@ -48,6 +49,15 @@ MATE_DISTANCE_THRESHOLD = MATE_SCORE - 1_000
 TT_EXACT = 0
 TT_LOWER = 1
 TT_UPPER = 2
+MATE_POLICY_FIRST = "first"
+MATE_POLICY_SHORTEST = "shortest"
+MATE_POLICIES = (MATE_POLICY_FIRST, MATE_POLICY_SHORTEST)
+
+
+def mate_distance(score: int) -> Optional[int]:
+    if abs(score) < MATE_DISTANCE_THRESHOLD:
+        return None
+    return MATE_SCORE - abs(score)
 
 
 class IterationInfo(NamedTuple):
@@ -55,6 +65,10 @@ class IterationInfo(NamedTuple):
     score: int
     nodes: int
     principal_variation: Tuple[Move, ...]
+
+    @property
+    def mate_plies(self) -> Optional[int]:
+        return mate_distance(self.score)
 
 
 class SearchResult(NamedTuple):
@@ -65,8 +79,16 @@ class SearchResult(NamedTuple):
     principal_variation: Tuple[Move, ...]
     iterations: Tuple[IterationInfo, ...]
 
+    @property
+    def mate_plies(self) -> Optional[int]:
+        return mate_distance(self.score)
+
 
 class _SearchStopped(Exception):
+    pass
+
+
+class _StopNativeSearch(Exception):
     pass
 
 
@@ -723,11 +745,14 @@ def _search_python(
     rule_history: Optional[RuleHistory] = None,
     node_limit: Optional[int] = None,
     evaluator: Evaluator = BASELINE_EVALUATOR,
+    mate_policy: str = MATE_POLICY_SHORTEST,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
     if node_limit is not None and node_limit < 1:
         raise ValueError("node limit must be at least 1")
+    if mate_policy not in MATE_POLICIES:
+        raise ValueError("unknown mate policy: {}".format(mate_policy))
 
     root_moves = position.legal_moves()
     if not root_moves:
@@ -752,9 +777,16 @@ def _search_python(
     fallback = root_moves[0]
     last_score = searcher._score(position)
     last_variation: Tuple[Move, ...] = (fallback,)
+    shortest_win: Optional[int] = None
 
     for depth in range(1, max_depth + 1):
         if searcher.should_stop():
+            break
+        if (
+            mate_policy == MATE_POLICY_SHORTEST
+            and shortest_win is not None
+            and depth >= shortest_win
+        ):
             break
         nodes_before = searcher.nodes
         try:
@@ -781,6 +813,15 @@ def _search_python(
         iterations.append(info)
         if on_iteration is not None:
             on_iteration(info)
+        mate_plies = info.mate_plies
+        if mate_policy == MATE_POLICY_FIRST and mate_plies is not None:
+            break
+        if mate_policy == MATE_POLICY_SHORTEST:
+            shortest_win = (
+                mate_plies
+                if mate_plies is not None and last_score > 0
+                else None
+            )
 
     return SearchResult(
         last_variation[0] if last_variation else None,
@@ -837,6 +878,15 @@ def native_search_available() -> bool:
     return _load_native_backend() is not None
 
 
+@lru_cache(maxsize=1)
+def _native_supports_mate_policy(native) -> bool:
+    try:
+        parameters = inspect.signature(native.search_native).parameters
+    except (TypeError, ValueError):
+        return False
+    return "mate_policy" in parameters
+
+
 def search(
     position: Position,
     max_depth: int = 3,
@@ -847,11 +897,14 @@ def search(
     node_limit: Optional[int] = None,
     evaluator: Evaluator = BASELINE_EVALUATOR,
     backend: Optional[str] = None,
+    mate_policy: str = MATE_POLICY_SHORTEST,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
     if node_limit is not None and node_limit < 1:
         raise ValueError("node limit must be at least 1")
+    if mate_policy not in MATE_POLICIES:
+        raise ValueError("unknown mate policy: {}".format(mate_policy))
 
     selected = _resolve_search_backend(backend)
     if selected == "python":
@@ -864,10 +917,14 @@ def search(
             rule_history,
             node_limit,
             evaluator,
+            mate_policy,
         )
 
     native = _load_native_backend()
     unsupported = _native_unsupported_reason(evaluator=evaluator)
+    supports_mate_policy = (
+        native is not None and _native_supports_mate_policy(native)
+    )
     if selected == "native":
         if native is None:
             raise RuntimeError(
@@ -888,6 +945,21 @@ def search(
             rule_history,
             node_limit,
             evaluator,
+            mate_policy,
+        )
+
+    if not supports_mate_policy:
+        return _search_native_legacy(
+            native,
+            position,
+            max_depth,
+            rule_history,
+            node_limit,
+            deadline,
+            stop_requested,
+            on_iteration,
+            evaluator,
+            mate_policy,
         )
 
     native_callback = None
@@ -907,6 +979,7 @@ def search(
         stop_requested,
         native_callback,
         nnue_model=_native_nnue_arguments(evaluator),
+        mate_policy=mate_policy,
     )
     iterations = tuple(
         IterationInfo(depth, score, nodes, tuple(variation))
@@ -919,6 +992,77 @@ def search(
         raw[3],
         tuple(raw[4]),
         iterations,
+    )
+
+
+def _search_native_legacy(
+    native,
+    position: Position,
+    max_depth: int,
+    rule_history: Optional[RuleHistory],
+    node_limit: Optional[int],
+    deadline: Optional[float],
+    stop_requested: Optional[Callable[[], bool]],
+    on_iteration: Optional[Callable[[IterationInfo], None]],
+    evaluator: Evaluator,
+    mate_policy: str,
+) -> SearchResult:
+    iterations: List[IterationInfo] = []
+    shortest_win: Optional[int] = None
+
+    def legacy_callback(raw) -> None:
+        nonlocal shortest_win
+        depth, score, nodes, variation = raw
+        info = IterationInfo(depth, score, nodes, tuple(variation))
+        iterations.append(info)
+        if on_iteration is not None:
+            on_iteration(info)
+        mate_plies = info.mate_plies
+        if mate_policy == MATE_POLICY_FIRST and mate_plies is not None:
+            raise _StopNativeSearch
+        shortest_win = (
+            mate_plies
+            if mate_policy == MATE_POLICY_SHORTEST
+            and mate_plies is not None
+            and score > 0
+            else None
+        )
+        if (
+            mate_policy == MATE_POLICY_SHORTEST
+            and shortest_win is not None
+            and depth + 1 >= shortest_win
+        ):
+            raise _StopNativeSearch
+
+    try:
+        raw = native.search_native(
+            position,
+            max_depth,
+            rule_history,
+            node_limit,
+            deadline,
+            stop_requested,
+            legacy_callback,
+            nnue_model=_native_nnue_arguments(evaluator),
+        )
+    except _StopNativeSearch:
+        last = iterations[-1]
+        return SearchResult(
+            last.principal_variation[0] if last.principal_variation else None,
+            last.score,
+            len(iterations),
+            sum(item.nodes for item in iterations),
+            last.principal_variation,
+            tuple(iterations),
+        )
+
+    return SearchResult(
+        raw[0],
+        raw[1],
+        raw[2],
+        raw[3],
+        tuple(raw[4]),
+        tuple(iterations),
     )
 
 
@@ -936,6 +1080,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="search implementation",
     )
+    parser.add_argument(
+        "--mate-policy",
+        choices=MATE_POLICIES,
+        default=MATE_POLICY_SHORTEST,
+        help="stop at the first decisive result or keep seeking a shorter one",
+    )
     return parser
 
 
@@ -944,7 +1094,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         position = Position.from_fen(args.fen)
         started = time.perf_counter()
-        result = search(position, args.depth, backend=args.backend)
+        result = search(
+            position,
+            args.depth,
+            backend=args.backend,
+            mate_policy=args.mate_policy,
+        )
     except ValueError as exc:
         print("error: {}".format(exc), file=sys.stderr)
         return 2

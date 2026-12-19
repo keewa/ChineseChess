@@ -4,12 +4,47 @@ from time import perf_counter
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.rules import RuleHistory
 from chinese_chess.search import (
+    MATE_POLICY_FIRST,
+    MATE_POLICY_SHORTEST,
     MATE_SCORE,
+    mate_distance,
     search,
 )
 
 
 class SearchTests(unittest.TestCase):
+    def test_mate_distance_and_finish_policies_stop_immediately(self):
+        position = Position.from_fen(
+            "3aka3/4a4/9/1N7/9/9/9/9/9/3K5 w - - 0 1"
+        )
+
+        for policy in (MATE_POLICY_FIRST, MATE_POLICY_SHORTEST):
+            with self.subTest(policy=policy):
+                result = search(
+                    position,
+                    6,
+                    backend="python",
+                    mate_policy=policy,
+                )
+                self.assertEqual(result.depth, 1)
+                self.assertEqual(result.mate_plies, 1)
+                self.assertEqual(result.iterations[0].mate_plies, 1)
+
+        self.assertIsNone(
+            mate_distance(
+                search(Position.from_fen(START_FEN), 1, backend="python").score
+            )
+        )
+
+    def test_unknown_mate_policy_is_rejected(self):
+        with self.assertRaises(ValueError):
+            search(
+                Position.from_fen(START_FEN),
+                1,
+                backend="python",
+                mate_policy="unknown",
+            )
+
     def test_null_move_does_not_hide_a_forced_mate_at_depth_five(self):
         position = Position.from_fen(
             "r1bakabnr/7R1/9/p1p1C1p1p/9/9/"
