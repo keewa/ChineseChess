@@ -745,8 +745,11 @@ class GuiTests(unittest.TestCase):
             app = ChessApp(engine, show_window=False)
             try:
                 app.opening_book_enabled = False
+                clock[0] = 102.5
+                self.assertEqual(app._current_side_time(RED), 0.0)
                 clock[0] = 103.5
                 app.handle_square_click(3, 4)
+                clock[0] = 104.0
                 app.handle_square_click(4, 4)
                 engine.events = [
                     EngineEvent(
@@ -763,7 +766,7 @@ class GuiTests(unittest.TestCase):
                     app._format_elapsed_time(
                         app._current_side_time(RED)
                     ),
-                    "00:05",
+                    "00:02",
                 )
                 self.assertEqual(
                     app._format_elapsed_time(
@@ -779,14 +782,54 @@ class GuiTests(unittest.TestCase):
                 clock[0] = 112.4
                 self.assertEqual(
                     app._format_elapsed_time(paused_red),
-                    "00:05",
+                    "00:02",
                 )
                 self.assertEqual(
                     app._format_elapsed_time(
                         app._current_side_time(RED)
                     ),
-                    "00:08",
+                    "00:05",
                 )
+            finally:
+                app.engine.close()
+
+    def test_computer_clock_waits_for_search_and_skips_book(self):
+        clock = [100.0]
+        engine = FakeEngine()
+        book = PlayBook.from_entries({"": {"c3c4": 1}})
+        with patch(
+            "chinese_chess.gui.time.perf_counter",
+            side_effect=lambda: clock[0],
+        ):
+            app = ChessApp(
+                engine,
+                show_window=False,
+                opening_book=book,
+            )
+            try:
+                clock[0] = 112.0
+                app.set_side_controller(RED, True)
+                self.assertEqual(app.history, ["c3c4"])
+                self.assertTrue(app.awaiting_engine)
+                self.assertEqual(app._active_engine_side, BLACK)
+                self.assertEqual(app._current_side_time(RED), 0.0)
+                self.assertEqual(app._current_side_time(BLACK), 0.0)
+
+                clock[0] = 115.0
+                engine.events = [
+                    EngineEvent(
+                        "bestmove",
+                        "bestmove b7c7",
+                        engine.search_calls,
+                    )
+                ]
+                app.process_engine_events()
+                self.assertEqual(app._current_side_time(BLACK), 3.0)
+                self.assertTrue(app.awaiting_engine)
+                self.assertEqual(app._active_engine_side, RED)
+
+                clock[0] = 117.25
+                self.assertEqual(app._current_side_time(RED), 2.25)
             finally:
                 app.engine.close()
 
@@ -819,7 +862,7 @@ class GuiTests(unittest.TestCase):
 
                 clock[0] = 108.0
                 app.redo_move()
-                self.assertEqual(app._current_side_time(RED), 4.0)
+                self.assertEqual(app._current_side_time(RED), 2.0)
                 self.assertEqual(app._current_side_time(BLACK), 2.0)
             finally:
                 app.engine.close()

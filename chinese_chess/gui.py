@@ -747,6 +747,7 @@ class ChessApp:
         self.side_elapsed: Dict[int, float] = {RED: 0.0, BLACK: 0.0}
         self.side_time_checkpoints: List[Tuple[float, float]] = [(0.0, 0.0)]
         self.turn_started_at: Optional[float] = None
+        self.game_timer_started = False
         self._opening_book_rng = random.Random()
         self.opening_book: Optional[PlayBook] = opening_book
         if self.opening_book is None:
@@ -953,13 +954,20 @@ class ChessApp:
         if side is not None:
             self.engines[side].stop_search()
 
-    def _start_turn_timer(self) -> None:
+    def _start_clock(self) -> None:
         if (
             self.turn_started_at is None
             and not self.paused
             and not self.game_over
         ):
             self.turn_started_at = time.perf_counter()
+
+    def _start_turn_timer(self) -> None:
+        if (
+            self.game_timer_started
+            and not self.side_is_computer[self.position.side]
+        ):
+            self._start_clock()
 
     def _freeze_turn_timer(self) -> None:
         if self.turn_started_at is None:
@@ -1364,8 +1372,8 @@ class ChessApp:
         self.side_elapsed = {RED: 0.0, BLACK: 0.0}
         self.side_time_checkpoints = [(0.0, 0.0)]
         self.turn_started_at = None
+        self.game_timer_started = False
         self._reset_history_view()
-        self._start_turn_timer()
         self._maybe_start_computer_search()
 
     def load_game_file(self, path: Optional[Path] = None) -> bool:
@@ -1455,12 +1463,12 @@ class ChessApp:
             for _ in range(len(coordinates) + 1)
         ]
         self.turn_started_at = None
+        self.game_timer_started = False
         self._reset_history_view()
         if decision is not None:
             self.status = self._rule_status(decision)
             self._sync_terminal_callout()
         else:
-            self._start_turn_timer()
             if not self.side_is_computer[position.side]:
                 self.status = "已载入：{} · 红方走棋".format(opening.name)
             else:
@@ -1714,6 +1722,8 @@ class ChessApp:
 
         piece = self.position.piece_at(clicked_index)
         if piece is not None and piece // PIECES_PER_SIDE == side:
+            self.game_timer_started = True
+            self._start_turn_timer()
             self.selected = (row, col)
             self.selected_targets = [
                 move
@@ -1906,6 +1916,8 @@ class ChessApp:
         self.status = ""
         self.engine_info = {}
         self.side_scores[side] = None
+        self.game_timer_started = True
+        self._start_clock()
         self.search_root_fen = self.position.fen()
         self.search_side = side
         self.current_search_trace = trace
@@ -2060,6 +2072,10 @@ class ChessApp:
         self.side_is_computer[side] = is_computer
         self.side_scores[side] = None
         if self.position.side == side:
+            if is_computer:
+                self.turn_started_at = None
+            else:
+                self._start_turn_timer()
             self.selected = None
             self.selected_targets = []
         if not self.game_over:
