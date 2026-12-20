@@ -1,6 +1,7 @@
 import unittest
 
 from chinese_chess.evaluation import (
+    _cannon_phase_adjustment,
     _rook_open_directions,
     _unblocked_horse_legs,
     evaluate,
@@ -69,6 +70,20 @@ class EvaluationTests(unittest.TestCase):
             _rook_open_directions(Position.from_fen(START_FEN), RED),
             2,
         )
+
+    def test_cannon_phase_adjustment_tracks_remaining_major_pieces(self):
+        self.assertEqual(
+            _cannon_phase_adjustment(Position.from_fen(START_FEN)),
+            0,
+        )
+        one_cannon = Position.from_fen(
+            "5k3/9/9/9/9/4C4/9/9/9/3K5 w - - 0 1"
+        )
+        cannon_and_rook = Position.from_fen(
+            "5k3/9/9/9/r3C4/9/9/9/9/3K5 w - - 0 1"
+        )
+        self.assertEqual(_cannon_phase_adjustment(one_cannon), -46)
+        self.assertEqual(_cannon_phase_adjustment(cannon_and_rook), -42)
 
 
 if __name__ == "__main__":

@@ -131,6 +131,20 @@ def _rook_open_directions(position: Position, color: int) -> int:
     return count
 
 
+def _cannon_phase_adjustment(position: Position) -> int:
+    phase_pieces = sum(
+        position.pieces[color * PIECES_PER_SIDE + piece_type].bit_count()
+        for color in (RED, BLACK)
+        for piece_type in (ROOK, HORSE, CANNON)
+    )
+    cannon_balance = (
+        position.pieces[RED * PIECES_PER_SIDE + CANNON].bit_count()
+        - position.pieces[BLACK * PIECES_PER_SIDE + CANNON].bit_count()
+    )
+    reduction = (50 * (12 - phase_pieces) + 6) // 12
+    return -reduction * cannon_balance
+
+
 def evaluate(position: Position) -> int:
     total = 0
     for piece, mask in enumerate(position.pieces):
@@ -147,6 +161,7 @@ def evaluate(position: Position) -> int:
         _rook_open_directions(position, RED)
         - _rook_open_directions(position, BLACK)
     )
+    total += _cannon_phase_adjustment(position)
     return total
 
 

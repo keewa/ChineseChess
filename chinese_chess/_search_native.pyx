@@ -1349,6 +1349,10 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
     cdef int piece
     cdef int word
     cdef int square_index
+    cdef int piece_count
+    cdef int phase_pieces = 0
+    cdef int cannon_balance = 0
+    cdef int reduction
     cdef uint64_t mask
     cdef int32_t total = 0
     cdef float score
@@ -1362,13 +1366,25 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
             return -NNUE_SCORE_LIMIT
         return <int32_t>rounded
     for piece in range(PIECE_TYPE_COUNT):
+        piece_count = 0
         for word in range(2):
             mask = board.pieces[piece][word]
             while mask:
                 square_index = cc_ctz64(mask) + word * 64
                 if square_index < SQUARE_COUNT:
                     total += PIECE_SQUARE[square_index][piece]
+                    piece_count += 1
                 mask &= mask - 1
+        if (
+            piece % PIECES_PER_SIDE == ROOK
+            or piece % PIECES_PER_SIDE == HORSE
+            or piece % PIECES_PER_SIDE == CANNON
+        ):
+            phase_pieces += piece_count
+        if piece == CANNON:
+            cannon_balance += piece_count
+        elif piece == PIECES_PER_SIDE + CANNON:
+            cannon_balance -= piece_count
     total += 10 * (
         _unblocked_horse_legs(board, RED)
         - _unblocked_horse_legs(board, BLACK)
@@ -1377,6 +1393,9 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
         _rook_open_directions(board, RED)
         - _rook_open_directions(board, BLACK)
     )
+    if cannon_balance:
+        reduction = (50 * (12 - phase_pieces) + 6) // 12
+        total -= reduction * cannon_balance
     if board.side == RED:
         return total
     return -total

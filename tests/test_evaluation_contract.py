@@ -118,6 +118,27 @@ class EvaluationContractTests(unittest.TestCase):
                 )
                 self.assertEqual(native_result, python_result)
 
+    def test_native_search_agrees_with_reference_on_cannon_phase_adjustment(self):
+        if not native_search_available():
+            self.skipTest("native search extension is not built")
+        positions = (
+            "5k3/9/9/9/9/4C4/9/9/9/3K5 w - - 0 1",
+            "5k3/9/9/9/r3C4/9/9/9/9/3K5 w - - 0 1",
+        )
+        for fen in positions:
+            with self.subTest(fen=fen):
+                python_result = search(
+                    Position.from_fen(fen),
+                    2,
+                    backend="python",
+                )
+                native_result = search(
+                    Position.from_fen(fen),
+                    2,
+                    backend="native",
+                )
+                self.assertEqual(native_result, python_result)
+
 
 if __name__ == "__main__":
     unittest.main()
