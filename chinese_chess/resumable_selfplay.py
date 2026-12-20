@@ -282,6 +282,50 @@ def _release_claims(
         claim.unlink(missing_ok=True)
 
 
+def _process_exists(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = (
+            wintypes.DWORD,
+            wintypes.BOOL,
+            wintypes.DWORD,
+        )
+        open_process.restype = wintypes.HANDLE
+        get_exit_code_process = kernel32.GetExitCodeProcess
+        get_exit_code_process.argtypes = (
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.DWORD),
+        )
+        get_exit_code_process.restype = wintypes.BOOL
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = (wintypes.HANDLE,)
+        close_handle.restype = wintypes.BOOL
+
+        handle = open_process(0x1000, False, pid)
+        if not handle:
+            return ctypes.get_last_error() == 5
+        try:
+            exit_code = wintypes.DWORD()
+            if not get_exit_code_process(handle, ctypes.byref(exit_code)):
+                return True
+            return exit_code.value == 259
+        finally:
+            close_handle(handle)
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 def _supervisor_alive(job_dir: Path, token: str) -> bool:
     try:
         lock = json.loads(
@@ -289,10 +333,9 @@ def _supervisor_alive(job_dir: Path, token: str) -> bool:
         )
         if lock.get("token") != token:
             return False
-        os.kill(int(lock["pid"]), 0)
+        return _process_exists(int(lock["pid"]))
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
         return False
-    return True
 
 
 def _packet_for_record(task_id: int, opening: Opening, record) -> dict:
@@ -428,7 +471,8 @@ class _JobLock:
                 try:
                     value = json.loads(self.path.read_text(encoding="ascii"))
                     pid = int(value["pid"])
-                    os.kill(pid, 0)
+                    if not _process_exists(pid):
+                        raise ProcessLookupError
                 except (
                     OSError,
                     ValueError,

@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +14,7 @@ from chinese_chess.resumable_selfplay import (
     _claim_next,
     _counts,
     _finish_task,
+    _process_exists,
     _release_claims,
     _state_directory,
     _packet_for_record,
@@ -63,6 +67,15 @@ def packet(task_id, training_sample):
 
 
 class ShardDataTests(unittest.TestCase):
+    def test_process_exists_distinguishes_live_and_exited_process(self):
+        self.assertTrue(_process_exists(os.getpid()))
+        process = subprocess.Popen(
+            [sys.executable, "-c", "pass"],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        process.wait(timeout=10)
+        self.assertFalse(_process_exists(process.pid))
+
     def test_draw_and_unresolved_games_keep_score_samples_and_only_mask_outcome(self):
         position = Position.from_fen(START_FEN)
         move = position.legal_moves()[0]
