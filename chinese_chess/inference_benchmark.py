@@ -5,22 +5,41 @@ import statistics
 import time
 from typing import List, NamedTuple, Optional, Sequence
 
-from .nnue import FEATURE_COUNT, NNUEEvaluator, NNUEModel
-from .nnue.model import FEATURE_WIDTH
+import numpy as np
+
+from .nnue import FEATURE_COUNT, FEATURE_VERSION, NNUEEvaluator, NNUEModel
+from .nnue.features import (
+    LEGACY_FEATURE_VERSION,
+    MIRROR_FEATURE_VERSION,
+)
+from .nnue.model import FEATURE_WIDTH, PARAMETER_NAMES
 from .position import Move, Position, START_FEN
 
 CAPTURE_POSITION_FEN = (
     "CRH1k1e2/3ca4/4ea3/9/2hr5/9/9/4E4/4A4/4KA3 w - - 0 1"
 )
+ORIENTATION_POSITION_FEN = (
+    "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 w - - 0 1"
+)
 
 
 class InferenceCost(NamedTuple):
     move_kind: str
+    feature_version: int
     iterations: int
     repeats: int
     nanoseconds_per_node: float
     minimum_nanoseconds: float
     maximum_nanoseconds: float
+
+
+class SearchCost(NamedTuple):
+    feature_version: int
+    depth: int
+    nodes: int
+    nanoseconds_per_node: float
+    orientation_flips: int
+    accumulator_refreshes: int
 
 
 def _select_moves(kind: str) -> tuple[Position, Move, Optional[int]]:
@@ -32,13 +51,23 @@ def _select_moves(kind: str) -> tuple[Position, Move, Optional[int]]:
             if position.piece_at(move.to_square) is None
         )
         return position, move, None
-    position = Position.from_fen(CAPTURE_POSITION_FEN)
-    move = next(
-        move
-        for move in position.legal_moves()
-        if position.piece_at(move.to_square) is not None
-    )
-    return position, move, position.piece_at(move.to_square)
+    if kind == "capture":
+        position = Position.from_fen(CAPTURE_POSITION_FEN)
+        move = next(
+            move
+            for move in position.legal_moves()
+            if position.piece_at(move.to_square) is not None
+        )
+        return position, move, position.piece_at(move.to_square)
+    if kind == "orientation_flip":
+        position = Position.from_fen(ORIENTATION_POSITION_FEN)
+        move = next(
+            move
+            for move in position.legal_moves()
+            if move.piece % 7 == 0 and move.to_square % 9 == 4
+        )
+        return position, move, None
+    raise ValueError("unknown move kind")
 
 
 def _exercise_context(
@@ -50,13 +79,20 @@ def _exercise_context(
     iterations: int,
 ) -> None:
     after_side = position.side ^ 1
+    undo = None
     for index in range(iterations):
         if index & 1:
             context.pop()
+            position.pop(undo)
+            undo = None
             model.score(context.accumulators, position.side)
         else:
+            undo = position.push(move)
             context.push(move, captured)
             model.score(context.accumulators, after_side)
+    if undo is not None:
+        context.pop()
+        position.pop(undo)
 
 
 def measure_inference_cost(
@@ -65,15 +101,21 @@ def measure_inference_cost(
     repeats: int = 5,
     seed: int = 0,
     warmup_iterations: int = 2_000,
+    feature_version: int = FEATURE_VERSION,
 ) -> InferenceCost:
-    if move_kind not in ("quiet", "capture"):
-        raise ValueError("move kind must be quiet or capture")
+    if move_kind not in ("quiet", "capture", "orientation_flip"):
+        raise ValueError(
+            "move kind must be quiet, capture, or orientation_flip"
+        )
     if iterations < 1 or repeats < 1 or warmup_iterations < 0:
         raise ValueError("invalid iteration or repeat count")
     position, move, captured = _select_moves(move_kind)
     durations: List[float] = []
     for repeat_index in range(repeats):
-        model = NNUEModel.random(seed + repeat_index)
+        model = NNUEModel.random(
+            seed + repeat_index,
+            feature_version=feature_version,
+        )
         evaluator = NNUEEvaluator(model)
         context = evaluator.new_context(position)
         _exercise_context(
@@ -85,7 +127,7 @@ def measure_inference_cost(
             warmup_iterations,
         )
         context = evaluator.new_context(position)
-        started = time.perf_counter_ns()
+        started = time.process_time_ns()
         _exercise_context(
             model,
             context,
@@ -94,15 +136,112 @@ def measure_inference_cost(
             captured,
             iterations,
         )
-        elapsed = time.perf_counter_ns() - started
+        elapsed = time.process_time_ns() - started
         durations.append(elapsed / iterations)
     return InferenceCost(
         move_kind,
+        feature_version,
         iterations,
         repeats,
         statistics.median(durations),
         min(durations),
         max(durations),
+    )
+
+
+def _uniform_square_model(seed: int, feature_version: int) -> NNUEModel:
+    base = NNUEModel.random(seed)
+    weights = base.feature_weights.copy()
+    for local_piece in range(14):
+        start = local_piece * 90
+        weights[start : start + 90] = weights[start]
+    return NNUEModel(
+        weights,
+        base.hidden1_weights,
+        base.hidden1_bias,
+        base.hidden2_weights,
+        base.hidden2_bias,
+        base.output_weights,
+        base.output_bias,
+        feature_version,
+    )
+
+
+def _native_model_arguments(model: NNUEModel):
+    buffers = tuple(
+        np.ascontiguousarray(
+            getattr(model, name),
+            dtype=np.float32,
+        ).reshape(-1)
+        for name in PARAMETER_NAMES
+    )
+    return (
+        model.feature_width,
+        model.hidden1_width,
+        model.hidden2_width,
+    ) + buffers + (model.feature_version,)
+
+
+def measure_search_cost(
+    depth: int = 4,
+    repeats: int = 5,
+    seed: int = 0,
+    feature_version: int = FEATURE_VERSION,
+) -> SearchCost:
+    if depth < 1 or repeats < 1:
+        raise ValueError("invalid search depth or repeat count")
+    from . import _search_native
+
+    model = _uniform_square_model(seed, feature_version)
+    native_model = _native_model_arguments(model)
+    warmup_started = time.perf_counter_ns()
+    for _ in range(10):
+        warmup_position = Position.from_fen(ORIENTATION_POSITION_FEN)
+        _search_native.search_native(
+            warmup_position,
+            depth,
+            nnue_model=native_model,
+            profile_nnue=True,
+        )
+    warmup_elapsed = max(1, time.perf_counter_ns() - warmup_started)
+    search_runs = max(
+        2,
+        min(2_000, (10_000_000_000 + warmup_elapsed - 1) // warmup_elapsed),
+    )
+    samples = []
+    for _ in range(repeats):
+        nodes = 0
+        flips = 0
+        refreshes = 0
+        started = time.process_time_ns()
+        for _ in range(search_runs):
+            position = Position.from_fen(ORIENTATION_POSITION_FEN)
+            raw = _search_native.search_native(
+                position,
+                depth,
+                nnue_model=native_model,
+                profile_nnue=True,
+            )
+            nodes += int(raw[3])
+            flips += int(raw[6]["orientation_flips"])
+            refreshes += int(raw[6]["accumulator_refreshes"])
+        elapsed = time.process_time_ns() - started
+        samples.append(
+            (
+                elapsed / max(1, nodes),
+                nodes // search_runs,
+                flips // search_runs,
+                refreshes // search_runs,
+            )
+        )
+    chosen = min(samples, key=lambda item: item[0])
+    return SearchCost(
+        feature_version,
+        depth,
+        chosen[1],
+        chosen[0],
+        chosen[2],
+        chosen[3],
     )
 
 
@@ -119,6 +258,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--iterations", type=_positive_int, default=50_000)
     parser.add_argument("--repeat", type=_positive_int, default=5)
+    parser.add_argument("--search-depth", type=int, default=0)
     return parser
 
 
@@ -130,23 +270,78 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             FEATURE_WIDTH,
         )
     )
-    for kind in ("quiet", "capture"):
-        cost = measure_inference_cost(
-            kind,
-            iterations=args.iterations,
-            repeats=args.repeat,
-        )
-        per_second = 1_000_000_000 / cost.nanoseconds_per_node
-        print(
-            (
-                "{} move update plus score: median {:.2f} us/node "
-                "(range {:.2f}-{:.2f}), {:.0f} nodes/s"
-            ).format(
+    costs = {}
+    for feature_version in (
+        LEGACY_FEATURE_VERSION,
+        MIRROR_FEATURE_VERSION,
+    ):
+        for kind in ("quiet", "capture", "orientation_flip"):
+            cost = measure_inference_cost(
                 kind,
-                cost.nanoseconds_per_node / 1_000,
-                cost.minimum_nanoseconds / 1_000,
-                cost.maximum_nanoseconds / 1_000,
-                per_second,
+                iterations=args.iterations,
+                repeats=args.repeat,
+                feature_version=feature_version,
+            )
+            costs[(feature_version, kind)] = cost
+            per_second = 1_000_000_000 / cost.nanoseconds_per_node
+            print(
+                (
+                    "feature v{} {} move update plus score: "
+                    "median {:.2f} us/node "
+                    "(range {:.2f}-{:.2f}), {:.0f} nodes/s"
+                ).format(
+                    feature_version,
+                    kind,
+                    cost.nanoseconds_per_node / 1_000,
+                    cost.minimum_nanoseconds / 1_000,
+                    cost.maximum_nanoseconds / 1_000,
+                    per_second,
+                )
+            )
+    for kind in ("quiet", "capture", "orientation_flip"):
+        legacy = costs[(LEGACY_FEATURE_VERSION, kind)].nanoseconds_per_node
+        current = costs[
+            (MIRROR_FEATURE_VERSION, kind)
+        ].nanoseconds_per_node
+        print(
+            "{} current-versus-legacy: {:+.1f}%".format(
+                kind,
+                (current / legacy - 1.0) * 100.0,
+            )
+        )
+    if args.search_depth:
+        search_costs = {}
+        for feature_version in (
+            LEGACY_FEATURE_VERSION,
+            MIRROR_FEATURE_VERSION,
+        ):
+            search_cost = measure_search_cost(
+                args.search_depth,
+                repeats=args.repeat,
+                feature_version=feature_version,
+            )
+            search_costs[feature_version] = search_cost
+            print(
+                (
+                    "feature v{} native search depth {}: "
+                    "{:.2f} us/node, {} nodes, "
+                    "{} orientation flips, {} refreshes"
+                ).format(
+                    feature_version,
+                    search_cost.depth,
+                    search_cost.nanoseconds_per_node / 1_000,
+                    search_cost.nodes,
+                    search_cost.orientation_flips,
+                    search_cost.accumulator_refreshes,
+                )
+            )
+        legacy = search_costs[LEGACY_FEATURE_VERSION].nanoseconds_per_node
+        current = search_costs[
+            MIRROR_FEATURE_VERSION
+        ].nanoseconds_per_node
+        print(
+            "native search current-versus-legacy: {:+.1f}%".format(
+                (current / legacy - 1.0) * 100.0
             )
         )
     return 0

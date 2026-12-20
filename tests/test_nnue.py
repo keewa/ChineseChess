@@ -5,11 +5,12 @@ from pathlib import Path
 
 import numpy as np
 
-from chinese_chess.layout import BLACK, RED, SQUARE_COUNT, iter_bits
+from chinese_chess.layout import BLACK, KING, RED, SQUARE_COUNT, iter_bits
 from chinese_chess.nnue import (
     FEATURE_COUNT,
     FEATURE_VERSION,
     MODEL_FORMAT_VERSION,
+    MIRROR_FEATURE_VERSION,
     NNUEEvaluator,
     NNUEModel,
     load_model,
@@ -71,7 +72,16 @@ def flipped_position(position):
     return Position(flipped_pieces, position.side ^ 1)
 
 
-def integer_model(seed):
+def horizontally_mirrored(position):
+    mirrored_pieces = [0] * len(position.pieces)
+    for piece, mask in enumerate(position.pieces):
+        for square_index in iter_bits(mask):
+            row, col = divmod(square_index, 9)
+            mirrored_pieces[piece] |= 1 << (row * 9 + 8 - col)
+    return Position(mirrored_pieces, position.side)
+
+
+def integer_model(seed, feature_version=FEATURE_VERSION):
     generator = np.random.default_rng(seed)
 
     def weights(shape, low=-2, high=3):
@@ -90,6 +100,7 @@ def integer_model(seed):
         np.zeros(32, dtype=np.float32),
         weights((32, 1), -1, 2),
         np.zeros(1, dtype=np.float32),
+        feature_version,
     )
 
 
@@ -143,6 +154,58 @@ class NNUETests(unittest.TestCase):
             self.assertEqual(FEATURE_VERSION, 1)
             self.assertEqual(MODEL_FORMAT_VERSION, 1)
 
+    def test_side_file_mirror_scores_match_in_current_feature_version(self):
+        fen = (
+            "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
+            "w - - 0 1"
+        )
+        position = Position.from_fen(fen)
+        mirrored = horizontally_mirrored(position)
+        model = integer_model(37, MIRROR_FEATURE_VERSION)
+
+        for current, reversed_board in (
+            (position, mirrored),
+            (mirrored, position),
+        ):
+            accumulators = full_accumulators(
+                model.feature_weights,
+                current,
+                MIRROR_FEATURE_VERSION,
+            )
+            other = full_accumulators(
+                model.feature_weights,
+                reversed_board,
+                MIRROR_FEATURE_VERSION,
+            )
+            self.assertEqual(
+                int(round(model.score(accumulators, current.side))),
+                int(round(model.score(other, current.side))),
+            )
+
+    def test_mirror_feature_version_remains_loadable_for_inference(self):
+        model = NNUEModel.random(
+            41,
+            feature_version=MIRROR_FEATURE_VERSION,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mirror.npz"
+            save_model(path, model)
+            loaded = load_model(path)
+        self.assertEqual(
+            loaded.feature_version,
+            MIRROR_FEATURE_VERSION,
+        )
+        position = Position.from_fen(START_FEN)
+        accumulators = full_accumulators(
+            loaded.feature_weights,
+            position,
+            loaded.feature_version,
+        )
+        self.assertIsInstance(
+            loaded.score(accumulators, position.side),
+            float,
+        )
+
     def test_direct_score_matches_forward_for_both_sides(self):
         model = integer_model(31)
         position = Position.from_fen(START_FEN)
@@ -161,7 +224,11 @@ class NNUETests(unittest.TestCase):
             "CRH1k1e2/3ca4/4ea3/9/2hr5/9/9/4E4/4A4/4KA3 w - - 0 1"
         )
         context = evaluator.new_context(position)
-        root = full_accumulators(model.feature_weights, position)
+        root = full_accumulators(
+            model.feature_weights,
+            position,
+            model.feature_version,
+        )
         np.testing.assert_array_equal(context.accumulators, root)
 
         capture = next(
@@ -173,7 +240,11 @@ class NNUETests(unittest.TestCase):
         undo = position.push(capture)
         context.push(capture, captured)
 
-        rebuilt = full_accumulators(model.feature_weights, position)
+        rebuilt = full_accumulators(
+            model.feature_weights,
+            position,
+            model.feature_version,
+        )
         np.testing.assert_allclose(
             context.accumulators,
             rebuilt,
@@ -187,6 +258,59 @@ class NNUETests(unittest.TestCase):
         context.pop()
         position.pop(undo)
         np.testing.assert_array_equal(context.accumulators, root)
+
+    def test_incremental_accumulators_follow_orientation_changes(self):
+        for fen in (
+            "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
+            "w - - 0 1",
+            "3k1a3/5a3/9/3p5/6R2/9/7N1/2r6/9/3K1A3 "
+            "b - - 0 1",
+        ):
+            with self.subTest(fen=fen):
+                model = NNUEModel.random(
+                    43,
+                    feature_version=MIRROR_FEATURE_VERSION,
+                )
+                position = Position.from_fen(fen)
+                evaluator = NNUEEvaluator(model)
+                context = evaluator.new_context(position)
+                root = full_accumulators(
+                    model.feature_weights,
+                    position,
+                    model.feature_version,
+                )
+                move = next(
+                    move
+                    for move in position.legal_moves()
+                    if (
+                        move.piece % 7 == KING
+                        and move.to_square % 9 == 4
+                    )
+                )
+                undo = position.push(move)
+                context.push(move, undo[1])
+
+                rebuilt = full_accumulators(
+                    model.feature_weights,
+                    position,
+                    model.feature_version,
+                )
+                np.testing.assert_allclose(
+                    context.accumulators,
+                    rebuilt,
+                    atol=1e-4,
+                )
+                self.assertEqual(
+                    context.score_for_side(position),
+                    int(round(model.score(rebuilt, position.side))),
+                )
+
+                context.pop()
+                position.pop(undo)
+                np.testing.assert_array_equal(
+                    context.accumulators,
+                    root,
+                )
 
     def test_incremental_and_rebuilt_evaluators_search_identically(self):
         model = integer_model(19)

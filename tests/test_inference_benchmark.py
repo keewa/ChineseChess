@@ -7,12 +7,12 @@ class InferenceBenchmarkTests(unittest.TestCase):
     def test_cost_measurement_includes_spread_and_warmup(self):
         cost = measure_inference_cost(
             "quiet",
-            iterations=20,
+            iterations=2000,
             repeats=2,
-            warmup_iterations=20,
+            warmup_iterations=200,
         )
 
-        self.assertEqual(cost.iterations, 20)
+        self.assertEqual(cost.iterations, 2000)
         self.assertEqual(cost.repeats, 2)
         self.assertGreater(cost.nanoseconds_per_node, 0.0)
         self.assertLessEqual(

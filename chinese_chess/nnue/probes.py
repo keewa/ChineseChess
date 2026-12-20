@@ -140,6 +140,7 @@ def _predict_model(
         accumulators = full_accumulators(
             model.feature_weights,
             sample.position,
+            model.feature_version,
         )
         values.append(
             float(model.score(accumulators, sample.position.side))

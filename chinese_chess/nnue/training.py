@@ -25,6 +25,7 @@ from ..training_data import (
 )
 from .features import (
     PERSPECTIVES,
+    SUPPORTED_FEATURE_VERSIONS,
     active_features,
     full_accumulators,
 )
@@ -182,6 +183,7 @@ def accumulate_sample_gradients(
     accumulators = full_accumulators(
         model.feature_weights,
         sample.position,
+        model.feature_version,
     )
     forward = model.forward(accumulators, sample.position.side)
     loss, output_gradient = loss_and_output_gradient(
@@ -234,6 +236,7 @@ def accumulate_sample_gradients(
         for feature_id in active_features(
             sample.position,
             perspective,
+            model.feature_version,
         ):
             feature_gradients[feature_id] += gradient
     return loss
@@ -334,6 +337,7 @@ def evaluate_samples(
         accumulators = full_accumulators(
             model.feature_weights,
             sample.position,
+            model.feature_version,
         )
         score = model.score(accumulators, sample.position.side)
         loss, _ = loss_and_output_gradient(
@@ -437,6 +441,8 @@ class TrainingSession:
         outcome_loss_weight: float = OUTCOME_LOSS_WEIGHT,
         draw_loss_weight: float = DRAW_LOSS_WEIGHT,
     ) -> "TrainingSession":
+        if model.feature_version not in SUPPORTED_FEATURE_VERSIONS:
+            raise ValueError("training requires a supported feature version")
         return cls(
             model,
             AdamOptimizer(model, learning_rate),
@@ -661,7 +667,7 @@ def save_checkpoint(
     metadata = {
         "checkpoint_version": CHECKPOINT_VERSION,
         "model_format_version": MODEL_FORMAT_VERSION,
-        "feature_version": FEATURE_VERSION,
+        "feature_version": session.model.feature_version,
         "completed_epoch": session.completed_epoch,
         "target_epochs": checkpoint.target_epochs,
         "batch_size": checkpoint.batch_size,
@@ -728,7 +734,8 @@ def load_checkpoint(path: Path) -> TrainingCheckpoint:
             raise ValueError("unsupported checkpoint version")
         if metadata.get("model_format_version") != MODEL_FORMAT_VERSION:
             raise ValueError("checkpoint model format does not match")
-        if metadata.get("feature_version") != FEATURE_VERSION:
+        feature_version = metadata.get("feature_version")
+        if feature_version not in SUPPORTED_FEATURE_VERSIONS:
             raise ValueError("checkpoint feature version does not match")
         model_arrays = {}
         for name in PARAMETER_NAMES:
@@ -740,7 +747,10 @@ def load_checkpoint(path: Path) -> TrainingCheckpoint:
                 dtype=np.float32,
                 copy=True,
             )
-        model = NNUEModel(**model_arrays)
+        model = NNUEModel(
+            **model_arrays,
+            feature_version=feature_version,
+        )
         learning_rate = float(metadata["learning_rate"])
         outcome_loss_weight = float(
             metadata.get("outcome_loss_weight", OUTCOME_LOSS_WEIGHT)
@@ -864,6 +874,23 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="start a fresh optimizer from these weights",
     )
+    parser.add_argument(
+        "--reinterpret-initial-model-features",
+        action="store_true",
+        help=(
+            "treat an older model's parameters as current-version weights "
+            "for controlled retraining"
+        ),
+    )
+    parser.add_argument(
+        "--feature-version",
+        type=int,
+        choices=SUPPORTED_FEATURE_VERSIONS,
+        help=(
+            "feature encoding for a new model (default: current project "
+            "version)"
+        ),
+    )
     parser.add_argument("--save-every", type=_positive_int)
     parser.add_argument("--best-output", type=Path)
     parser.add_argument("--patience", type=_positive_int)
@@ -915,6 +942,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         if args.initial_model is not None and args.resume is not None:
             raise ValueError("--initial-model and --resume are mutually exclusive")
+        if (
+            args.reinterpret_initial_model_features
+            and args.initial_model is None
+        ):
+            raise ValueError(
+                "--reinterpret-initial-model-features requires --initial-model"
+            )
         datasets = load_training_datasets(
             args.data,
             args.validation_data,
@@ -1032,6 +1066,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     )
                 )
             if (
+                args.feature_version is not None
+                and args.feature_version
+                != loaded.session.model.feature_version
+            ):
+                raise ValueError(
+                    "resume feature version mismatch: expected {}, got {}".format(
+                        loaded.session.model.feature_version,
+                        args.feature_version,
+                    )
+                )
+            if (
                 args.feature_width != loaded.session.model.feature_width
                 or args.hidden1_width != loaded.session.model.hidden1_width
                 or args.hidden2_width != loaded.session.model.hidden2_width
@@ -1041,16 +1086,33 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
             session = loaded.session
         else:
-            initial_model = (
-                NNUEModel(**{
-                    name: np.array(value, dtype=np.float32, copy=True)
-                    for name, value in load_model(
-                        args.initial_model
-                    ).parameters().items()
-                })
-                if args.initial_model is not None
-                else None
+            feature_version = (
+                args.feature_version
+                if args.feature_version is not None
+                else FEATURE_VERSION
             )
+            initial_model = None
+            if args.initial_model is not None:
+                loaded_initial = load_model(args.initial_model)
+                if (
+                    loaded_initial.feature_version != feature_version
+                    and not args.reinterpret_initial_model_features
+                ):
+                    raise ValueError(
+                        "initial model uses feature version {}; "
+                        "pass --reinterpret-initial-model-features to "
+                        "reuse its weights as version {} weights".format(
+                            loaded_initial.feature_version,
+                            feature_version,
+                        )
+                    )
+                initial_model = NNUEModel(
+                    **{
+                        name: np.array(value, dtype=np.float32, copy=True)
+                        for name, value in loaded_initial.parameters().items()
+                    },
+                    feature_version=feature_version,
+                )
             seed = args.seed if args.seed is not None else 0
             batch_size = (
                 args.batch_size
@@ -1086,6 +1148,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     args.hidden1_width,
                     args.hidden2_width,
                     args.feature_width,
+                    feature_version,
                 ),
                 learning_rate,
                 seed,
@@ -1120,14 +1183,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             save_periodic_checkpoint,
             patience,
         )
-        final_model = NNUEModel(**session.model.parameters())
+        final_model = NNUEModel(
+            **session.model.parameters(),
+            feature_version=session.model.feature_version,
+        )
         save_model(args.output, final_model)
         if checkpoint_path is not None:
             save_checkpoint(checkpoint_path, checkpoint)
         if args.best_output is not None:
             if session.best_model_parameters is None:
                 raise ValueError("no validation result selected a best model")
-            best_model = NNUEModel(**session.best_model_parameters)
+            best_model = NNUEModel(
+                **session.best_model_parameters,
+                feature_version=session.model.feature_version,
+            )
             save_model(args.best_output, best_model)
     except (OSError, RuntimeError, ValueError) as exc:
         print("error: {}".format(exc), file=sys.stderr)
@@ -1142,6 +1211,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "completed_epoch": session.completed_epoch,
                 "best_validation_loss": session.best_validation_loss,
                 "best_epoch": session.best_epoch,
+                "feature_version": session.model.feature_version,
                 "outcome_loss_weight": session.outcome_loss_weight,
                 "draw_loss_weight": session.draw_loss_weight,
                 "score_loss_weight": SCORE_LOSS_WEIGHT,

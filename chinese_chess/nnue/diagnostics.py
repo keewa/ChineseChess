@@ -45,12 +45,14 @@ def _frequency_summary(values: np.ndarray) -> dict:
 def _perspective_counts(
     samples: Sequence[TrainingSample],
     perspective: int,
+    feature_version: int = FEATURE_VERSION,
 ) -> np.ndarray:
     counts = np.zeros(FEATURE_COUNT, dtype=np.int64)
     for sample in samples:
         for feature_id in active_features(
             sample.position,
             perspective,
+            feature_version,
         ):
             counts[feature_id] += 1
     return counts
@@ -74,13 +76,34 @@ def diagnose_feature_coverage(
 ) -> dict:
     if not train_samples:
         raise ValueError("training split is empty")
+    feature_version = (
+        model.feature_version
+        if model is not None
+        else FEATURE_VERSION
+    )
     train_by_perspective = {
-        "red": _perspective_counts(train_samples, RED),
-        "black": _perspective_counts(train_samples, BLACK),
+        "red": _perspective_counts(
+            train_samples,
+            RED,
+            feature_version,
+        ),
+        "black": _perspective_counts(
+            train_samples,
+            BLACK,
+            feature_version,
+        ),
     }
     validation_by_perspective = {
-        "red": _perspective_counts(validation_samples, RED),
-        "black": _perspective_counts(validation_samples, BLACK),
+        "red": _perspective_counts(
+            validation_samples,
+            RED,
+            feature_version,
+        ),
+        "black": _perspective_counts(
+            validation_samples,
+            BLACK,
+            feature_version,
+        ),
     }
     train_counts = train_by_perspective["red"] + train_by_perspective["black"]
     validation_counts = (
@@ -135,7 +158,11 @@ def diagnose_feature_coverage(
         feature_ids = [
             feature_id
             for perspective in PERSPECTIVES
-            for feature_id in active_features(sample.position, perspective)
+            for feature_id in active_features(
+                sample.position,
+                perspective,
+                feature_version,
+            )
         ]
         unseen_count = sum(
             train_counts[feature_id] == 0 for feature_id in feature_ids
@@ -217,7 +244,7 @@ def diagnose_feature_coverage(
         }
 
     return {
-        "feature_version": FEATURE_VERSION,
+        "feature_version": feature_version,
         "feature_count": FEATURE_COUNT,
         "train_samples": len(train_samples),
         "validation_samples": len(validation_samples),

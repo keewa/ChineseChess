@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from chinese_chess.position import Position, START_FEN
+from chinese_chess.nnue import FEATURE_VERSION
 from chinese_chess.rules import (
     NO_LEGAL_MOVES,
     RULESET_SIMPLIFIED,
@@ -267,7 +268,7 @@ class TrainingDataTests(unittest.TestCase):
             )
             self.assertEqual(
                 manifest["generation"]["feature_version"],
-                1,
+                FEATURE_VERSION,
             )
             self.assertEqual(
                 manifest["label_audit"]["occurrences"],

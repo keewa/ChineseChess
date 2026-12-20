@@ -11,8 +11,14 @@ from unittest.mock import patch
 
 import numpy as np
 
-from chinese_chess.layout import RED
-from chinese_chess.nnue import NNUEEvaluator, NNUEModel, load_model, save_model
+from chinese_chess.layout import RED, iter_bits
+from chinese_chess.nnue import (
+    MIRROR_FEATURE_VERSION,
+    NNUEEvaluator,
+    NNUEModel,
+    load_model,
+    save_model,
+)
 from chinese_chess.nnue.evaluator import NNUE_SCORE_LIMIT
 from chinese_chess.nnue.features import active_features, full_accumulators
 from chinese_chess.nnue.training import (
@@ -56,6 +62,15 @@ def training_sample(search_score=500, outcome=1):
         "opening-a",
         "game-a",
     )
+
+
+def horizontally_mirrored_position(position):
+    mirrored_pieces = [0] * len(position.pieces)
+    for piece, mask in enumerate(position.pieces):
+        for square_index in iter_bits(mask):
+            row, col = divmod(square_index, 9)
+            mirrored_pieces[piece] |= 1 << (row * 9 + 8 - col)
+    return Position(mirrored_pieces, position.side)
 
 
 def objective(model, sample):
@@ -142,6 +157,42 @@ class NNUETrainingTests(unittest.TestCase):
                 numerical,
                 delta=max(2.0e-4, abs(numerical) * 0.03),
                 msg=name,
+            )
+
+    def test_mirror_positions_share_loss_and_gradients(self):
+        model = NNUEModel.random(
+            17,
+            feature_version=MIRROR_FEATURE_VERSION,
+        )
+        position = Position.from_fen(
+            "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 w - - 0 1"
+        )
+        original = training_sample()._replace(position=position)
+        mirrored = original._replace(
+            position=horizontally_mirrored_position(position)
+        )
+        first = _zero_gradients(model)
+        second = _zero_gradients(model)
+
+        first_loss = accumulate_sample_gradients(
+            model,
+            original,
+            first,
+        )
+        second_loss = accumulate_sample_gradients(
+            model,
+            mirrored,
+            second,
+        )
+
+        self.assertAlmostEqual(first_loss, second_loss, places=7)
+        for name in first:
+            np.testing.assert_allclose(
+                first[name],
+                second[name],
+                rtol=1.0e-6,
+                atol=1.0e-6,
+                err_msg=name,
             )
 
     def test_training_step_reduces_the_objective(self):
@@ -652,6 +703,65 @@ class NNUETrainingTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(weight_mismatch, 2)
+
+    def test_cli_requires_explicit_feature_reinterpretation_for_old_model(self):
+        sample = training_sample(300, 1)
+        legacy = NNUEModel.random(47, feature_version=1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_path = root / "train.bin"
+            validation_path = root / "validation.bin"
+            initial_path = root / "legacy.npz"
+            output = root / "current.npz"
+            write_training_data(
+                data_path,
+                [sample],
+                dataset_metadata("train"),
+            )
+            write_training_data(
+                validation_path,
+                [sample],
+                dataset_metadata("validation"),
+            )
+            save_model(initial_path, legacy)
+            base_args = [
+                "--data",
+                str(data_path),
+                "--validation-data",
+                str(validation_path),
+                "--initial-model",
+                str(initial_path),
+                "--feature-version",
+                str(MIRROR_FEATURE_VERSION),
+                "--output",
+                str(output),
+                "--epochs",
+                "1",
+                "--batch-size",
+                "1",
+                "--learning-rate",
+                "0.001",
+                "--seed",
+                "7",
+                "--allow-small-validation",
+            ]
+            with redirect_stderr(io.StringIO()):
+                rejected = main(base_args)
+            self.assertEqual(rejected, 2)
+            self.assertFalse(output.exists())
+
+            with redirect_stdout(io.StringIO()):
+                accepted = main(
+                    [
+                        *base_args,
+                        "--reinterpret-initial-model-features",
+                    ]
+                )
+            self.assertEqual(accepted, 0)
+            self.assertEqual(
+                load_model(output).feature_version,
+                MIRROR_FEATURE_VERSION,
+            )
 
     def test_resume_matches_with_explicit_single_thread_blas(self):
         train_sample = training_sample(300, 1)

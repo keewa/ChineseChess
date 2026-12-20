@@ -2,7 +2,11 @@ import unittest
 from time import perf_counter
 
 from chinese_chess.benchmark import BENCHMARK_CASES
-from chinese_chess.nnue import NNUEModel, NNUEEvaluator
+from chinese_chess.nnue import (
+    MIRROR_FEATURE_VERSION,
+    NNUEModel,
+    NNUEEvaluator,
+)
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.rules import RuleHistory
 from chinese_chess.search import (
@@ -217,7 +221,7 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
             model.feature_width,
             model.hidden1_width,
             model.hidden2_width,
-        ) + buffers
+        ) + buffers + (model.feature_version,)
 
     def test_static_evaluation_matches_python_across_model_widths(self):
         from chinese_chess import _search_native
@@ -226,6 +230,14 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
             Position.from_fen(START_FEN),
             Position.from_fen(BENCHMARK_CASES[0].fen),
             Position.from_fen(BENCHMARK_CASES[2].fen),
+            Position.from_fen(
+                "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
+                "w - - 0 1"
+            ),
+            Position.from_fen(
+                "3k1a3/5a3/9/3p5/6R2/9/7N1/2r6/9/3K1A3 "
+                "w - - 0 1"
+            ),
         ]
         for feature_width, hidden1_width, hidden2_width in self.WIDTHS:
             with self.subTest(
@@ -254,6 +266,10 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
             Position.from_fen(START_FEN),
             Position.from_fen(BENCHMARK_CASES[0].fen),
             Position.from_fen(BENCHMARK_CASES[2].fen),
+            Position.from_fen(
+                "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
+                "w - - 0 1"
+            ),
         ]
         for feature_width, hidden1_width, hidden2_width in self.WIDTHS:
             evaluator = NNUEEvaluator(
@@ -282,6 +298,65 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
                         backend="native",
                     )
                     self.assertEqual(actual, expected)
+
+    def test_native_search_reports_orientation_refresh_stats(self):
+        from chinese_chess import _search_native
+
+        model = NNUEModel.random(
+            53,
+            feature_version=MIRROR_FEATURE_VERSION,
+        )
+        position = Position.from_fen(
+            "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
+            "w - - 0 1"
+        )
+        evaluator = NNUEEvaluator(model)
+        expected = search(
+            Position.from_fen(position.fen()),
+            2,
+            evaluator=evaluator,
+            backend="python",
+        )
+        actual = search(
+            Position.from_fen(position.fen()),
+            2,
+            evaluator=evaluator,
+            backend="native",
+        )
+        self.assertEqual(actual, expected)
+        raw = _search_native.search_native(
+            position,
+            2,
+            nnue_model=self.native_arguments(model),
+            profile_nnue=True,
+        )
+        self.assertEqual(len(raw), 7)
+        self.assertGreater(raw[6]["orientation_flips"], 0)
+        self.assertGreaterEqual(
+            raw[6]["accumulator_refreshes"],
+            raw[6]["orientation_flips"],
+        )
+
+    def test_legacy_feature_model_matches_between_backends(self):
+        model = NNUEModel.random(59, feature_version=1)
+        evaluator = NNUEEvaluator(model)
+        position = Position.from_fen(
+            "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
+            "w - - 0 1"
+        )
+        expected = search(
+            Position.from_fen(position.fen()),
+            2,
+            evaluator=evaluator,
+            backend="python",
+        )
+        actual = search(
+            Position.from_fen(position.fen()),
+            2,
+            evaluator=evaluator,
+            backend="native",
+        )
+        self.assertEqual(actual, expected)
 
 
 if __name__ == "__main__":

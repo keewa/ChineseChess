@@ -14,6 +14,7 @@ from .features import (
     FEATURE_COUNT,
     FEATURE_VERSION,
     FEATURES_PER_PERSPECTIVE,
+    SUPPORTED_FEATURE_VERSIONS,
 )
 
 MODEL_FORMAT_VERSION = 1
@@ -49,6 +50,7 @@ class NNUEModel:
         hidden2_bias: np.ndarray,
         output_weights: np.ndarray,
         output_bias: np.ndarray,
+        feature_version: int = FEATURE_VERSION,
     ) -> None:
         self.feature_weights = feature_weights
         self.hidden1_weights = hidden1_weights
@@ -57,6 +59,9 @@ class NNUEModel:
         self.hidden2_bias = hidden2_bias
         self.output_weights = output_weights
         self.output_bias = output_bias
+        if feature_version not in SUPPORTED_FEATURE_VERSIONS:
+            raise ValueError("unsupported feature version")
+        self.feature_version = int(feature_version)
         self._validate()
         self.fingerprint = self._calculate_fingerprint()
 
@@ -67,6 +72,7 @@ class NNUEModel:
         hidden1_width: int = HIDDEN1_WIDTH,
         hidden2_width: int = HIDDEN2_WIDTH,
         feature_width: int = FEATURE_WIDTH,
+        feature_version: int = FEATURE_VERSION,
     ) -> "NNUEModel":
         if feature_width < 1 or hidden1_width < 1 or hidden2_width < 1:
             raise ValueError("network widths must be positive")
@@ -95,6 +101,7 @@ class NNUEModel:
                 (hidden2_width, 1),
             ).astype(np.float32),
             np.zeros(1, dtype=np.float32),
+            feature_version,
         )
 
     def _validate(self) -> None:
@@ -203,7 +210,7 @@ def _metadata_bytes(model: NNUEModel) -> bytes:
     metadata = {
         "format": "chinese-chess-nnue",
         "format_version": MODEL_FORMAT_VERSION,
-        "feature_version": FEATURE_VERSION,
+        "feature_version": model.feature_version,
         "feature_count": FEATURE_COUNT,
         "features_per_perspective": FEATURES_PER_PERSPECTIVE,
         "feature_width": model.feature_width,
@@ -263,13 +270,14 @@ def load_model(path: Path) -> NNUEModel:
             raise ValueError("invalid model format")
         if metadata.get("format_version") != MODEL_FORMAT_VERSION:
             raise ValueError("unsupported model format version")
-        if metadata.get("feature_version") != FEATURE_VERSION:
+        feature_version = metadata.get("feature_version")
+        if feature_version not in SUPPORTED_FEATURE_VERSIONS:
             raise ValueError("model uses a different feature version")
         arrays = {
             name: np.array(archive[name], dtype=np.float32, copy=True)
             for name in PARAMETER_NAMES
         }
-    model = NNUEModel(**arrays)
+    model = NNUEModel(**arrays, feature_version=feature_version)
     if metadata.get("hidden1_width") != model.hidden1_width:
         raise ValueError("model metadata hidden1 width does not match weights")
     if metadata.get("hidden2_width") != model.hidden2_width:

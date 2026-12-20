@@ -96,6 +96,8 @@ cdef enum:
     NO_MOVE = -1
     NO_SQUARE = -1
     NNUE_SCORE_LIMIT = 30_000
+    LEGACY_FEATURE_VERSION = 1
+    CURRENT_FEATURE_VERSION = 2
 
 
 cdef uint64_t KING_TARGETS[2][SQUARE_COUNT][2]
@@ -126,6 +128,7 @@ cdef uint64_t ZOBRIST_SIDE = 0
 
 
 ctypedef struct NNUEState:
+    int feature_version
     int feature_width
     int input_width
     int hidden1_width
@@ -140,6 +143,9 @@ ctypedef struct NNUEState:
     float* accumulators
     float* hidden1
     float* hidden2
+    uint8_t mirrored[2]
+    uint64_t flips
+    uint64_t refreshes
 
 
 ctypedef struct Board:
@@ -160,6 +166,7 @@ ctypedef struct Undo:
     int32_t halfmove_clock
     int32_t fullmove_number
     uint64_t hash
+    uint8_t nnue_flip
 
 
 ctypedef struct RuleState:
@@ -1058,6 +1065,39 @@ cdef int generate_moves(
     return count
 
 
+cdef inline int nnue_local_square(
+    int square_index,
+    int perspective,
+    int mirrored,
+) noexcept nogil:
+    cdef int local_square
+    if perspective == RED:
+        local_square = square_index
+    else:
+        local_square = SQUARE_COUNT - 1 - square_index
+    if mirrored:
+        local_square = (
+            (local_square // BOARD_WIDTH) * BOARD_WIDTH
+            + BOARD_WIDTH - 1
+            - local_square % BOARD_WIDTH
+        )
+    return local_square
+
+
+cdef inline uint8_t nnue_wants_mirror(
+    Board* board,
+    NNUEState* nnue,
+    int perspective,
+) noexcept nogil:
+    cdef int king = king_square(board, perspective)
+    cdef int local_col = king % BOARD_WIDTH
+    if nnue.feature_version != CURRENT_FEATURE_VERSION:
+        return 0
+    if perspective == BLACK:
+        local_col = BOARD_WIDTH - 1 - local_col
+    return 1 if local_col == 5 else 0
+
+
 cdef inline void nnue_add_piece(
     NNUEState* nnue,
     int piece,
@@ -1069,9 +1109,17 @@ cdef inline void nnue_add_piece(
     cdef int width = nnue.feature_width
     cdef int red_local_piece = piece_type if color == RED else PIECES_PER_SIDE + piece_type
     cdef int black_local_piece = piece_type if color == BLACK else PIECES_PER_SIDE + piece_type
-    cdef int red_row = red_local_piece * SQUARE_COUNT + square_index
+    cdef int red_row = (
+        red_local_piece * SQUARE_COUNT
+        + nnue_local_square(square_index, RED, nnue.mirrored[RED])
+    )
     cdef int black_row = (
-        black_local_piece * SQUARE_COUNT + (SQUARE_COUNT - 1 - square_index)
+        black_local_piece * SQUARE_COUNT
+        + nnue_local_square(
+            square_index,
+            BLACK,
+            nnue.mirrored[BLACK],
+        )
     )
     cdef const float* red_weights = nnue.feature_weights + red_row * width
     cdef const float* black_weights = nnue.feature_weights + black_row * width
@@ -1088,6 +1136,8 @@ cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
     cdef int word
     cdef int square_index
     cdef uint64_t mask
+    nnue.mirrored[RED] = nnue_wants_mirror(board, nnue, RED)
+    nnue.mirrored[BLACK] = nnue_wants_mirror(board, nnue, BLACK)
     memset(nnue.accumulators, 0, 2 * nnue.feature_width * sizeof(float))
     for piece in range(PIECE_TYPE_COUNT):
         for word in range(2):
@@ -1155,6 +1205,7 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
     cdef int feature_width = <int>nnue_model[0]
     cdef int hidden1_width = <int>nnue_model[1]
     cdef int hidden2_width = <int>nnue_model[2]
+    cdef int feature_version
     cdef const float[::1] feature_buffer
     cdef const float[::1] hidden1_weights_buffer
     cdef const float[::1] hidden1_bias_buffer
@@ -1162,8 +1213,20 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
     cdef const float[::1] hidden2_bias_buffer
     cdef const float[::1] output_weights_buffer
     cdef const float[::1] output_bias_buffer
-    if feature_width < 1 or hidden1_width < 1 or hidden2_width < 1:
+    if len(nnue_model) != 11:
+        raise ValueError("NNUE model buffer count does not match")
+    feature_version = <int>nnue_model[10]
+    if (
+        feature_width < 1
+        or hidden1_width < 1
+        or hidden2_width < 1
+    ):
         raise ValueError("NNUE widths must be positive")
+    if feature_version not in (
+        LEGACY_FEATURE_VERSION,
+        CURRENT_FEATURE_VERSION,
+    ):
+        raise ValueError("unsupported NNUE feature version")
     feature_buffer = nnue_model[3]
     hidden1_weights_buffer = nnue_model[4]
     hidden1_bias_buffer = nnue_model[5]
@@ -1181,6 +1244,7 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
         or len(output_bias_buffer) != 1
     ):
         raise ValueError("NNUE weight buffers do not match model widths")
+    nnue.feature_version = feature_version
     nnue.feature_width = feature_width
     nnue.input_width = 2 * feature_width
     nnue.hidden1_width = hidden1_width
@@ -1213,14 +1277,31 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
     cdef uint64_t to_bit = <uint64_t>1 << (to_square & 63)
     cdef int8_t captured = board.square_piece[to_square]
     cdef int moving_color = board.side
+    cdef int perspective
+    cdef int new_local_col
+    cdef int new_mirror
+    cdef uint8_t flip = 0
     undo.move = move
     undo.captured = captured
     undo.side = board.side
     undo.halfmove_clock = board.halfmove_clock
     undo.fullmove_number = board.fullmove_number
     undo.hash = board.hash
+    if (
+        board.nnue != NULL
+        and piece % PIECES_PER_SIDE == KING
+    ):
+        perspective = piece // PIECES_PER_SIDE
+        if board.nnue.feature_version == CURRENT_FEATURE_VERSION:
+            new_local_col = to_square % BOARD_WIDTH
+            if perspective == BLACK:
+                new_local_col = BOARD_WIDTH - 1 - new_local_col
+            new_mirror = 1 if new_local_col == 5 else 0
+            if new_mirror != board.nnue.mirrored[perspective]:
+                flip = 1
+    undo.nnue_flip = flip
 
-    if board.nnue != NULL:
+    if board.nnue != NULL and not flip:
         if captured >= 0:
             nnue_add_piece(board.nnue, captured, to_square, -1.0)
         nnue_add_piece(board.nnue, piece, from_square, -1.0)
@@ -1248,6 +1329,10 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
     if board.side == BLACK:
         board.fullmove_number += 1
     board.side ^= 1
+    if board.nnue != NULL and flip:
+        nnue_refresh(board.nnue, board)
+        board.nnue.flips += 1
+        board.nnue.refreshes += 1
 
 
 cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
@@ -1260,7 +1345,7 @@ cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
     cdef int to_word = to_square >> 6
     cdef uint64_t from_bit = <uint64_t>1 << (from_square & 63)
     cdef uint64_t to_bit = <uint64_t>1 << (to_square & 63)
-    if board.nnue != NULL:
+    if board.nnue != NULL and not undo.nnue_flip:
         nnue_add_piece(board.nnue, piece, to_square, -1.0)
         nnue_add_piece(board.nnue, piece, from_square, 1.0)
         if captured >= 0:
@@ -1278,6 +1363,9 @@ cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
     board.halfmove_clock = undo.halfmove_clock
     board.fullmove_number = undo.fullmove_number
     board.hash = undo.hash
+    if board.nnue != NULL and undo.nnue_flip:
+        nnue_refresh(board.nnue, board)
+        board.nnue.refreshes += 1
 
 
 cdef inline void make_null(Board* board, Undo* undo) noexcept nogil:
@@ -1287,6 +1375,7 @@ cdef inline void make_null(Board* board, Undo* undo) noexcept nogil:
     undo.halfmove_clock = board.halfmove_clock
     undo.fullmove_number = board.fullmove_number
     undo.hash = board.hash
+    undo.nnue_flip = 0
     board.halfmove_clock += 1
     if board.side == BLACK:
         board.fullmove_number += 1
@@ -2125,6 +2214,7 @@ def search_native(
     object on_iteration=None,
     object nnue_model=None,
     object mate_policy="shortest",
+    object profile_nnue=False,
 ):
     cdef Search* search = <Search*>calloc(1, sizeof(Search))
     cdef int index
@@ -2176,6 +2266,8 @@ def search_native(
             nnue_configure(&search.nnue, nnue_model)
             search.board.nnue = &search.nnue
             nnue_refresh(&search.nnue, &search.board)
+            search.nnue.flips = 0
+            search.nnue.refreshes = 0
         search.node_limit = <int64_t>node_limit if node_limit is not None else -1
         search.has_deadline = deadline is not None
         search.deadline = <double>deadline if deadline is not None else 0.0
@@ -2287,7 +2379,7 @@ def search_native(
         else:
             best_move = fallback
             pv = (decode_move(fallback),)
-        return (
+        result = (
             decode_move(best_move),
             int(last_score),
             completed_depth,
@@ -2295,6 +2387,14 @@ def search_native(
             pv,
             tuple(iterations),
         )
+        if profile_nnue:
+            return result + (
+                {
+                    "orientation_flips": int(search.nnue.flips),
+                    "accumulator_refreshes": int(search.nnue.refreshes),
+                },
+            )
+        return result
     finally:
         free(search.tt_key)
         free(search.tt_score)
