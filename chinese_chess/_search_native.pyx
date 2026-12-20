@@ -110,6 +110,7 @@ cdef uint8_t ELEPHANT_BLOCKER[2][SQUARE_COUNT][4]
 cdef uint8_t HORSE_COUNT[2][SQUARE_COUNT]
 cdef uint8_t HORSE_TARGET[2][SQUARE_COUNT][8]
 cdef uint8_t HORSE_BLOCKER[2][SQUARE_COUNT][8]
+cdef uint8_t HORSE_LEG[2][SQUARE_COUNT][4]
 cdef uint8_t ELEPHANT_ATTACKER_COUNT[2][SQUARE_COUNT]
 cdef uint8_t ELEPHANT_ATTACKER_SOURCE[2][SQUARE_COUNT][4]
 cdef uint8_t ELEPHANT_ATTACKER_BLOCKER[2][SQUARE_COUNT][4]
@@ -253,6 +254,8 @@ def _initialize_tables():
     cdef int ray_index
     cdef int piece
     cdef int square_index
+    cdef int blocker_square
+    cdef bint found
     cdef object item
     cdef object mask_value
 
@@ -290,10 +293,23 @@ def _initialize_tables():
 
             entries = layout_module.HORSE_TARGETS[color][source]
             HORSE_COUNT[color][source] = len(entries)
+            for direction in range(4):
+                HORSE_LEG[color][source][direction] = 255
             for entry in range(len(entries)):
                 item = entries[entry]
                 HORSE_TARGET[color][source][entry] = item.target
                 HORSE_BLOCKER[color][source][entry] = item.blocker
+                blocker_square = int(item.blocker)
+                found = False
+                for direction in range(4):
+                    if HORSE_LEG[color][source][direction] == blocker_square:
+                        found = True
+                        break
+                if not found:
+                    for direction in range(4):
+                        if HORSE_LEG[color][source][direction] == 255:
+                            HORSE_LEG[color][source][direction] = blocker_square
+                            break
 
             entries = layout_module.ELEPHANT_ATTACKERS[color][source]
             ELEPHANT_ATTACKER_COUNT[color][source] = len(entries)
@@ -1285,6 +1301,28 @@ cdef inline void unmake_null(Board* board, Undo* undo) noexcept nogil:
     board.hash = undo.hash
 
 
+cdef inline int _unblocked_horse_legs(Board* board, int color) noexcept nogil:
+    cdef uint64_t horses
+    cdef int word
+    cdef int square_index
+    cdef int direction
+    cdef int leg
+    cdef int total = 0
+
+    for word in range(2):
+        horses = board.pieces[color * PIECES_PER_SIDE + HORSE][word]
+        while horses:
+            square_index = cc_ctz64(horses) + word * 64
+            horses &= horses - 1
+            for direction in range(4):
+                leg = HORSE_LEG[color][square_index][direction]
+                if leg == 255:
+                    break
+                if board.square_piece[leg] < 0:
+                    total += 1
+    return total
+
+
 cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
     cdef int piece
     cdef int word
@@ -1309,6 +1347,10 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
                 if square_index < SQUARE_COUNT:
                     total += PIECE_SQUARE[square_index][piece]
                 mask &= mask - 1
+    total += 10 * (
+        _unblocked_horse_legs(board, RED)
+        - _unblocked_horse_legs(board, BLACK)
+    )
     if board.side == RED:
         return total
     return -total

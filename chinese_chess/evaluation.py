@@ -10,6 +10,7 @@ from .layout import (
     CANNON,
     ELEPHANT,
     HORSE,
+    HORSE_TARGETS,
     KING,
     PAWN,
     PIECES_PER_SIDE,
@@ -27,6 +28,8 @@ PIECE_VALUES = (
     450,
     100,
 )
+
+HORSE_LEG_BONUS = 10
 
 
 def _build_table(
@@ -92,6 +95,24 @@ PIECE_SQUARE_VALUES = tuple(
 )
 
 
+def _unblocked_horse_legs(position: Position, color: int) -> int:
+    occupied = position.all_occupied
+    count = 0
+    horses = position.pieces[color * PIECES_PER_SIDE + HORSE]
+    while horses:
+        bit = horses & -horses
+        square_index = bit.bit_length() - 1
+        horses ^= bit
+        legs = {
+            blocker
+            for _, blocker in HORSE_TARGETS[color][square_index]
+        }
+        count += sum(
+            1 for leg in legs if not occupied & (1 << leg)
+        )
+    return count
+
+
 def evaluate(position: Position) -> int:
     total = 0
     for piece, mask in enumerate(position.pieces):
@@ -100,6 +121,10 @@ def evaluate(position: Position) -> int:
             bit = mask & -mask
             total += values[bit.bit_length() - 1]
             mask ^= bit
+    total += HORSE_LEG_BONUS * (
+        _unblocked_horse_legs(position, RED)
+        - _unblocked_horse_legs(position, BLACK)
+    )
     return total
 
 

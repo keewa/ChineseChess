@@ -1,6 +1,11 @@
 import unittest
 
-from chinese_chess.evaluation import evaluate, evaluate_for_side
+from chinese_chess.evaluation import (
+    _unblocked_horse_legs,
+    evaluate,
+    evaluate_for_side,
+)
+from chinese_chess.layout import BLACK, RED
 from chinese_chess.position import Position, START_FEN
 
 
@@ -31,6 +36,22 @@ class EvaluationTests(unittest.TestCase):
         )
         black = Position.from_fen(red.fen().replace(" w ", " b "))
         self.assertEqual(evaluate_for_side(black), -evaluate_for_side(red))
+
+    def test_horse_leg_mobility_counts_only_unblocked_directions(self):
+        open_horse = Position.from_fen(
+            "4k4/9/9/9/9/4H4/9/9/9/4K4 w - - 0 1"
+        )
+        blocked_leg = Position.from_fen(
+            "4k4/9/9/9/4p4/4H4/9/9/9/4K4 w - - 0 1"
+        )
+        friendly_landing = Position.from_fen(
+            "4k4/9/9/3P5/9/4H4/9/9/9/4K4 w - - 0 1"
+        )
+
+        self.assertEqual(_unblocked_horse_legs(open_horse, RED), 4)
+        self.assertEqual(_unblocked_horse_legs(blocked_leg, RED), 3)
+        self.assertEqual(_unblocked_horse_legs(friendly_landing, RED), 4)
+        self.assertEqual(_unblocked_horse_legs(open_horse, BLACK), 0)
 
 
 if __name__ == "__main__":
