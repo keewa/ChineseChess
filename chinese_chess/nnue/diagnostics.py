@@ -12,10 +12,10 @@ from ..layout import BLACK, RED
 from ..openings import load_openings
 from ..training_data import TrainingSample
 from .features import (
-    FEATURE_COUNT,
     FEATURE_VERSION,
     PERSPECTIVES,
     active_features,
+    feature_count_for_version,
 )
 from .model import NNUEModel, load_model
 from .training import evaluate_samples, load_training_datasets
@@ -47,7 +47,10 @@ def _perspective_counts(
     perspective: int,
     feature_version: int = FEATURE_VERSION,
 ) -> np.ndarray:
-    counts = np.zeros(FEATURE_COUNT, dtype=np.int64)
+    counts = np.zeros(
+        feature_count_for_version(feature_version),
+        dtype=np.int64,
+    )
     for sample in samples:
         for feature_id in active_features(
             sample.position,
@@ -245,7 +248,7 @@ def diagnose_feature_coverage(
 
     return {
         "feature_version": feature_version,
-        "feature_count": FEATURE_COUNT,
+        "feature_count": feature_count_for_version(feature_version),
         "train_samples": len(train_samples),
         "validation_samples": len(validation_samples),
         "train_frequency": _frequency_summary(train_counts),

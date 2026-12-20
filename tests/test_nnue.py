@@ -7,6 +7,7 @@ import numpy as np
 
 from chinese_chess.layout import BLACK, KING, RED, SQUARE_COUNT, iter_bits
 from chinese_chess.nnue import (
+    BUCKET_FEATURE_VERSION,
     FEATURE_COUNT,
     FEATURE_VERSION,
     MODEL_FORMAT_VERSION,
@@ -18,10 +19,14 @@ from chinese_chess.nnue import (
 )
 from chinese_chess.nnue.features import (
     active_features,
+    conditioning_values,
     feature_index,
+    feature_count_for_version,
     full_accumulators,
+    perspective_bucket,
 )
 from chinese_chess.nnue.evaluator import NNUE_SCORE_LIMIT
+from chinese_chess.nnue.model import conditioning_count_for_version
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.search import search
 
@@ -34,8 +39,21 @@ class FullNNUEContext:
         accumulators = full_accumulators(
             self.model.feature_weights,
             position,
+            self.model.feature_version,
         )
-        score = int(round(self.model.score(accumulators, position.side)))
+        score = int(
+            round(
+                self.model.score(
+                    accumulators,
+                    position.side,
+                    conditioning_values(
+                        position,
+                        position.side,
+                        self.model.feature_version,
+                    ),
+                )
+            )
+        )
         return max(
             -NNUE_SCORE_LIMIT,
             min(NNUE_SCORE_LIMIT, score),
@@ -93,8 +111,15 @@ def integer_model(seed, feature_version=FEATURE_VERSION):
         ).astype(np.float32)
 
     return NNUEModel(
-        weights((FEATURE_COUNT, 128)),
-        weights((256, 16), -1, 2),
+        weights((feature_count_for_version(feature_version), 128)),
+        weights(
+            (
+                256 + conditioning_count_for_version(feature_version),
+                16,
+            ),
+            -1,
+            2,
+        ),
         np.zeros(16, dtype=np.float32),
         weights((16, 32), -1, 2),
         np.zeros(32, dtype=np.float32),
@@ -206,6 +231,63 @@ class NNUETests(unittest.TestCase):
             float,
         )
 
+    def test_conditioning_follows_each_perspective_king_location(self):
+        model = integer_model(47, BUCKET_FEATURE_VERSION)
+        self.assertEqual(
+            feature_count_for_version(BUCKET_FEATURE_VERSION),
+            FEATURE_COUNT,
+        )
+        self.assertEqual(model.input_width, 258)
+        self.assertEqual(model.conditioning_width, 2)
+
+        start = Position.from_fen(START_FEN)
+        self.assertEqual(
+            perspective_bucket(start, RED, BUCKET_FEATURE_VERSION),
+            0,
+        )
+        self.assertEqual(
+            perspective_bucket(start, BLACK, BUCKET_FEATURE_VERSION),
+            0,
+        )
+        self.assertEqual(
+            conditioning_values(start, RED, BUCKET_FEATURE_VERSION),
+            (0.0, 0.0),
+        )
+
+        mixed = Position.from_fen(
+            "3k5/9/9/9/9/9/9/9/9/4K4 w - - 0 1"
+        )
+        self.assertEqual(
+            conditioning_values(mixed, RED, BUCKET_FEATURE_VERSION),
+            (0.0, 1.0),
+        )
+        self.assertEqual(
+            conditioning_values(mixed, BLACK, BUCKET_FEATURE_VERSION),
+            (1.0, 0.0),
+        )
+        self.assertTrue(
+            all(
+                feature_id < FEATURE_COUNT
+                for perspective in (RED, BLACK)
+                for feature_id in active_features(
+                    mixed,
+                    perspective,
+                    BUCKET_FEATURE_VERSION,
+                )
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "conditioned.npz"
+            save_model(path, model)
+            loaded = load_model(path)
+        self.assertEqual(loaded.feature_version, BUCKET_FEATURE_VERSION)
+        self.assertEqual(
+            loaded.feature_weights.shape[0],
+            FEATURE_COUNT,
+        )
+        self.assertEqual(loaded.input_width, 258)
+        self.assertEqual(loaded.conditioning_width, 2)
+
     def test_direct_score_matches_forward_for_both_sides(self):
         model = integer_model(31)
         position = Position.from_fen(START_FEN)
@@ -311,6 +393,66 @@ class NNUETests(unittest.TestCase):
                     context.accumulators,
                     root,
                 )
+
+    def test_conditioning_changes_follow_king_without_rebuilding_accumulators(self):
+        model = NNUEModel.random(
+            51,
+            feature_version=BUCKET_FEATURE_VERSION,
+        )
+        position = Position.from_fen(
+            "3k5/9/9/9/3P5/9/9/9/9/4K4 w - - 0 1"
+        )
+        evaluator = NNUEEvaluator(model)
+        context = evaluator.new_context(position)
+        root = full_accumulators(
+            model.feature_weights,
+            position,
+            model.feature_version,
+        )
+        self.assertEqual(
+            conditioning_values(
+                position,
+                position.side,
+                model.feature_version,
+            ),
+            (0.0, 1.0),
+        )
+        move = next(
+            move
+            for move in position.legal_moves()
+            if move.piece % 7 == KING and move.to_square % 9 == 3
+        )
+        undo = position.push(move)
+        context.push(move, undo[1])
+        rebuilt = full_accumulators(
+            model.feature_weights,
+            position,
+            model.feature_version,
+        )
+        np.testing.assert_allclose(
+            context.accumulators,
+            rebuilt,
+            atol=1e-4,
+        )
+        self.assertEqual(
+            conditioning_values(
+                position,
+                position.side,
+                model.feature_version,
+            ),
+            (1.0, 1.0),
+        )
+        context.pop()
+        position.pop(undo)
+        np.testing.assert_array_equal(context.accumulators, root)
+        self.assertEqual(
+            conditioning_values(
+                position,
+                position.side,
+                model.feature_version,
+            ),
+            (0.0, 1.0),
+        )
 
     def test_incremental_and_rebuilt_evaluators_search_identically(self):
         model = integer_model(19)

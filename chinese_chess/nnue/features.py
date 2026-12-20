@@ -17,13 +17,23 @@ from ..position import Position
 FEATURE_VERSION = 1
 LEGACY_FEATURE_VERSION = 1
 MIRROR_FEATURE_VERSION = 2
+BUCKET_FEATURE_VERSION = 3
 SUPPORTED_FEATURE_VERSIONS = (
     LEGACY_FEATURE_VERSION,
     MIRROR_FEATURE_VERSION,
+    BUCKET_FEATURE_VERSION,
 )
 FEATURES_PER_PERSPECTIVE = PIECE_TYPE_COUNT * SQUARE_COUNT
 FEATURE_COUNT = FEATURES_PER_PERSPECTIVE
+CENTER_BUCKET = 0
+SIDE_BUCKET = 1
+BUCKET_COUNT = 2
 PERSPECTIVES = (RED, BLACK)
+
+
+def feature_count_for_version(feature_version: int) -> int:
+    _validate_feature_version(feature_version)
+    return FEATURES_PER_PERSPECTIVE
 
 
 def _validate_feature_version(feature_version: int) -> None:
@@ -63,6 +73,52 @@ def perspective_is_mirrored(
     if perspective == BLACK:
         local_col = 8 - local_col
     return local_col == 5
+
+
+def perspective_bucket(
+    position: Position,
+    perspective: int,
+    feature_version: int = FEATURE_VERSION,
+) -> int:
+    _validate_feature_version(feature_version)
+    if perspective not in PERSPECTIVES:
+        raise ValueError("invalid perspective")
+    if feature_version != BUCKET_FEATURE_VERSION:
+        return CENTER_BUCKET
+    king_square = position.king_square(perspective)
+    local_col = king_square % 9
+    if perspective == BLACK:
+        local_col = 8 - local_col
+    if local_col == 5:
+        local_col = 3
+    return CENTER_BUCKET if local_col == 4 else SIDE_BUCKET
+
+
+def conditioning_values(
+    position: Position,
+    side_to_move: int,
+    feature_version: int = FEATURE_VERSION,
+) -> Tuple[float, ...]:
+    if side_to_move not in PERSPECTIVES:
+        raise ValueError("invalid side to move")
+    if feature_version != BUCKET_FEATURE_VERSION:
+        return ()
+    return (
+        float(
+            perspective_bucket(
+                position,
+                side_to_move,
+                feature_version,
+            )
+        ),
+        float(
+            perspective_bucket(
+                position,
+                side_to_move ^ 1,
+                feature_version,
+            )
+        ),
+    )
 
 
 def feature_index(

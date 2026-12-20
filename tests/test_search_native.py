@@ -3,6 +3,7 @@ from time import perf_counter
 
 from chinese_chess.benchmark import BENCHMARK_CASES
 from chinese_chess.nnue import (
+    BUCKET_FEATURE_VERSION,
     MIRROR_FEATURE_VERSION,
     NNUEModel,
     NNUEEvaluator,
@@ -344,6 +345,40 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
             "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
             "w - - 0 1"
         )
+        expected = search(
+            Position.from_fen(position.fen()),
+            2,
+            evaluator=evaluator,
+            backend="python",
+        )
+        actual = search(
+            Position.from_fen(position.fen()),
+            2,
+            evaluator=evaluator,
+            backend="native",
+        )
+        self.assertEqual(actual, expected)
+
+    def test_conditioned_model_matches_python_and_native_search(self):
+        from chinese_chess import _search_native
+
+        model = NNUEModel.random(
+            61,
+            feature_version=BUCKET_FEATURE_VERSION,
+        )
+        position = Position.from_fen(
+            "3k5/9/9/9/3P5/9/9/9/9/4K4 w - - 0 1"
+        )
+        evaluator = NNUEEvaluator(model)
+        expected_score = evaluator.new_context(position).score_for_side(
+            position
+        )
+        actual_score = _search_native.evaluate_native(
+            position,
+            self.native_arguments(model),
+        )
+        self.assertLessEqual(abs(actual_score - expected_score), 1)
+
         expected = search(
             Position.from_fen(position.fen()),
             2,

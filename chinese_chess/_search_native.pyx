@@ -97,7 +97,8 @@ cdef enum:
     NO_SQUARE = -1
     NNUE_SCORE_LIMIT = 30_000
     LEGACY_FEATURE_VERSION = 1
-    CURRENT_FEATURE_VERSION = 2
+    MIRROR_FEATURE_VERSION = 2
+    BUCKET_FEATURE_VERSION = 3
 
 
 cdef uint64_t KING_TARGETS[2][SQUARE_COUNT][2]
@@ -1091,11 +1092,25 @@ cdef inline uint8_t nnue_wants_mirror(
 ) noexcept nogil:
     cdef int king = king_square(board, perspective)
     cdef int local_col = king % BOARD_WIDTH
-    if nnue.feature_version != CURRENT_FEATURE_VERSION:
+    if nnue.feature_version < MIRROR_FEATURE_VERSION:
         return 0
     if perspective == BLACK:
         local_col = BOARD_WIDTH - 1 - local_col
     return 1 if local_col == 5 else 0
+
+
+cdef inline int nnue_conditioning_bucket(
+    Board* board,
+    NNUEState* nnue,
+    int perspective,
+) noexcept nogil:
+    cdef int king = king_square(board, perspective)
+    cdef int local_col = king % BOARD_WIDTH
+    if perspective == BLACK:
+        local_col = BOARD_WIDTH - 1 - local_col
+    if nnue.mirrored[perspective] and local_col == 5:
+        local_col = 3
+    return 0 if local_col == 4 else 1
 
 
 cdef inline void nnue_add_piece(
@@ -1149,7 +1164,11 @@ cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
                 mask &= mask - 1
 
 
-cdef float nnue_forward(NNUEState* nnue, int side) noexcept nogil:
+cdef float nnue_forward(
+    NNUEState* nnue,
+    Board* board,
+    int side,
+) noexcept nogil:
     cdef int width = nnue.feature_width
     cdef int hidden1_width = nnue.hidden1_width
     cdef int hidden2_width = nnue.hidden2_width
@@ -1159,6 +1178,8 @@ cdef float nnue_forward(NNUEState* nnue, int side) noexcept nogil:
     cdef int output_index
     cdef float input_value
     cdef float total
+    cdef int side_bucket
+    cdef int opponent_bucket
     if side == BLACK:
         first = nnue.accumulators + width
         second = nnue.accumulators
@@ -1178,6 +1199,24 @@ cdef float nnue_forward(NNUEState* nnue, int side) noexcept nogil:
                 input_value
                 * nnue.hidden1_weights[
                     (width + index) * hidden1_width + output_index
+                ]
+            )
+    if nnue.feature_version == BUCKET_FEATURE_VERSION:
+        side_bucket = nnue_conditioning_bucket(board, nnue, side)
+        opponent_bucket = nnue_conditioning_bucket(
+            board,
+            nnue,
+            side ^ 1,
+        )
+        for output_index in range(hidden1_width):
+            nnue.hidden1[output_index] += (
+                side_bucket
+                * nnue.hidden1_weights[
+                    (2 * width) * hidden1_width + output_index
+                ]
+                + opponent_bucket
+                * nnue.hidden1_weights[
+                    (2 * width + 1) * hidden1_width + output_index
                 ]
             )
     for output_index in range(hidden1_width):
@@ -1206,6 +1245,8 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
     cdef int hidden1_width = <int>nnue_model[1]
     cdef int hidden2_width = <int>nnue_model[2]
     cdef int feature_version
+    cdef int feature_count
+    cdef int conditioning_count
     cdef const float[::1] feature_buffer
     cdef const float[::1] hidden1_weights_buffer
     cdef const float[::1] hidden1_bias_buffer
@@ -1224,9 +1265,14 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
         raise ValueError("NNUE widths must be positive")
     if feature_version not in (
         LEGACY_FEATURE_VERSION,
-        CURRENT_FEATURE_VERSION,
+        MIRROR_FEATURE_VERSION,
+        BUCKET_FEATURE_VERSION,
     ):
         raise ValueError("unsupported NNUE feature version")
+    feature_count = PIECE_TYPE_COUNT * SQUARE_COUNT
+    conditioning_count = (
+        2 if feature_version == BUCKET_FEATURE_VERSION else 0
+    )
     feature_buffer = nnue_model[3]
     hidden1_weights_buffer = nnue_model[4]
     hidden1_bias_buffer = nnue_model[5]
@@ -1235,8 +1281,9 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
     output_weights_buffer = nnue_model[8]
     output_bias_buffer = nnue_model[9]
     if (
-        len(feature_buffer) != PIECE_TYPE_COUNT * SQUARE_COUNT * feature_width
-        or len(hidden1_weights_buffer) != 2 * feature_width * hidden1_width
+        len(feature_buffer) != feature_count * feature_width
+        or len(hidden1_weights_buffer)
+        != (2 * feature_width + conditioning_count) * hidden1_width
         or len(hidden1_bias_buffer) != hidden1_width
         or len(hidden2_weights_buffer) != hidden1_width * hidden2_width
         or len(hidden2_bias_buffer) != hidden2_width
@@ -1246,7 +1293,7 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
         raise ValueError("NNUE weight buffers do not match model widths")
     nnue.feature_version = feature_version
     nnue.feature_width = feature_width
-    nnue.input_width = 2 * feature_width
+    nnue.input_width = 2 * feature_width + conditioning_count
     nnue.hidden1_width = hidden1_width
     nnue.hidden2_width = hidden2_width
     nnue.feature_weights = &feature_buffer[0]
@@ -1280,6 +1327,7 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
     cdef int perspective
     cdef int new_local_col
     cdef int new_mirror
+    cdef uint8_t orientation_changed = 0
     cdef uint8_t flip = 0
     undo.move = move
     undo.captured = captured
@@ -1292,12 +1340,13 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
         and piece % PIECES_PER_SIDE == KING
     ):
         perspective = piece // PIECES_PER_SIDE
-        if board.nnue.feature_version == CURRENT_FEATURE_VERSION:
+        if board.nnue.feature_version >= MIRROR_FEATURE_VERSION:
             new_local_col = to_square % BOARD_WIDTH
             if perspective == BLACK:
                 new_local_col = BOARD_WIDTH - 1 - new_local_col
             new_mirror = 1 if new_local_col == 5 else 0
             if new_mirror != board.nnue.mirrored[perspective]:
+                orientation_changed = 1
                 flip = 1
     undo.nnue_flip = flip
 
@@ -1331,7 +1380,8 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
     board.side ^= 1
     if board.nnue != NULL and flip:
         nnue_refresh(board.nnue, board)
-        board.nnue.flips += 1
+        if orientation_changed:
+            board.nnue.flips += 1
         board.nnue.refreshes += 1
 
 
@@ -1447,7 +1497,7 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
     cdef float score
     cdef double rounded
     if board.nnue != NULL:
-        score = nnue_forward(board.nnue, board.side)
+        score = nnue_forward(board.nnue, board, board.side)
         rounded = nearbyint(<double>score)
         if rounded > NNUE_SCORE_LIMIT:
             return NNUE_SCORE_LIMIT
@@ -2421,7 +2471,7 @@ def evaluate_native(object position, object nnue_model):
         initialize_board(board, position)
         nnue_configure(nnue, nnue_model)
         nnue_refresh(nnue, board)
-        raw = nnue_forward(nnue, board.side)
+        raw = nnue_forward(nnue, board, board.side)
         rounded = nearbyint(<double>raw)
         if rounded > NNUE_SCORE_LIMIT:
             return NNUE_SCORE_LIMIT

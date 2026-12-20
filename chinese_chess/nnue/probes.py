@@ -15,7 +15,7 @@ from ..evaluation import evaluate_for_side
 from ..position import Position
 from ..search import MATE_DISTANCE_THRESHOLD, search
 from ..training_data import TrainingDataReader, TrainingSample
-from .features import full_accumulators
+from .features import conditioning_values, full_accumulators
 from .model import NNUEModel, load_model, save_model
 from .training import (
     SCORE_SCALE_CP,
@@ -143,7 +143,17 @@ def _predict_model(
             model.feature_version,
         )
         values.append(
-            float(model.score(accumulators, sample.position.side))
+            float(
+                model.score(
+                    accumulators,
+                    sample.position.side,
+                    conditioning_values(
+                        sample.position,
+                        sample.position.side,
+                        model.feature_version,
+                    ),
+                )
+            )
         )
     return values
 
@@ -398,10 +408,13 @@ def _run_overfit(args) -> int:
             raise ValueError(
                 "initial model widths do not match"
             )
-        model = NNUEModel(**{
-            name: np.array(value, dtype=np.float32, copy=True)
-            for name, value in initial.parameters().items()
-        })
+        model = NNUEModel(
+            **{
+                name: np.array(value, dtype=np.float32, copy=True)
+                for name, value in initial.parameters().items()
+            },
+            feature_version=initial.feature_version,
+        )
         initial_fingerprint = initial.fingerprint
     else:
         model = NNUEModel.random(
@@ -411,7 +424,8 @@ def _run_overfit(args) -> int:
             args.feature_width,
         )
         initial_fingerprint = NNUEModel(
-            **model.parameters()
+            **model.parameters(),
+            feature_version=model.feature_version,
         ).fingerprint
     session = TrainingSession.new(
         model,

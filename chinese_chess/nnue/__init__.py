@@ -1,5 +1,6 @@
 from .evaluator import NNUEEvaluator
 from .features import (
+    BUCKET_FEATURE_VERSION,
     FEATURE_COUNT,
     FEATURE_VERSION,
     MIRROR_FEATURE_VERSION,
@@ -12,6 +13,7 @@ from .model import (
 )
 
 __all__ = (
+    "BUCKET_FEATURE_VERSION",
     "FEATURE_COUNT",
     "FEATURE_VERSION",
     "MODEL_FORMAT_VERSION",

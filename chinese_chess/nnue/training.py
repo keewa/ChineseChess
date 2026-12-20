@@ -24,9 +24,12 @@ from ..training_data import (
     sha256_file,
 )
 from .features import (
+    BUCKET_FEATURE_VERSION,
+    MIRROR_FEATURE_VERSION,
     PERSPECTIVES,
     SUPPORTED_FEATURE_VERSIONS,
     active_features,
+    conditioning_values,
     full_accumulators,
 )
 from .model import (
@@ -34,6 +37,7 @@ from .model import (
     MODEL_FORMAT_VERSION,
     PARAMETER_NAMES,
     NNUEModel,
+    conditioning_count_for_version,
     load_model,
     save_model,
 )
@@ -59,6 +63,36 @@ class DatasetFingerprint(NamedTuple):
     sha256: str
     bytes: int
     records: int
+
+
+def initialize_conditioning_from_flat_model(
+    model: NNUEModel,
+) -> NNUEModel:
+    if model.feature_version != MIRROR_FEATURE_VERSION:
+        raise ValueError(
+        "conditioning initialization requires a mirrored flat model"
+        )
+    parameters = {
+        name: np.array(value, dtype=np.float32, copy=True)
+        for name, value in model.parameters().items()
+    }
+    context_count = conditioning_count_for_version(
+        BUCKET_FEATURE_VERSION
+    )
+    parameters["hidden1_weights"] = np.concatenate(
+        (
+            parameters["hidden1_weights"],
+            np.zeros(
+                (context_count, model.hidden1_width),
+                dtype=np.float32,
+            ),
+        ),
+        axis=0,
+    )
+    return NNUEModel(
+        **parameters,
+        feature_version=BUCKET_FEATURE_VERSION,
+    )
 
 
 def _zero_gradients(model: NNUEModel) -> Dict[str, np.ndarray]:
@@ -185,7 +219,15 @@ def accumulate_sample_gradients(
         sample.position,
         model.feature_version,
     )
-    forward = model.forward(accumulators, sample.position.side)
+    forward = model.forward(
+        accumulators,
+        sample.position.side,
+        conditioning_values(
+            sample.position,
+            sample.position.side,
+            model.feature_version,
+        ),
+    )
     loss, output_gradient = loss_and_output_gradient(
         forward.score,
         sample.outcome,
@@ -218,8 +260,10 @@ def accumulate_sample_gradients(
         forward.inputs,
         hidden1_gradient,
     )
-    input_gradient = hidden1_gradient @ model.hidden1_weights.T
     feature_width = model.feature_width
+    input_gradient = (
+        hidden1_gradient @ model.hidden1_weights.T
+    )[: 2 * feature_width]
     if sample.position.side == RED:
         perspective_gradients = (
             input_gradient[:feature_width],
@@ -339,7 +383,15 @@ def evaluate_samples(
             sample.position,
             model.feature_version,
         )
-        score = model.score(accumulators, sample.position.side)
+        score = model.score(
+            accumulators,
+            sample.position.side,
+            conditioning_values(
+                sample.position,
+                sample.position.side,
+                model.feature_version,
+            ),
+        )
         loss, _ = loss_and_output_gradient(
             score,
             sample.outcome,
@@ -640,7 +692,10 @@ def save_checkpoint(
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     session = checkpoint.session
-    current_model = NNUEModel(**session.model.parameters())
+    current_model = NNUEModel(
+        **session.model.parameters(),
+        feature_version=session.model.feature_version,
+    )
     arrays: Dict[str, np.ndarray] = {
         "metadata": np.frombuffer(
             b"placeholder",
@@ -883,6 +938,14 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--initialize-conditioning-from-flat-model",
+        action="store_true",
+        help=(
+            "start king-location conditioning inputs at zero on a "
+            "mirrored flat model"
+        ),
+    )
+    parser.add_argument(
         "--feature-version",
         type=int,
         choices=SUPPORTED_FEATURE_VERSIONS,
@@ -948,6 +1011,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ):
             raise ValueError(
                 "--reinterpret-initial-model-features requires --initial-model"
+            )
+        if (
+            args.reinterpret_initial_model_features
+            and args.initialize_conditioning_from_flat_model
+        ):
+            raise ValueError(
+                "--reinterpret-initial-model-features and "
+                "--initialize-conditioning-from-flat-model are mutually exclusive"
+            )
+        if (
+            args.initialize_conditioning_from_flat_model
+            and args.initial_model is None
+        ):
+            raise ValueError(
+                "--initialize-conditioning-from-flat-model requires --initial-model"
             )
         datasets = load_training_datasets(
             args.data,
@@ -1094,25 +1172,48 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             initial_model = None
             if args.initial_model is not None:
                 loaded_initial = load_model(args.initial_model)
-                if (
-                    loaded_initial.feature_version != feature_version
-                    and not args.reinterpret_initial_model_features
-                ):
-                    raise ValueError(
-                        "initial model uses feature version {}; "
-                        "pass --reinterpret-initial-model-features to "
-                        "reuse its weights as version {} weights".format(
-                            loaded_initial.feature_version,
-                            feature_version,
+                if args.initialize_conditioning_from_flat_model:
+                    if feature_version != BUCKET_FEATURE_VERSION:
+                        raise ValueError(
+                            "conditioning initialization requires feature version {}".format(
+                                BUCKET_FEATURE_VERSION
+                            )
                         )
+                    initial_model = initialize_conditioning_from_flat_model(
+                        loaded_initial
                     )
-                initial_model = NNUEModel(
-                    **{
-                        name: np.array(value, dtype=np.float32, copy=True)
-                        for name, value in loaded_initial.parameters().items()
-                    },
-                    feature_version=feature_version,
-                )
+                else:
+                    if (
+                        feature_version == BUCKET_FEATURE_VERSION
+                        and loaded_initial.feature_version
+                        != BUCKET_FEATURE_VERSION
+                    ):
+                        raise ValueError(
+                            "a flat model must be expanded with "
+                            "--initialize-conditioning-from-flat-model before "
+                            "training feature version {}".format(
+                                BUCKET_FEATURE_VERSION
+                            )
+                        )
+                    if (
+                        loaded_initial.feature_version != feature_version
+                        and not args.reinterpret_initial_model_features
+                    ):
+                        raise ValueError(
+                            "initial model uses feature version {}; "
+                            "pass --reinterpret-initial-model-features to "
+                            "reuse its weights as version {} weights".format(
+                                loaded_initial.feature_version,
+                                feature_version,
+                            )
+                        )
+                    initial_model = NNUEModel(
+                        **{
+                            name: np.array(value, dtype=np.float32, copy=True)
+                            for name, value in loaded_initial.parameters().items()
+                        },
+                        feature_version=feature_version,
+                    )
             seed = args.seed if args.seed is not None else 0
             batch_size = (
                 args.batch_size

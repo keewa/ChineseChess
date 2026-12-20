@@ -13,6 +13,8 @@ import numpy as np
 
 from chinese_chess.layout import RED, iter_bits
 from chinese_chess.nnue import (
+    BUCKET_FEATURE_VERSION,
+    FEATURE_COUNT,
     MIRROR_FEATURE_VERSION,
     NNUEEvaluator,
     NNUEModel,
@@ -20,7 +22,11 @@ from chinese_chess.nnue import (
     save_model,
 )
 from chinese_chess.nnue.evaluator import NNUE_SCORE_LIMIT
-from chinese_chess.nnue.features import active_features, full_accumulators
+from chinese_chess.nnue.features import (
+    active_features,
+    conditioning_values,
+    full_accumulators,
+)
 from chinese_chess.nnue.training import (
     TrainingCheckpoint,
     TrainingSession,
@@ -28,6 +34,7 @@ from chinese_chess.nnue.training import (
     accumulate_sample_gradients,
     dataset_fingerprints,
     evaluate_samples,
+    initialize_conditioning_from_flat_model,
     load_checkpoint,
     load_training_datasets,
     loss_and_output_gradient,
@@ -194,6 +201,110 @@ class NNUETrainingTests(unittest.TestCase):
                 atol=1.0e-6,
                 err_msg=name,
             )
+
+    def test_conditioning_initialization_preserves_flat_model_scores(self):
+        flat = NNUEModel.random(
+            23,
+            feature_version=MIRROR_FEATURE_VERSION,
+        )
+        conditioned = initialize_conditioning_from_flat_model(flat)
+        self.assertEqual(
+            conditioned.feature_version,
+            BUCKET_FEATURE_VERSION,
+        )
+        np.testing.assert_array_equal(
+            conditioned.feature_weights,
+            flat.feature_weights,
+        )
+        np.testing.assert_array_equal(
+            conditioned.hidden1_weights[:-2],
+            flat.hidden1_weights,
+        )
+        np.testing.assert_array_equal(
+            conditioned.hidden1_weights[-2:],
+            np.zeros((2, flat.hidden1_width), dtype=np.float32),
+        )
+        for name in (
+            "hidden1_bias",
+            "hidden2_weights",
+            "hidden2_bias",
+            "output_weights",
+            "output_bias",
+        ):
+            np.testing.assert_array_equal(
+                getattr(conditioned, name),
+                getattr(flat, name),
+            )
+        for fen in (
+            START_FEN,
+            "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
+            "w - - 0 1",
+        ):
+            position = Position.from_fen(fen)
+            flat_score = flat.score(
+                full_accumulators(
+                    flat.feature_weights,
+                    position,
+                    flat.feature_version,
+                ),
+                position.side,
+            )
+            conditioned_score = conditioned.score(
+                full_accumulators(
+                    conditioned.feature_weights,
+                    position,
+                    conditioned.feature_version,
+                ),
+                position.side,
+                conditioning_values(
+                    position,
+                    position.side,
+                    conditioned.feature_version,
+                ),
+            )
+            self.assertEqual(conditioned_score, flat_score)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "conditioned-checkpoint.npz"
+            save_checkpoint(
+                path,
+                TrainingCheckpoint(
+                    TrainingSession.new(conditioned, 0.001, 9),
+                    1,
+                    1,
+                    0.001,
+                    9,
+                    (),
+                ),
+            )
+            loaded = load_checkpoint(path)
+        self.assertEqual(
+            loaded.session.model.feature_version,
+            BUCKET_FEATURE_VERSION,
+        )
+        np.testing.assert_array_equal(
+            loaded.session.model.feature_weights,
+            conditioned.feature_weights,
+        )
+        np.testing.assert_array_equal(
+            loaded.session.model.hidden1_weights,
+            conditioned.hidden1_weights,
+        )
+
+    def test_conditioning_input_rows_receive_gradients(self):
+        model = NNUEModel.random(
+            29,
+            feature_version=BUCKET_FEATURE_VERSION,
+        )
+        sample = training_sample()._replace(
+            position=Position.from_fen(
+                "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
+                "w - - 0 1"
+            )
+        )
+        gradients = _zero_gradients(model)
+        accumulate_sample_gradients(model, sample, gradients)
+        context_gradient = gradients["hidden1_weights"][-2:]
+        self.assertGreater(float(np.abs(context_gradient).sum()), 0.0)
 
     def test_training_step_reduces_the_objective(self):
         model = NNUEModel.random(7)
@@ -762,6 +873,43 @@ class NNUETrainingTests(unittest.TestCase):
                 load_model(output).feature_version,
                 MIRROR_FEATURE_VERSION,
             )
+            conditioned_output = root / "conditioned.npz"
+            with redirect_stdout(io.StringIO()):
+                conditioned_code = main(
+                    [
+                        "--data",
+                        str(data_path),
+                        "--validation-data",
+                        str(validation_path),
+                        "--initial-model",
+                        str(output),
+                        "--feature-version",
+                        str(BUCKET_FEATURE_VERSION),
+                        "--initialize-conditioning-from-flat-model",
+                        "--output",
+                        str(conditioned_output),
+                        "--epochs",
+                        "1",
+                        "--batch-size",
+                        "1",
+                        "--learning-rate",
+                        "0.001",
+                        "--seed",
+                        "7",
+                        "--allow-small-validation",
+                    ]
+                )
+            self.assertEqual(conditioned_code, 0)
+            conditioned_model = load_model(conditioned_output)
+            self.assertEqual(
+                conditioned_model.feature_version,
+                BUCKET_FEATURE_VERSION,
+            )
+            self.assertEqual(
+                conditioned_model.feature_weights.shape[0],
+                FEATURE_COUNT,
+            )
+            self.assertEqual(conditioned_model.input_width, 258)
 
     def test_resume_matches_with_explicit_single_thread_blas(self):
         train_sample = training_sample(300, 1)

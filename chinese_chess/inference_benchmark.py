@@ -11,6 +11,8 @@ from .nnue import FEATURE_COUNT, FEATURE_VERSION, NNUEEvaluator, NNUEModel
 from .nnue.features import (
     LEGACY_FEATURE_VERSION,
     MIRROR_FEATURE_VERSION,
+    conditioning_values,
+    feature_count_for_version,
 )
 from .nnue.model import FEATURE_WIDTH, PARAMETER_NAMES
 from .position import Move, Position, START_FEN
@@ -79,17 +81,34 @@ def _exercise_context(
     iterations: int,
 ) -> None:
     after_side = position.side ^ 1
+    feature_version = model.feature_version
     undo = None
     for index in range(iterations):
         if index & 1:
             context.pop()
             position.pop(undo)
             undo = None
-            model.score(context.accumulators, position.side)
+            model.score(
+                context.accumulators,
+                position.side,
+                conditioning_values(
+                    position,
+                    position.side,
+                    feature_version,
+                ),
+            )
         else:
             undo = position.push(move)
             context.push(move, captured)
-            model.score(context.accumulators, after_side)
+            model.score(
+                context.accumulators,
+                after_side,
+                conditioning_values(
+                    position,
+                    after_side,
+                    feature_version,
+                ),
+            )
     if undo is not None:
         context.pop()
         position.pop(undo)
@@ -151,10 +170,18 @@ def measure_inference_cost(
 
 def _uniform_square_model(seed: int, feature_version: int) -> NNUEModel:
     base = NNUEModel.random(seed)
-    weights = base.feature_weights.copy()
+    flat_weights = base.feature_weights.copy()
     for local_piece in range(14):
         start = local_piece * 90
-        weights[start : start + 90] = weights[start]
+        flat_weights[start : start + 90] = flat_weights[start]
+    weights = np.tile(
+        flat_weights,
+        (
+            feature_count_for_version(feature_version)
+            // flat_weights.shape[0],
+            1,
+        ),
+    )
     return NNUEModel(
         weights,
         base.hidden1_weights,

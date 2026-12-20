@@ -5,29 +5,35 @@ ChineseChess/
 ├─ assets/                图标等程序资源
 ├─ data/                  小型、可追溯的原始开局
 └─ local/                 本机生成物和外部来源
-   ├─ datasets/           训练数据
-   ├─ models/             界面当前默认模型
-   ├─ openings/           扩展后的开局池
-   ├─ runs/               当前训练现场
-   ├─ sources/            原始外部棋谱
-   └─ scratch/            旧试验和临时文件
+   ├─ sources/            原始外部棋谱，只读
+   ├─ data/
+   │  ├─ openings/        抽取和构造的开局池
+   │  └─ datasets/        正式训练、验证和派生数据
+   ├─ models/
+   │  ├─ current.npz      界面和引擎默认模型
+   │  └─ candidates/      各编号候选模型
+   └─ runs/
+      ├─ training/        训练日志与历史摘要
+      ├─ matches/         轻量、确认和晋升对局
+      ├─ diagnostics/     探针、审计和诊断
+      └─ suites/          多组实验汇总与脚本
 
 
 U 盘迁移：
 
 必须复制：
   local/models/
-  local/datasets/
-  local/openings/
-  local/runs/20261215-d4-full-train/
+  local/data/
+  local/runs/training/
+  local/runs/suites/
 
 不需要复制：
-  local/scratch/
-  local/sources/wxf/
   local/sources/qp-corpus/.git/
   .workbuddy/
   __pycache__/*.pyc
 
 可选复制：
+  local/runs/matches/
+  local/runs/diagnostics/
   local/sources/qp-corpus/CGLemon-PGN/wxf/ICCS/WXF-41743games.pgns
-  仅在另一台机器需要离线重新抽取开局时复制。
+  对局、诊断和原始棋谱用于复核或离线重新抽取开局；继续训练不依赖它们。

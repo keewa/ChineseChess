@@ -8,6 +8,7 @@ from ..evaluation import EvaluationContext
 from ..position import Move, Position
 from .features import (
     PERSPECTIVES,
+    conditioning_values,
     full_accumulators,
     perspective_is_mirrored,
     update_piece,
@@ -47,7 +48,19 @@ class _NNUEContext:
         ] = []
 
     def score_for_side(self, position: Position) -> int:
-        score = int(round(self.model.score(self.accumulators, position.side)))
+        score = int(
+            round(
+                self.model.score(
+                    self.accumulators,
+                    position.side,
+                    conditioning_values(
+                        position,
+                        position.side,
+                        self.feature_version,
+                    ),
+                )
+            )
+        )
         if score > NNUE_SCORE_LIMIT:
             return NNUE_SCORE_LIMIT
         if score < -NNUE_SCORE_LIMIT:
