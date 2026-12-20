@@ -1323,6 +1323,28 @@ cdef inline int _unblocked_horse_legs(Board* board, int color) noexcept nogil:
     return total
 
 
+cdef inline int _rook_open_directions(Board* board, int color) noexcept nogil:
+    cdef uint64_t rooks
+    cdef int word
+    cdef int square_index
+    cdef int direction
+    cdef int target
+    cdef int total = 0
+
+    for word in range(2):
+        rooks = board.pieces[color * PIECES_PER_SIDE + ROOK][word]
+        while rooks:
+            square_index = cc_ctz64(rooks) + word * 64
+            rooks &= rooks - 1
+            for direction in range(4):
+                if RAY_COUNT[square_index][direction] == 0:
+                    continue
+                target = RAY_SQUARE[square_index][direction][0]
+                if board.square_piece[target] < 0:
+                    total += 1
+    return total
+
+
 cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
     cdef int piece
     cdef int word
@@ -1350,6 +1372,10 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
     total += 10 * (
         _unblocked_horse_legs(board, RED)
         - _unblocked_horse_legs(board, BLACK)
+    )
+    total += 8 * (
+        _rook_open_directions(board, RED)
+        - _rook_open_directions(board, BLACK)
     )
     if board.side == RED:
         return total

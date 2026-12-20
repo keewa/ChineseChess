@@ -14,6 +14,7 @@ from .layout import (
     KING,
     PAWN,
     PIECES_PER_SIDE,
+    RAYS,
     RED,
     ROOK,
 )
@@ -30,6 +31,7 @@ PIECE_VALUES = (
 )
 
 HORSE_LEG_BONUS = 10
+ROOK_OPEN_DIRECTION_BONUS = 8
 
 
 def _build_table(
@@ -113,6 +115,22 @@ def _unblocked_horse_legs(position: Position, color: int) -> int:
     return count
 
 
+def _rook_open_directions(position: Position, color: int) -> int:
+    occupied = position.all_occupied
+    count = 0
+    rooks = position.pieces[color * PIECES_PER_SIDE + ROOK]
+    while rooks:
+        bit = rooks & -rooks
+        square_index = bit.bit_length() - 1
+        rooks ^= bit
+        count += sum(
+            1
+            for ray in RAYS[square_index]
+            if ray and not occupied & (1 << ray[0])
+        )
+    return count
+
+
 def evaluate(position: Position) -> int:
     total = 0
     for piece, mask in enumerate(position.pieces):
@@ -124,6 +142,10 @@ def evaluate(position: Position) -> int:
     total += HORSE_LEG_BONUS * (
         _unblocked_horse_legs(position, RED)
         - _unblocked_horse_legs(position, BLACK)
+    )
+    total += ROOK_OPEN_DIRECTION_BONUS * (
+        _rook_open_directions(position, RED)
+        - _rook_open_directions(position, BLACK)
     )
     return total
 
