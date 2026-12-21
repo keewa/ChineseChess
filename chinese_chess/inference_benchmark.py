@@ -9,10 +9,13 @@ import numpy as np
 
 from .nnue import FEATURE_COUNT, FEATURE_VERSION, NNUEEvaluator, NNUEModel
 from .nnue.features import (
+    COMPACT_FEATURE_VERSION,
+    COMPACT_SQUARES_BY_LOCAL_PIECE,
     LEGACY_FEATURE_VERSION,
     MIRROR_FEATURE_VERSION,
     conditioning_values,
     feature_count_for_version,
+    uses_compact_features,
 )
 from .nnue.model import FEATURE_WIDTH, PARAMETER_NAMES
 from .position import Move, Position, START_FEN
@@ -146,7 +149,7 @@ def measure_inference_cost(
             warmup_iterations,
         )
         context = evaluator.new_context(position)
-        started = time.process_time_ns()
+        started = time.perf_counter_ns()
         _exercise_context(
             model,
             context,
@@ -155,7 +158,7 @@ def measure_inference_cost(
             captured,
             iterations,
         )
-        elapsed = time.process_time_ns() - started
+        elapsed = time.perf_counter_ns() - started
         durations.append(elapsed / iterations)
     return InferenceCost(
         move_kind,
@@ -169,19 +172,21 @@ def measure_inference_cost(
 
 
 def _uniform_square_model(seed: int, feature_version: int) -> NNUEModel:
-    base = NNUEModel.random(seed)
-    flat_weights = base.feature_weights.copy()
-    for local_piece in range(14):
-        start = local_piece * 90
-        flat_weights[start : start + 90] = flat_weights[start]
-    weights = np.tile(
-        flat_weights,
-        (
-            feature_count_for_version(feature_version)
-            // flat_weights.shape[0],
-            1,
-        ),
-    )
+    base = NNUEModel.random(seed, feature_version=feature_version)
+    weights = base.feature_weights.copy()
+    if uses_compact_features(feature_version):
+        row_counts = tuple(
+            len(squares)
+            for squares in COMPACT_SQUARES_BY_LOCAL_PIECE
+        )
+    else:
+        row_counts = (90,) * 14
+    start = 0
+    for row_count in row_counts:
+        weights[start : start + row_count] = weights[start]
+        start += row_count
+    if start != feature_count_for_version(feature_version):
+        raise AssertionError("uniform benchmark model row count mismatch")
     return NNUEModel(
         weights,
         base.hidden1_weights,
@@ -240,7 +245,7 @@ def measure_search_cost(
         nodes = 0
         flips = 0
         refreshes = 0
-        started = time.process_time_ns()
+        started = time.perf_counter_ns()
         for _ in range(search_runs):
             position = Position.from_fen(ORIENTATION_POSITION_FEN)
             raw = _search_native.search_native(
@@ -252,7 +257,7 @@ def measure_search_cost(
             nodes += int(raw[3])
             flips += int(raw[6]["orientation_flips"])
             refreshes += int(raw[6]["accumulator_refreshes"])
-        elapsed = time.process_time_ns() - started
+        elapsed = time.perf_counter_ns() - started
         samples.append(
             (
                 elapsed / max(1, nodes),
@@ -301,6 +306,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for feature_version in (
         LEGACY_FEATURE_VERSION,
         MIRROR_FEATURE_VERSION,
+        COMPACT_FEATURE_VERSION,
     ):
         for kind in ("quiet", "capture", "orientation_flip"):
             cost = measure_inference_cost(
@@ -328,7 +334,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for kind in ("quiet", "capture", "orientation_flip"):
         legacy = costs[(LEGACY_FEATURE_VERSION, kind)].nanoseconds_per_node
         current = costs[
-            (MIRROR_FEATURE_VERSION, kind)
+            (COMPACT_FEATURE_VERSION, kind)
         ].nanoseconds_per_node
         print(
             "{} current-versus-legacy: {:+.1f}%".format(
@@ -341,6 +347,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         for feature_version in (
             LEGACY_FEATURE_VERSION,
             MIRROR_FEATURE_VERSION,
+            COMPACT_FEATURE_VERSION,
         ):
             search_cost = measure_search_cost(
                 args.search_depth,
@@ -364,7 +371,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
         legacy = search_costs[LEGACY_FEATURE_VERSION].nanoseconds_per_node
         current = search_costs[
-            MIRROR_FEATURE_VERSION
+            COMPACT_FEATURE_VERSION
         ].nanoseconds_per_node
         print(
             "native search current-versus-legacy: {:+.1f}%".format(

@@ -14,7 +14,8 @@ import numpy as np
 from chinese_chess.layout import RED, iter_bits
 from chinese_chess.nnue import (
     BUCKET_FEATURE_VERSION,
-    FEATURE_COUNT,
+    COMPACT_CONDITIONED_FEATURE_VERSION,
+    COMPACT_FEATURE_VERSION,
     MIRROR_FEATURE_VERSION,
     NNUEEvaluator,
     NNUEModel,
@@ -23,8 +24,10 @@ from chinese_chess.nnue import (
 )
 from chinese_chess.nnue.evaluator import NNUE_SCORE_LIMIT
 from chinese_chess.nnue.features import (
+    COMPACT_TO_FULL_FEATURE_INDICES,
     active_features,
     conditioning_values,
+    feature_count_for_version,
     full_accumulators,
 )
 from chinese_chess.nnue.training import (
@@ -34,6 +37,7 @@ from chinese_chess.nnue.training import (
     accumulate_sample_gradients,
     dataset_fingerprints,
     evaluate_samples,
+    initialize_compact_from_full_model,
     initialize_conditioning_from_flat_model,
     load_checkpoint,
     load_training_datasets,
@@ -288,6 +292,134 @@ class NNUETrainingTests(unittest.TestCase):
         np.testing.assert_array_equal(
             loaded.session.model.hidden1_weights,
             conditioned.hidden1_weights,
+        )
+
+    def test_compact_initialization_preserves_legal_position_scores(self):
+        self.assertEqual(
+            feature_count_for_version(COMPACT_FEATURE_VERSION),
+            692,
+        )
+        legal_positions = (
+            START_FEN,
+            "3k5/9/9/9/9/9/9/9/9/5K3 w - - 0 1",
+        )
+        for source_version, target_version in (
+            (MIRROR_FEATURE_VERSION, COMPACT_FEATURE_VERSION),
+            (
+                BUCKET_FEATURE_VERSION,
+                COMPACT_CONDITIONED_FEATURE_VERSION,
+            ),
+        ):
+            with self.subTest(
+                source=source_version,
+                target=target_version,
+            ):
+                full = NNUEModel.random(
+                    31,
+                    feature_version=source_version,
+                )
+                compact = initialize_compact_from_full_model(full)
+                self.assertEqual(
+                    compact.feature_version,
+                    target_version,
+                )
+                self.assertEqual(
+                    compact.feature_weights.shape,
+                    (
+                        feature_count_for_version(target_version),
+                        full.feature_width,
+                    ),
+                )
+                for name in (
+                    "hidden1_weights",
+                    "hidden1_bias",
+                    "hidden2_weights",
+                    "hidden2_bias",
+                    "output_weights",
+                    "output_bias",
+                ):
+                    np.testing.assert_array_equal(
+                        getattr(compact, name),
+                        getattr(full, name),
+                    )
+                for fen in legal_positions:
+                    position = Position.from_fen(fen)
+                    full_accumulators_value = full_accumulators(
+                        full.feature_weights,
+                        position,
+                        source_version,
+                    )
+                    compact_accumulators = full_accumulators(
+                        compact.feature_weights,
+                        position,
+                        target_version,
+                    )
+                    np.testing.assert_array_equal(
+                        compact_accumulators,
+                        full_accumulators_value,
+                    )
+                    self.assertEqual(
+                        compact.score(
+                            compact_accumulators,
+                            position.side,
+                            conditioning_values(
+                                position,
+                                position.side,
+                                target_version,
+                            ),
+                        ),
+                        full.score(
+                            full_accumulators_value,
+                            position.side,
+                            conditioning_values(
+                                position,
+                                position.side,
+                                source_version,
+                            ),
+                        ),
+                    )
+                sample = training_sample()
+                full_gradients = _zero_gradients(full)
+                compact_gradients = _zero_gradients(compact)
+                self.assertEqual(
+                    accumulate_sample_gradients(
+                        compact,
+                        sample,
+                        compact_gradients,
+                    ),
+                    accumulate_sample_gradients(
+                        full,
+                        sample,
+                        full_gradients,
+                    ),
+                )
+                retained_rows = np.asarray(
+                    COMPACT_TO_FULL_FEATURE_INDICES,
+                    dtype=np.intp,
+                )
+                np.testing.assert_array_equal(
+                    compact_gradients["feature_weights"],
+                    full_gradients["feature_weights"][retained_rows],
+                )
+                for name, gradient in compact_gradients.items():
+                    if name != "feature_weights":
+                        np.testing.assert_array_equal(
+                            gradient,
+                            full_gradients[name],
+                        )
+
+        flat = NNUEModel.random(
+            37,
+            feature_version=COMPACT_FEATURE_VERSION,
+        )
+        conditioned = initialize_conditioning_from_flat_model(flat)
+        self.assertEqual(
+            conditioned.feature_version,
+            COMPACT_CONDITIONED_FEATURE_VERSION,
+        )
+        np.testing.assert_array_equal(
+            conditioned.feature_weights,
+            flat.feature_weights,
         )
 
     def test_conditioning_input_rows_receive_gradients(self):
@@ -907,9 +1039,88 @@ class NNUETrainingTests(unittest.TestCase):
             )
             self.assertEqual(
                 conditioned_model.feature_weights.shape[0],
-                FEATURE_COUNT,
+                feature_count_for_version(BUCKET_FEATURE_VERSION),
             )
             self.assertEqual(conditioned_model.input_width, 258)
+            compact_output = root / "compact.npz"
+            with redirect_stdout(io.StringIO()):
+                compact_code = main(
+                    [
+                        "--data",
+                        str(data_path),
+                        "--validation-data",
+                        str(validation_path),
+                        "--initial-model",
+                        str(output),
+                        "--feature-version",
+                        str(COMPACT_FEATURE_VERSION),
+                        "--output",
+                        str(compact_output),
+                        "--epochs",
+                        "1",
+                        "--batch-size",
+                        "1",
+                        "--learning-rate",
+                        "0.001",
+                        "--seed",
+                        "7",
+                        "--allow-small-validation",
+                    ]
+                )
+            self.assertEqual(compact_code, 0)
+            compact_model = load_model(compact_output)
+            self.assertEqual(
+                compact_model.feature_version,
+                COMPACT_FEATURE_VERSION,
+            )
+            self.assertEqual(
+                compact_model.feature_weights.shape[0],
+                feature_count_for_version(COMPACT_FEATURE_VERSION),
+            )
+
+            compact_conditioned_output = (
+                root / "compact-conditioned.npz"
+            )
+            with redirect_stdout(io.StringIO()):
+                compact_conditioned_code = main(
+                    [
+                        "--data",
+                        str(data_path),
+                        "--validation-data",
+                        str(validation_path),
+                        "--initial-model",
+                        str(conditioned_output),
+                        "--feature-version",
+                        str(COMPACT_CONDITIONED_FEATURE_VERSION),
+                        "--initialize-compact-from-full-model",
+                        "--output",
+                        str(compact_conditioned_output),
+                        "--epochs",
+                        "1",
+                        "--batch-size",
+                        "1",
+                        "--learning-rate",
+                        "0.001",
+                        "--seed",
+                        "7",
+                        "--allow-small-validation",
+                    ]
+                )
+            self.assertEqual(compact_conditioned_code, 0)
+            compact_conditioned_model = load_model(
+                compact_conditioned_output
+            )
+            self.assertEqual(
+                compact_conditioned_model.feature_version,
+                COMPACT_CONDITIONED_FEATURE_VERSION,
+            )
+            self.assertEqual(
+                compact_conditioned_model.feature_weights.shape[0],
+                feature_count_for_version(
+                    COMPACT_CONDITIONED_FEATURE_VERSION
+                ),
+            )
+            self.assertEqual(compact_conditioned_model.input_width, 258)
 
     def test_resume_matches_with_explicit_single_thread_blas(self):
         train_sample = training_sample(300, 1)

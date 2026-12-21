@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +19,7 @@ from chinese_chess.nnue import (
     save_model,
 )
 from chinese_chess.nnue.features import (
+    FULL_FEATURES_PER_PERSPECTIVE,
     active_features,
     conditioning_values,
     feature_index,
@@ -137,9 +139,15 @@ class NNUETests(unittest.TestCase):
             for piece in range(14)
             for square in range(SQUARE_COUNT)
         ]
-        self.assertEqual(FEATURE_COUNT, 1260)
-        self.assertEqual(min(ids), 0)
-        self.assertEqual(max(ids), FEATURE_COUNT - 1)
+        self.assertEqual(
+            FEATURE_COUNT,
+            feature_count_for_version(FEATURE_VERSION),
+        )
+        self.assertLess(FEATURE_COUNT, FULL_FEATURES_PER_PERSPECTIVE)
+        reachable_ids = [feature_id for feature_id in ids if feature_id >= 0]
+        self.assertEqual(min(reachable_ids), 0)
+        self.assertEqual(max(reachable_ids), FEATURE_COUNT - 1)
+        self.assertLess(len(reachable_ids), len(ids))
 
         position = Position.from_fen(START_FEN)
         flipped = flipped_position(position)
@@ -176,8 +184,26 @@ class NNUETests(unittest.TestCase):
                     archive["metadata"].dtype,
                     np.uint8,
                 )
-            self.assertEqual(FEATURE_VERSION, 1)
             self.assertEqual(MODEL_FORMAT_VERSION, 1)
+            with np.load(path, allow_pickle=False) as archive:
+                metadata = json.loads(
+                    archive["metadata"].astype(np.uint8).tobytes().decode(
+                        "utf-8"
+                    )
+                )
+            self.assertEqual(
+                metadata["feature_version"],
+                FEATURE_VERSION,
+            )
+            self.assertEqual(
+                metadata["feature_count"],
+                feature_count_for_version(FEATURE_VERSION),
+            )
+            self.assertEqual(
+                metadata["features_per_perspective"],
+                feature_count_for_version(FEATURE_VERSION),
+            )
+            self.assertEqual(metadata["feature_layout"], "reachable")
 
     def test_side_file_mirror_scores_match_in_current_feature_version(self):
         fen = (
@@ -235,7 +261,7 @@ class NNUETests(unittest.TestCase):
         model = integer_model(47, BUCKET_FEATURE_VERSION)
         self.assertEqual(
             feature_count_for_version(BUCKET_FEATURE_VERSION),
-            FEATURE_COUNT,
+            model.feature_weights.shape[0],
         )
         self.assertEqual(model.input_width, 258)
         self.assertEqual(model.conditioning_width, 2)
@@ -267,7 +293,8 @@ class NNUETests(unittest.TestCase):
         )
         self.assertTrue(
             all(
-                feature_id < FEATURE_COUNT
+                feature_id
+                < feature_count_for_version(BUCKET_FEATURE_VERSION)
                 for perspective in (RED, BLACK)
                 for feature_id in active_features(
                     mixed,
@@ -283,7 +310,7 @@ class NNUETests(unittest.TestCase):
         self.assertEqual(loaded.feature_version, BUCKET_FEATURE_VERSION)
         self.assertEqual(
             loaded.feature_weights.shape[0],
-            FEATURE_COUNT,
+            feature_count_for_version(BUCKET_FEATURE_VERSION),
         )
         self.assertEqual(loaded.input_width, 258)
         self.assertEqual(loaded.conditioning_width, 2)

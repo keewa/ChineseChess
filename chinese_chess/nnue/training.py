@@ -25,10 +25,13 @@ from ..training_data import (
 )
 from .features import (
     BUCKET_FEATURE_VERSION,
+    COMPACT_CONDITIONED_FEATURE_VERSION,
+    COMPACT_FEATURE_VERSION,
     MIRROR_FEATURE_VERSION,
     PERSPECTIVES,
     SUPPORTED_FEATURE_VERSIONS,
     active_features,
+    compact_feature_weights,
     conditioning_values,
     full_accumulators,
 )
@@ -68,17 +71,19 @@ class DatasetFingerprint(NamedTuple):
 def initialize_conditioning_from_flat_model(
     model: NNUEModel,
 ) -> NNUEModel:
-    if model.feature_version != MIRROR_FEATURE_VERSION:
+    if model.feature_version == MIRROR_FEATURE_VERSION:
+        target_version = BUCKET_FEATURE_VERSION
+    elif model.feature_version == COMPACT_FEATURE_VERSION:
+        target_version = COMPACT_CONDITIONED_FEATURE_VERSION
+    else:
         raise ValueError(
-        "conditioning initialization requires a mirrored flat model"
+            "conditioning initialization requires a mirrored flat model"
         )
     parameters = {
         name: np.array(value, dtype=np.float32, copy=True)
         for name, value in model.parameters().items()
     }
-    context_count = conditioning_count_for_version(
-        BUCKET_FEATURE_VERSION
-    )
+    context_count = conditioning_count_for_version(target_version)
     parameters["hidden1_weights"] = np.concatenate(
         (
             parameters["hidden1_weights"],
@@ -91,7 +96,32 @@ def initialize_conditioning_from_flat_model(
     )
     return NNUEModel(
         **parameters,
-        feature_version=BUCKET_FEATURE_VERSION,
+        feature_version=target_version,
+    )
+
+
+def initialize_compact_from_full_model(
+    model: NNUEModel,
+) -> NNUEModel:
+    target_versions = {
+        MIRROR_FEATURE_VERSION: COMPACT_FEATURE_VERSION,
+        BUCKET_FEATURE_VERSION: COMPACT_CONDITIONED_FEATURE_VERSION,
+    }
+    target_version = target_versions.get(model.feature_version)
+    if target_version is None:
+        raise ValueError(
+            "compact initialization requires a mirrored full-table model"
+        )
+    parameters = {
+        name: np.array(value, dtype=np.float32, copy=True)
+        for name, value in model.parameters().items()
+    }
+    parameters["feature_weights"] = compact_feature_weights(
+        model.feature_weights
+    )
+    return NNUEModel(
+        **parameters,
+        feature_version=target_version,
     )
 
 
@@ -946,6 +976,14 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--initialize-compact-from-full-model",
+        action="store_true",
+        help=(
+            "copy only reachable rows from a mirrored full-table model "
+            "without changing scores"
+        ),
+    )
+    parser.add_argument(
         "--feature-version",
         type=int,
         choices=SUPPORTED_FEATURE_VERSIONS,
@@ -1014,11 +1052,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
         if (
             args.reinterpret_initial_model_features
-            and args.initialize_conditioning_from_flat_model
+            and (
+                args.initialize_conditioning_from_flat_model
+                or args.initialize_compact_from_full_model
+            )
         ):
             raise ValueError(
                 "--reinterpret-initial-model-features and "
-                "--initialize-conditioning-from-flat-model are mutually exclusive"
+                "feature-initialization options are mutually exclusive"
+            )
+        if (
+            args.initialize_conditioning_from_flat_model
+            and args.initialize_compact_from_full_model
+        ):
+            raise ValueError(
+                "feature-initialization options are mutually exclusive"
             )
         if (
             args.initialize_conditioning_from_flat_model
@@ -1026,6 +1074,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ):
             raise ValueError(
                 "--initialize-conditioning-from-flat-model requires --initial-model"
+            )
+        if (
+            args.initialize_compact_from_full_model
+            and args.initial_model is None
+        ):
+            raise ValueError(
+                "--initialize-compact-from-full-model requires --initial-model"
             )
         datasets = load_training_datasets(
             args.data,
@@ -1164,56 +1219,107 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
             session = loaded.session
         else:
+            requested_feature_version = args.feature_version
             feature_version = (
-                args.feature_version
-                if args.feature_version is not None
+                requested_feature_version
+                if requested_feature_version is not None
                 else FEATURE_VERSION
             )
             initial_model = None
             if args.initial_model is not None:
                 loaded_initial = load_model(args.initial_model)
                 if args.initialize_conditioning_from_flat_model:
-                    if feature_version != BUCKET_FEATURE_VERSION:
-                        raise ValueError(
-                            "conditioning initialization requires feature version {}".format(
-                                BUCKET_FEATURE_VERSION
-                            )
-                        )
                     initial_model = initialize_conditioning_from_flat_model(
                         loaded_initial
                     )
-                else:
                     if (
-                        feature_version == BUCKET_FEATURE_VERSION
-                        and loaded_initial.feature_version
-                        != BUCKET_FEATURE_VERSION
+                        requested_feature_version is not None
+                        and requested_feature_version
+                        != initial_model.feature_version
                     ):
                         raise ValueError(
-                            "a flat model must be expanded with "
-                            "--initialize-conditioning-from-flat-model before "
-                            "training feature version {}".format(
-                                BUCKET_FEATURE_VERSION
+                            "conditioning initialization produces feature "
+                            "version {}, not {}".format(
+                                initial_model.feature_version,
+                                requested_feature_version,
                             )
                         )
+                elif args.initialize_compact_from_full_model:
+                    initial_model = initialize_compact_from_full_model(
+                        loaded_initial
+                    )
+                    if (
+                        requested_feature_version is not None
+                        and requested_feature_version
+                        != initial_model.feature_version
+                    ):
+                        raise ValueError(
+                            "compact initialization produces feature "
+                            "version {}, not {}".format(
+                                initial_model.feature_version,
+                                requested_feature_version,
+                            )
+                        )
+                else:
+                    compact_targets = {
+                        MIRROR_FEATURE_VERSION: COMPACT_FEATURE_VERSION,
+                        BUCKET_FEATURE_VERSION: (
+                            COMPACT_CONDITIONED_FEATURE_VERSION
+                        ),
+                    }
+                    compact_target = compact_targets.get(
+                        loaded_initial.feature_version
+                    )
                     if (
                         loaded_initial.feature_version != feature_version
-                        and not args.reinterpret_initial_model_features
+                        and compact_target == feature_version
                     ):
-                        raise ValueError(
-                            "initial model uses feature version {}; "
-                            "pass --reinterpret-initial-model-features to "
-                            "reuse its weights as version {} weights".format(
-                                loaded_initial.feature_version,
-                                feature_version,
-                            )
+                        initial_model = initialize_compact_from_full_model(
+                            loaded_initial
                         )
-                    initial_model = NNUEModel(
-                        **{
-                            name: np.array(value, dtype=np.float32, copy=True)
-                            for name, value in loaded_initial.parameters().items()
-                        },
-                        feature_version=feature_version,
-                    )
+                    else:
+                        if (
+                            feature_version
+                            in (
+                                BUCKET_FEATURE_VERSION,
+                                COMPACT_CONDITIONED_FEATURE_VERSION,
+                            )
+                            and loaded_initial.feature_version
+                            != feature_version
+                        ):
+                            raise ValueError(
+                                "conditioned training requires "
+                                "--initialize-conditioning-from-flat-model "
+                                "before feature version {}".format(
+                                    feature_version
+                                )
+                            )
+                        if (
+                            loaded_initial.feature_version
+                            != feature_version
+                            and not args.reinterpret_initial_model_features
+                        ):
+                            raise ValueError(
+                                "initial model uses feature version {}; "
+                                "use matching initialization for version {}"
+                                .format(
+                                    loaded_initial.feature_version,
+                                    feature_version,
+                                )
+                            )
+                        initial_model = NNUEModel(
+                            **{
+                                name: np.array(
+                                    value,
+                                    dtype=np.float32,
+                                    copy=True,
+                                )
+                                for name, value
+                                in loaded_initial.parameters().items()
+                            },
+                            feature_version=feature_version,
+                        )
+                feature_version = initial_model.feature_version
             seed = args.seed if args.seed is not None else 0
             batch_size = (
                 args.batch_size

@@ -3,7 +3,10 @@ import unittest
 from chinese_chess.layout import BLACK, RED
 from chinese_chess.nnue import NNUEModel
 from chinese_chess.nnue.diagnostics import diagnose_feature_coverage
-from chinese_chess.nnue.features import active_features
+from chinese_chess.nnue.features import (
+    active_features,
+    feature_count_for_version,
+)
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.training_data import TrainingSample
 
@@ -31,7 +34,15 @@ class FeatureDiagnosticTests(unittest.TestCase):
             [],
         )
 
-        self.assertEqual(report["feature_count"], 1260)
+        self.assertEqual(
+            report["feature_count"],
+            feature_count_for_version(report["feature_version"]),
+        )
+        self.assertEqual(
+            report["features_per_perspective"],
+            report["feature_count"],
+        )
+        self.assertEqual(report["feature_layout"], "reachable")
         self.assertEqual(
             report["by_perspective"]["red"]["train_activations"],
             len(active_features(position, RED)),

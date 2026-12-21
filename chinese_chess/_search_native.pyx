@@ -99,6 +99,9 @@ cdef enum:
     LEGACY_FEATURE_VERSION = 1
     MIRROR_FEATURE_VERSION = 2
     BUCKET_FEATURE_VERSION = 3
+    COMPACT_FEATURE_VERSION = 4
+    COMPACT_CONDITIONED_FEATURE_VERSION = 5
+    COMPACT_FEATURE_COUNT = 692
 
 
 cdef uint64_t KING_TARGETS[2][SQUARE_COUNT][2]
@@ -125,6 +128,7 @@ cdef uint8_t RAY_SQUARE[SQUARE_COUNT][4][9]
 cdef int32_t PIECE_SQUARE[SQUARE_COUNT][PIECE_TYPE_COUNT]
 cdef int32_t PIECE_VALUE[PIECES_PER_SIDE]
 cdef uint64_t ZOBRIST_PIECE[PIECE_TYPE_COUNT][SQUARE_COUNT]
+cdef int16_t NNUE_COMPACT_INDEX[PIECE_TYPE_COUNT][SQUARE_COUNT]
 cdef uint64_t ZOBRIST_SIDE = 0
 
 
@@ -270,6 +274,7 @@ def _initialize_tables():
     from . import evaluation as evaluation_module
     from . import layout as layout_module
     from . import position as position_module
+    from .nnue import features as nnue_features_module
 
     for color in range(2):
         for source in range(SQUARE_COUNT):
@@ -347,6 +352,9 @@ def _initialize_tables():
             ZOBRIST_PIECE[piece][square_index] = <uint64_t>(
                 position_module.ZOBRIST_PIECE_KEYS[piece][square_index]
                 & 0xFFFFFFFFFFFFFFFF
+            )
+            NNUE_COMPACT_INDEX[piece][square_index] = <int16_t>(
+                nnue_features_module.COMPACT_FEATURE_INDEX[piece][square_index]
             )
 
     for piece in range(PIECES_PER_SIDE):
@@ -1124,26 +1132,49 @@ cdef inline void nnue_add_piece(
     cdef int width = nnue.feature_width
     cdef int red_local_piece = piece_type if color == RED else PIECES_PER_SIDE + piece_type
     cdef int black_local_piece = piece_type if color == BLACK else PIECES_PER_SIDE + piece_type
-    cdef int red_row = (
-        red_local_piece * SQUARE_COUNT
-        + nnue_local_square(square_index, RED, nnue.mirrored[RED])
+    cdef int red_local_square = nnue_local_square(
+        square_index,
+        RED,
+        nnue.mirrored[RED],
     )
-    cdef int black_row = (
-        black_local_piece * SQUARE_COUNT
-        + nnue_local_square(
-            square_index,
-            BLACK,
-            nnue.mirrored[BLACK],
-        )
+    cdef int black_local_square = nnue_local_square(
+        square_index,
+        BLACK,
+        nnue.mirrored[BLACK],
     )
-    cdef const float* red_weights = nnue.feature_weights + red_row * width
-    cdef const float* black_weights = nnue.feature_weights + black_row * width
+    cdef int red_row
+    cdef int black_row
+    cdef const float* red_weights
+    cdef const float* black_weights
     cdef float* red_accumulator = nnue.accumulators
     cdef float* black_accumulator = nnue.accumulators + width
     cdef int index
-    for index in range(width):
-        red_accumulator[index] += direction * red_weights[index]
-        black_accumulator[index] += direction * black_weights[index]
+    if nnue.feature_version >= COMPACT_FEATURE_VERSION:
+        red_row = NNUE_COMPACT_INDEX[red_local_piece][red_local_square]
+        black_row = NNUE_COMPACT_INDEX[black_local_piece][black_local_square]
+    else:
+        red_row = (
+            red_local_piece * SQUARE_COUNT
+            + red_local_square
+        )
+        black_row = (
+            black_local_piece * SQUARE_COUNT
+            + black_local_square
+        )
+    if red_row >= 0 and black_row >= 0:
+        red_weights = nnue.feature_weights + red_row * width
+        black_weights = nnue.feature_weights + black_row * width
+        for index in range(width):
+            red_accumulator[index] += direction * red_weights[index]
+            black_accumulator[index] += direction * black_weights[index]
+    elif red_row >= 0:
+        red_weights = nnue.feature_weights + red_row * width
+        for index in range(width):
+            red_accumulator[index] += direction * red_weights[index]
+    elif black_row >= 0:
+        black_weights = nnue.feature_weights + black_row * width
+        for index in range(width):
+            black_accumulator[index] += direction * black_weights[index]
 
 
 cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
@@ -1201,7 +1232,11 @@ cdef float nnue_forward(
                     (width + index) * hidden1_width + output_index
                 ]
             )
-    if nnue.feature_version == BUCKET_FEATURE_VERSION:
+    if (
+        nnue.feature_version == BUCKET_FEATURE_VERSION
+        or nnue.feature_version
+        == COMPACT_CONDITIONED_FEATURE_VERSION
+    ):
         side_bucket = nnue_conditioning_bucket(board, nnue, side)
         opponent_bucket = nnue_conditioning_bucket(
             board,
@@ -1267,11 +1302,23 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
         LEGACY_FEATURE_VERSION,
         MIRROR_FEATURE_VERSION,
         BUCKET_FEATURE_VERSION,
+        COMPACT_FEATURE_VERSION,
+        COMPACT_CONDITIONED_FEATURE_VERSION,
     ):
         raise ValueError("unsupported NNUE feature version")
-    feature_count = PIECE_TYPE_COUNT * SQUARE_COUNT
+    feature_count = (
+        COMPACT_FEATURE_COUNT
+        if feature_version >= COMPACT_FEATURE_VERSION
+        else PIECE_TYPE_COUNT * SQUARE_COUNT
+    )
     conditioning_count = (
-        2 if feature_version == BUCKET_FEATURE_VERSION else 0
+        2
+        if (
+            feature_version == BUCKET_FEATURE_VERSION
+            or feature_version
+            == COMPACT_CONDITIONED_FEATURE_VERSION
+        )
+        else 0
     )
     feature_buffer = nnue_model[3]
     hidden1_weights_buffer = nnue_model[4]

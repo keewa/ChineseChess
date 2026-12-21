@@ -5,25 +5,44 @@ from typing import Tuple
 import numpy as np
 
 from ..layout import (
+    ADVISOR,
+    ADVISOR_TARGETS,
     BLACK,
+    CANNON,
+    ELEPHANT,
+    ELEPHANT_TARGETS,
+    HORSE,
+    KING,
+    KING_TARGETS,
+    PAWN,
+    PAWN_TARGETS,
     PIECES_PER_SIDE,
     PIECE_TYPE_COUNT,
     RED,
+    ROOK,
     SQUARE_COUNT,
     iter_bits,
 )
 from ..position import Position
 
-FEATURE_VERSION = 1
 LEGACY_FEATURE_VERSION = 1
 MIRROR_FEATURE_VERSION = 2
 BUCKET_FEATURE_VERSION = 3
+COMPACT_FEATURE_VERSION = 4
+COMPACT_CONDITIONED_FEATURE_VERSION = 5
+COMPACT_BUCKET_FEATURE_VERSION = COMPACT_CONDITIONED_FEATURE_VERSION
+REACHABLE_FEATURE_VERSION = COMPACT_FEATURE_VERSION
+FEATURE_VERSION = COMPACT_FEATURE_VERSION
 SUPPORTED_FEATURE_VERSIONS = (
     LEGACY_FEATURE_VERSION,
     MIRROR_FEATURE_VERSION,
     BUCKET_FEATURE_VERSION,
+    COMPACT_FEATURE_VERSION,
+    COMPACT_CONDITIONED_FEATURE_VERSION,
 )
-FEATURES_PER_PERSPECTIVE = PIECE_TYPE_COUNT * SQUARE_COUNT
+FULL_FEATURES_PER_PERSPECTIVE = PIECE_TYPE_COUNT * SQUARE_COUNT
+COMPACT_FEATURES_PER_PERSPECTIVE = 692
+FEATURES_PER_PERSPECTIVE = COMPACT_FEATURES_PER_PERSPECTIVE
 FEATURE_COUNT = FEATURES_PER_PERSPECTIVE
 CENTER_BUCKET = 0
 SIDE_BUCKET = 1
@@ -31,14 +50,48 @@ BUCKET_COUNT = 2
 PERSPECTIVES = (RED, BLACK)
 
 
-def feature_count_for_version(feature_version: int) -> int:
+def features_per_perspective_for_version(feature_version: int) -> int:
     _validate_feature_version(feature_version)
-    return FEATURES_PER_PERSPECTIVE
+    if feature_version in (
+        COMPACT_FEATURE_VERSION,
+        COMPACT_CONDITIONED_FEATURE_VERSION,
+    ):
+        return COMPACT_FEATURES_PER_PERSPECTIVE
+    return FULL_FEATURES_PER_PERSPECTIVE
+
+
+def feature_count_for_version(feature_version: int) -> int:
+    return features_per_perspective_for_version(feature_version)
 
 
 def _validate_feature_version(feature_version: int) -> None:
     if feature_version not in SUPPORTED_FEATURE_VERSIONS:
         raise ValueError("unsupported feature version")
+
+
+def uses_conditioning(feature_version: int) -> bool:
+    _validate_feature_version(feature_version)
+    return feature_version in (
+        BUCKET_FEATURE_VERSION,
+        COMPACT_CONDITIONED_FEATURE_VERSION,
+    )
+
+
+def uses_compact_features(feature_version: int) -> bool:
+    _validate_feature_version(feature_version)
+    return feature_version in (
+        COMPACT_FEATURE_VERSION,
+        COMPACT_CONDITIONED_FEATURE_VERSION,
+    )
+
+
+def feature_layout_for_version(feature_version: int) -> str:
+    _validate_feature_version(feature_version)
+    return (
+        "reachable"
+        if uses_compact_features(feature_version)
+        else "full"
+    )
 
 
 def _local_square(
@@ -83,7 +136,7 @@ def perspective_bucket(
     _validate_feature_version(feature_version)
     if perspective not in PERSPECTIVES:
         raise ValueError("invalid perspective")
-    if feature_version != BUCKET_FEATURE_VERSION:
+    if not uses_conditioning(feature_version):
         return CENTER_BUCKET
     king_square = position.king_square(perspective)
     local_col = king_square % 9
@@ -101,7 +154,7 @@ def conditioning_values(
 ) -> Tuple[float, ...]:
     if side_to_move not in PERSPECTIVES:
         raise ValueError("invalid side to move")
-    if feature_version != BUCKET_FEATURE_VERSION:
+    if not uses_conditioning(feature_version):
         return ()
     return (
         float(
@@ -126,7 +179,9 @@ def feature_index(
     square_index: int,
     perspective: int,
     mirrored: bool = False,
+    feature_version: int = FEATURE_VERSION,
 ) -> int:
+    _validate_feature_version(feature_version)
     color = piece // PIECES_PER_SIDE
     piece_type = piece % PIECES_PER_SIDE
     local_piece = (
@@ -135,36 +190,134 @@ def feature_index(
         else PIECES_PER_SIDE + piece_type
     )
     local_square = _local_square(square_index, perspective, mirrored)
+    if uses_compact_features(feature_version):
+        return COMPACT_FEATURE_INDEX[local_piece][local_square]
     return local_piece * SQUARE_COUNT + local_square
 
 
-FEATURE_INDICES = tuple(
-    tuple(
+def _reachable_squares(piece_type: int, color: int) -> Tuple[int, ...]:
+    if piece_type in (HORSE, ROOK, CANNON):
+        return tuple(range(SQUARE_COUNT))
+    red_starts = {
+        KING: (4,),
+        ADVISOR: (3, 5),
+        ELEPHANT: (2, 6),
+        PAWN: (27, 29, 31, 33, 35),
+    }[piece_type]
+    starts = red_starts if color == RED else tuple(
+        SQUARE_COUNT - 1 - square_index
+        for square_index in red_starts
+    )
+    seen = set(starts)
+    pending = list(starts)
+    while pending:
+        source = pending.pop()
+        if piece_type == KING:
+            targets = iter_bits(KING_TARGETS[color][source])
+        elif piece_type == ADVISOR:
+            targets = iter_bits(ADVISOR_TARGETS[color][source])
+        elif piece_type == ELEPHANT:
+            targets = (
+                entry.target
+                for entry in ELEPHANT_TARGETS[color][source]
+            )
+        else:
+            targets = iter_bits(PAWN_TARGETS[color][source])
+        for target in targets:
+            if target not in seen:
+                seen.add(target)
+                pending.append(target)
+    return tuple(sorted(seen))
+
+
+def _compact_squares_for_local_piece(local_piece: int) -> Tuple[int, ...]:
+    # Perspective-local rows keep own pieces on the red side and opponents
+    # on the black side, including when the physical colors are reversed.
+    color = RED if local_piece < PIECES_PER_SIDE else BLACK
+    piece_type = local_piece % PIECES_PER_SIDE
+    return _reachable_squares(piece_type, color)
+
+
+COMPACT_SQUARES_BY_LOCAL_PIECE = tuple(
+    _compact_squares_for_local_piece(local_piece)
+    for local_piece in range(PIECE_TYPE_COUNT)
+)
+assert sum(map(len, COMPACT_SQUARES_BY_LOCAL_PIECE)) == (
+    COMPACT_FEATURES_PER_PERSPECTIVE
+)
+
+_compact_feature_index = []
+COMPACT_TO_FULL_FEATURE_INDICES = []
+for _local_piece, _squares in enumerate(
+    COMPACT_SQUARES_BY_LOCAL_PIECE
+):
+    _piece_indices = [-1] * SQUARE_COUNT
+    for _square_index in _squares:
+        _compact_index = len(COMPACT_TO_FULL_FEATURE_INDICES)
+        _piece_indices[_square_index] = _compact_index
+        COMPACT_TO_FULL_FEATURE_INDICES.append(
+            _local_piece * SQUARE_COUNT + _square_index
+        )
+    _compact_feature_index.append(tuple(_piece_indices))
+COMPACT_FEATURE_INDEX = tuple(_compact_feature_index)
+COMPACT_TO_FULL_FEATURE_INDICES = tuple(
+    COMPACT_TO_FULL_FEATURE_INDICES
+)
+FULL_TO_COMPACT_FEATURE_INDICES = tuple(
+    COMPACT_FEATURE_INDEX[feature_id // SQUARE_COUNT][
+        feature_id % SQUARE_COUNT
+    ]
+    for feature_id in range(FULL_FEATURES_PER_PERSPECTIVE)
+)
+
+
+def _feature_indices(feature_version: int) -> tuple:
+    return tuple(
         tuple(
             tuple(
-                feature_index(
-                    piece,
-                    square_index,
-                    perspective,
-                    bool(mirror_code & (1 << perspective)),
+                tuple(
+                    feature_index(
+                        piece,
+                        square_index,
+                        perspective,
+                        bool(mirror_code & (1 << perspective)),
+                        feature_version,
+                    )
+                    for perspective in PERSPECTIVES
                 )
-                for perspective in PERSPECTIVES
+                for square_index in range(SQUARE_COUNT)
             )
-            for square_index in range(SQUARE_COUNT)
+            for piece in range(PIECE_TYPE_COUNT)
         )
-        for piece in range(PIECE_TYPE_COUNT)
+        for mirror_code in range(4)
     )
-    for mirror_code in range(4)
-)
+
+
+FEATURE_INDICES_BY_VERSION = {
+    feature_version: _feature_indices(feature_version)
+    for feature_version in SUPPORTED_FEATURE_VERSIONS
+}
+FEATURE_INDICES = FEATURE_INDICES_BY_VERSION[FEATURE_VERSION]
 
 
 def piece_feature_indices(
     piece: int,
     square_index: int,
+    feature_version: int = FEATURE_VERSION,
 ) -> Tuple[int, int]:
     return (
-        feature_index(piece, square_index, RED),
-        feature_index(piece, square_index, BLACK),
+        feature_index(
+            piece,
+            square_index,
+            RED,
+            feature_version=feature_version,
+        ),
+        feature_index(
+            piece,
+            square_index,
+            BLACK,
+            feature_version=feature_version,
+        ),
     )
 
 
@@ -183,14 +336,15 @@ def active_features(
     features = []
     for piece, mask in enumerate(position.pieces):
         for square_index in iter_bits(mask):
-            features.append(
-                feature_index(
-                    piece,
-                    square_index,
-                    perspective,
-                    mirrored,
-                )
+            feature_id = feature_index(
+                piece,
+                square_index,
+                perspective,
+                mirrored,
+                feature_version,
             )
+            if feature_id >= 0:
+                features.append(feature_id)
     return tuple(features)
 
 
@@ -201,18 +355,24 @@ def update_piece(
     square_index: int,
     direction: float,
     mirrored: Tuple[bool, bool] = (False, False),
+    feature_version: int = FEATURE_VERSION,
 ) -> None:
     mirror_code = (
         (1 if mirrored[RED] else 0)
         | (2 if mirrored[BLACK] else 0)
     )
-    red_index, black_index = FEATURE_INDICES[mirror_code][piece][square_index]
-    if direction > 0.0:
-        accumulators[0] += feature_weights[red_index]
-        accumulators[1] += feature_weights[black_index]
-    else:
-        accumulators[0] -= feature_weights[red_index]
-        accumulators[1] -= feature_weights[black_index]
+    indices = FEATURE_INDICES_BY_VERSION[feature_version][mirror_code]
+    red_index, black_index = indices[piece][square_index]
+    if red_index >= 0:
+        if direction > 0.0:
+            accumulators[0] += feature_weights[red_index]
+        else:
+            accumulators[0] -= feature_weights[red_index]
+    if black_index >= 0:
+        if direction > 0.0:
+            accumulators[1] += feature_weights[black_index]
+        else:
+            accumulators[1] -= feature_weights[black_index]
 
 
 def full_accumulators(
@@ -236,10 +396,24 @@ def full_accumulators(
         (1 if mirrored[RED] else 0)
         | (2 if mirrored[BLACK] else 0)
     )
-    indices = FEATURE_INDICES[mirror_code]
+    indices = FEATURE_INDICES_BY_VERSION[feature_version][mirror_code]
     for piece, mask in enumerate(position.pieces):
         for square_index in iter_bits(mask):
             red_index, black_index = indices[piece][square_index]
-            accumulators[0] += feature_weights[red_index]
-            accumulators[1] += feature_weights[black_index]
+            if red_index >= 0:
+                accumulators[0] += feature_weights[red_index]
+            if black_index >= 0:
+                accumulators[1] += feature_weights[black_index]
     return accumulators
+
+
+def compact_feature_weights(feature_weights: np.ndarray) -> np.ndarray:
+    if feature_weights.ndim != 2:
+        raise ValueError("feature weights must be a matrix")
+    if feature_weights.shape[0] != FULL_FEATURES_PER_PERSPECTIVE:
+        raise ValueError("feature weights must have 1260 rows")
+    rows = np.asarray(
+        COMPACT_TO_FULL_FEATURE_INDICES,
+        dtype=np.intp,
+    )
+    return np.array(feature_weights[rows], copy=True)

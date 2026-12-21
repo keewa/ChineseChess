@@ -16,6 +16,8 @@ from .features import (
     PERSPECTIVES,
     active_features,
     feature_count_for_version,
+    feature_layout_for_version,
+    features_per_perspective_for_version,
 )
 from .model import NNUEModel, load_model
 from .training import evaluate_samples, load_training_datasets
@@ -249,6 +251,10 @@ def diagnose_feature_coverage(
     return {
         "feature_version": feature_version,
         "feature_count": feature_count_for_version(feature_version),
+        "features_per_perspective": features_per_perspective_for_version(
+            feature_version
+        ),
+        "feature_layout": feature_layout_for_version(feature_version),
         "train_samples": len(train_samples),
         "validation_samples": len(validation_samples),
         "train_frequency": _frequency_summary(train_counts),

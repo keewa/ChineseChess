@@ -81,6 +81,7 @@ class _NNUEContext:
             square_index,
             direction,
             mirrored,
+            self.feature_version,
         )
 
     def push(self, move: Move, captured: Optional[int]) -> None:

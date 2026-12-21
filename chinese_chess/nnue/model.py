@@ -11,11 +11,12 @@ import numpy as np
 
 from ..layout import BLACK, RED
 from .features import (
-    BUCKET_FEATURE_VERSION,
     FEATURE_VERSION,
-    FEATURES_PER_PERSPECTIVE,
     SUPPORTED_FEATURE_VERSIONS,
     feature_count_for_version,
+    feature_layout_for_version,
+    features_per_perspective_for_version,
+    uses_conditioning,
 )
 
 MODEL_FORMAT_VERSION = 1
@@ -42,7 +43,7 @@ class ForwardPass(NamedTuple):
 
 
 def conditioning_count_for_version(feature_version: int) -> int:
-    return 2 if feature_version == BUCKET_FEATURE_VERSION else 0
+    return 2 if uses_conditioning(feature_version) else 0
 
 
 class NNUEModel:
@@ -260,7 +261,14 @@ def _metadata_bytes(model: NNUEModel) -> bytes:
         "feature_count": feature_count_for_version(
             model.feature_version
         ),
-        "features_per_perspective": FEATURES_PER_PERSPECTIVE,
+        "features_per_perspective": (
+            features_per_perspective_for_version(
+                model.feature_version
+            )
+        ),
+        "feature_layout": feature_layout_for_version(
+            model.feature_version
+        ),
         "conditioning_features": model.conditioning_width,
         "feature_width": model.feature_width,
         "hidden1_width": model.hidden1_width,
@@ -344,5 +352,17 @@ def load_model(path: Path) -> NNUEModel:
     ):
         raise ValueError(
             "model metadata feature count does not match weights"
+        )
+    if metadata.get(
+        "features_per_perspective"
+    ) != features_per_perspective_for_version(model.feature_version):
+        raise ValueError(
+            "model metadata features per perspective do not match weights"
+        )
+    recorded_layout = metadata.get("feature_layout")
+    expected_layout = feature_layout_for_version(model.feature_version)
+    if recorded_layout is not None and recorded_layout != expected_layout:
+        raise ValueError(
+            "model metadata feature layout does not match weights"
         )
     return model.freeze()
