@@ -1025,7 +1025,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "version)"
         ),
     )
-    parser.add_argument("--save-every", type=_positive_int)
+    parser.add_argument(
+        "--save-every",
+        type=_positive_int,
+        help="save every N epochs when --checkpoint or --resume is used (default: 1)",
+    )
     parser.add_argument("--best-output", type=Path)
     parser.add_argument("--patience", type=_positive_int)
     parser.add_argument(
@@ -1166,6 +1170,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise ValueError(
                 "--save-every requires --checkpoint or --resume"
             )
+        save_every = 1 if args.save_every is None else args.save_every
         if args.resume is not None:
             loaded = load_checkpoint(args.resume)
             validate_dataset_fingerprints(
@@ -1457,8 +1462,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         def save_periodic_checkpoint(current: TrainingSession) -> None:
             if (
                 checkpoint_path is not None
-                and args.save_every is not None
-                and current.completed_epoch % args.save_every == 0
+                and current.completed_epoch % save_every == 0
             ):
                 save_checkpoint(checkpoint_path, checkpoint)
 
