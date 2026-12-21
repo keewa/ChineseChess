@@ -1,6 +1,7 @@
 import unittest
 
 from chinese_chess.inference_benchmark import measure_inference_cost
+from chinese_chess.nnue import ROOK_BUCKET_FEATURE_VERSION
 
 
 class InferenceBenchmarkTests(unittest.TestCase):
@@ -23,6 +24,21 @@ class InferenceBenchmarkTests(unittest.TestCase):
             cost.nanoseconds_per_node,
             cost.maximum_nanoseconds,
         )
+
+    def test_rook_bucket_benchmark_uses_versioned_table(self):
+        cost = measure_inference_cost(
+            "quiet",
+            iterations=500,
+            repeats=1,
+            warmup_iterations=20,
+            feature_version=ROOK_BUCKET_FEATURE_VERSION,
+        )
+
+        self.assertEqual(
+            cost.feature_version,
+            ROOK_BUCKET_FEATURE_VERSION,
+        )
+        self.assertGreater(cost.nanoseconds_per_node, 0.0)
 
 
 if __name__ == "__main__":

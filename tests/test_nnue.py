@@ -6,15 +6,28 @@ from pathlib import Path
 
 import numpy as np
 
-from chinese_chess.layout import BLACK, KING, RED, SQUARE_COUNT, iter_bits
+from chinese_chess.layout import (
+    BLACK,
+    KING,
+    PIECES_PER_SIDE,
+    RED,
+    ROOK,
+    SQUARE_COUNT,
+    iter_bits,
+)
 from chinese_chess.nnue import (
     BUCKET_FEATURE_VERSION,
+    COMPACT_FEATURE_VERSION,
     FEATURE_COUNT,
     FEATURE_VERSION,
+    HAS_ROOK_BUCKET,
     MODEL_FORMAT_VERSION,
     MIRROR_FEATURE_VERSION,
+    NO_ROOK_BUCKET,
     NNUEEvaluator,
     NNUEModel,
+    ROOK_BUCKET_COUNT,
+    ROOK_BUCKET_FEATURE_VERSION,
     load_model,
     save_model,
 )
@@ -22,10 +35,16 @@ from chinese_chess.nnue.features import (
     FULL_FEATURES_PER_PERSPECTIVE,
     active_features,
     conditioning_values,
+    feature_block_count_for_version,
+    feature_block_offset,
+    feature_bucket,
     feature_index,
     feature_count_for_version,
+    features_per_feature_block_for_version,
     full_accumulators,
     perspective_bucket,
+    rook_bucket,
+    uses_conditioning,
 )
 from chinese_chess.nnue.evaluator import NNUE_SCORE_LIMIT
 from chinese_chess.nnue.model import conditioning_count_for_version
@@ -158,6 +177,172 @@ class NNUETests(unittest.TestCase):
         self.assertEqual(
             sorted(active_features(position, BLACK)),
             sorted(active_features(flipped, RED)),
+        )
+
+    def test_rook_buckets_follow_each_perspectives_own_rooks(self):
+        self.assertEqual(ROOK_BUCKET_FEATURE_VERSION, 6)
+        self.assertEqual(ROOK_BUCKET_COUNT, 2)
+        self.assertEqual(
+            feature_block_count_for_version(
+                ROOK_BUCKET_FEATURE_VERSION
+            ),
+            2,
+        )
+        rows_per_block = features_per_feature_block_for_version(
+            ROOK_BUCKET_FEATURE_VERSION
+        )
+        self.assertEqual(rows_per_block, 692)
+        self.assertEqual(
+            feature_count_for_version(ROOK_BUCKET_FEATURE_VERSION),
+            1384,
+        )
+        self.assertEqual(
+            feature_block_offset(
+                ROOK_BUCKET_FEATURE_VERSION,
+                HAS_ROOK_BUCKET,
+            ),
+            rows_per_block,
+        )
+        with self.assertRaises(ValueError):
+            feature_block_offset(ROOK_BUCKET_FEATURE_VERSION, 2)
+        self.assertFalse(
+            uses_conditioning(ROOK_BUCKET_FEATURE_VERSION)
+        )
+
+        start = Position.from_fen(START_FEN)
+        pieces_without_rooks = list(start.pieces)
+        pieces_without_rooks[ROOK] = 0
+        pieces_without_rooks[PIECES_PER_SIDE + ROOK] = 0
+        cases = (
+            (
+                start,
+                HAS_ROOK_BUCKET,
+                HAS_ROOK_BUCKET,
+            ),
+            (
+                Position(
+                    [
+                        0
+                        if piece == ROOK
+                        else mask
+                        for piece, mask in enumerate(start.pieces)
+                    ],
+                    start.side,
+                ),
+                NO_ROOK_BUCKET,
+                HAS_ROOK_BUCKET,
+            ),
+            (
+                Position(
+                    [
+                        0
+                        if piece == PIECES_PER_SIDE + ROOK
+                        else mask
+                        for piece, mask in enumerate(start.pieces)
+                    ],
+                    start.side,
+                ),
+                HAS_ROOK_BUCKET,
+                NO_ROOK_BUCKET,
+            ),
+            (
+                Position(pieces_without_rooks, start.side),
+                NO_ROOK_BUCKET,
+                NO_ROOK_BUCKET,
+            ),
+        )
+        for position, red_bucket, black_bucket in cases:
+            with self.subTest(
+                red_bucket=red_bucket,
+                black_bucket=black_bucket,
+            ):
+                self.assertEqual(
+                    rook_bucket(position, RED),
+                    red_bucket,
+                )
+                self.assertEqual(
+                    rook_bucket(position, BLACK),
+                    black_bucket,
+                )
+                for perspective, expected_bucket in (
+                    (RED, red_bucket),
+                    (BLACK, black_bucket),
+                ):
+                    feature_ids = active_features(
+                        position,
+                        perspective,
+                        ROOK_BUCKET_FEATURE_VERSION,
+                    )
+                    start_id = expected_bucket * rows_per_block
+                    self.assertTrue(
+                        all(
+                            start_id
+                            <= feature_id
+                            < start_id + rows_per_block
+                            for feature_id in feature_ids
+                        )
+                    )
+
+        self.assertEqual(
+            feature_bucket(start, RED, ROOK_BUCKET_FEATURE_VERSION),
+            HAS_ROOK_BUCKET,
+        )
+        red_rook_feature = feature_index(
+            ROOK,
+            0,
+            RED,
+            feature_version=ROOK_BUCKET_FEATURE_VERSION,
+            bucket=NO_ROOK_BUCKET,
+        )
+        self.assertEqual(
+            feature_index(
+                ROOK,
+                0,
+                RED,
+                feature_version=ROOK_BUCKET_FEATURE_VERSION,
+                bucket=HAS_ROOK_BUCKET,
+            ),
+            red_rook_feature + rows_per_block,
+        )
+        flipped = flipped_position(start)
+        self.assertEqual(
+            sorted(
+                active_features(
+                    start,
+                    RED,
+                    ROOK_BUCKET_FEATURE_VERSION,
+                )
+            ),
+            sorted(
+                active_features(
+                    flipped,
+                    BLACK,
+                    ROOK_BUCKET_FEATURE_VERSION,
+                )
+            ),
+        )
+
+        model = integer_model(67, ROOK_BUCKET_FEATURE_VERSION)
+        self.assertEqual(model.feature_weights.shape[0], 1384)
+        self.assertEqual(model.input_width, 256)
+        self.assertEqual(model.conditioning_width, 0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rook-buckets.npz"
+            save_model(path, model)
+            with np.load(path, allow_pickle=False) as archive:
+                metadata = json.loads(
+                    archive["metadata"].astype(np.uint8).tobytes().decode(
+                        "utf-8"
+                    )
+                )
+            loaded = load_model(path)
+        self.assertEqual(loaded.feature_version, 6)
+        self.assertEqual(metadata["feature_blocks"], 2)
+        self.assertEqual(metadata["features_per_block"], 692)
+        self.assertEqual(metadata["feature_count"], 1384)
+        self.assertEqual(
+            metadata["feature_layout"],
+            "reachable_rook_buckets",
         )
 
     def test_model_file_round_trip_is_versioned_and_read_only(self):
@@ -420,6 +605,64 @@ class NNUETests(unittest.TestCase):
                     context.accumulators,
                     root,
                 )
+
+    def test_last_rook_capture_refreshes_bucket_and_undo_restores(self):
+        model = NNUEModel.random(
+            47,
+            feature_version=ROOK_BUCKET_FEATURE_VERSION,
+        )
+        position = Position.from_fen(
+            "3k5/9/9/9/9/9/9/9/4r4/3AKA3 w - - 0 1"
+        )
+        evaluator = NNUEEvaluator(model)
+        context = evaluator.new_context(position)
+        self.assertEqual(
+            context.buckets,
+            (NO_ROOK_BUCKET, HAS_ROOK_BUCKET),
+        )
+        root = context.accumulators.copy()
+        move = next(
+            move
+            for move in position.legal_moves()
+            if (
+                move.piece % 7 == KING
+                and move.to_square == 13
+            )
+        )
+        self.assertEqual(
+            position.piece_at(move.to_square),
+            PIECES_PER_SIDE + ROOK,
+        )
+        undo = position.push(move)
+        context.push(move, undo[1])
+
+        self.assertEqual(
+            context.buckets,
+            (NO_ROOK_BUCKET, NO_ROOK_BUCKET),
+        )
+        self.assertIsNotNone(context.history[-1][2])
+        rebuilt = full_accumulators(
+            model.feature_weights,
+            position,
+            model.feature_version,
+        )
+        np.testing.assert_allclose(
+            context.accumulators,
+            rebuilt,
+            atol=1e-4,
+        )
+        self.assertEqual(
+            context.score_for_side(position),
+            int(round(model.score(rebuilt, position.side))),
+        )
+
+        context.pop()
+        position.pop(undo)
+        self.assertEqual(
+            context.buckets,
+            (NO_ROOK_BUCKET, HAS_ROOK_BUCKET),
+        )
+        np.testing.assert_array_equal(context.accumulators, root)
 
     def test_conditioning_changes_follow_king_without_rebuilding_accumulators(self):
         model = NNUEModel.random(

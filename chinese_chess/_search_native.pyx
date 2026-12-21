@@ -101,7 +101,11 @@ cdef enum:
     BUCKET_FEATURE_VERSION = 3
     COMPACT_FEATURE_VERSION = 4
     COMPACT_CONDITIONED_FEATURE_VERSION = 5
+    ROOK_BUCKET_FEATURE_VERSION = 6
     COMPACT_FEATURE_COUNT = 692
+    NO_ROOK_BUCKET = 0
+    HAS_ROOK_BUCKET = 1
+    ROOK_BUCKET_COUNT = 2
 
 
 cdef uint64_t KING_TARGETS[2][SQUARE_COUNT][2]
@@ -149,6 +153,7 @@ ctypedef struct NNUEState:
     float* hidden1
     float* hidden2
     uint8_t mirrored[2]
+    uint8_t buckets[2]
     uint64_t flips
     uint64_t refreshes
 
@@ -1121,6 +1126,22 @@ cdef inline int nnue_conditioning_bucket(
     return 0 if local_col == 4 else 1
 
 
+cdef inline uint8_t nnue_rook_bucket(
+    Board* board,
+    int perspective,
+) noexcept nogil:
+    if (
+        board.pieces[
+            perspective * PIECES_PER_SIDE + ROOK
+        ][0]
+        or board.pieces[
+            perspective * PIECES_PER_SIDE + ROOK
+        ][1]
+    ):
+        return HAS_ROOK_BUCKET
+    return NO_ROOK_BUCKET
+
+
 cdef inline void nnue_add_piece(
     NNUEState* nnue,
     int piece,
@@ -1152,6 +1173,15 @@ cdef inline void nnue_add_piece(
     if nnue.feature_version >= COMPACT_FEATURE_VERSION:
         red_row = NNUE_COMPACT_INDEX[red_local_piece][red_local_square]
         black_row = NNUE_COMPACT_INDEX[black_local_piece][black_local_square]
+        if nnue.feature_version == ROOK_BUCKET_FEATURE_VERSION:
+            if red_row >= 0:
+                red_row += (
+                    nnue.buckets[RED] * COMPACT_FEATURE_COUNT
+                )
+            if black_row >= 0:
+                black_row += (
+                    nnue.buckets[BLACK] * COMPACT_FEATURE_COUNT
+                )
     else:
         red_row = (
             red_local_piece * SQUARE_COUNT
@@ -1184,6 +1214,9 @@ cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
     cdef uint64_t mask
     nnue.mirrored[RED] = nnue_wants_mirror(board, nnue, RED)
     nnue.mirrored[BLACK] = nnue_wants_mirror(board, nnue, BLACK)
+    if nnue.feature_version == ROOK_BUCKET_FEATURE_VERSION:
+        nnue.buckets[RED] = nnue_rook_bucket(board, RED)
+        nnue.buckets[BLACK] = nnue_rook_bucket(board, BLACK)
     memset(nnue.accumulators, 0, 2 * nnue.feature_width * sizeof(float))
     for piece in range(PIECE_TYPE_COUNT):
         for word in range(2):
@@ -1304,13 +1337,15 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
         BUCKET_FEATURE_VERSION,
         COMPACT_FEATURE_VERSION,
         COMPACT_CONDITIONED_FEATURE_VERSION,
+        ROOK_BUCKET_FEATURE_VERSION,
     ):
         raise ValueError("unsupported NNUE feature version")
-    feature_count = (
-        COMPACT_FEATURE_COUNT
-        if feature_version >= COMPACT_FEATURE_VERSION
-        else PIECE_TYPE_COUNT * SQUARE_COUNT
-    )
+    if feature_version == ROOK_BUCKET_FEATURE_VERSION:
+        feature_count = ROOK_BUCKET_COUNT * COMPACT_FEATURE_COUNT
+    elif feature_version >= COMPACT_FEATURE_VERSION:
+        feature_count = COMPACT_FEATURE_COUNT
+    else:
+        feature_count = PIECE_TYPE_COUNT * SQUARE_COUNT
     conditioning_count = (
         2
         if (
@@ -1395,6 +1430,15 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
             if new_mirror != board.nnue.mirrored[perspective]:
                 orientation_changed = 1
                 flip = 1
+    if (
+        board.nnue != NULL
+        and board.nnue.feature_version == ROOK_BUCKET_FEATURE_VERSION
+        and captured >= 0
+        and captured % PIECES_PER_SIDE == ROOK
+        and board.pieces[captured][to_word] == to_bit
+        and board.pieces[captured][1 - to_word] == 0
+    ):
+        flip = 1
     undo.nnue_flip = flip
 
     if board.nnue != NULL and not flip:

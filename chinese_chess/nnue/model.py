@@ -13,8 +13,10 @@ from ..layout import BLACK, RED
 from .features import (
     FEATURE_VERSION,
     SUPPORTED_FEATURE_VERSIONS,
+    feature_block_count_for_version,
     feature_count_for_version,
     feature_layout_for_version,
+    features_per_feature_block_for_version,
     features_per_perspective_for_version,
     uses_conditioning,
 )
@@ -266,6 +268,14 @@ def _metadata_bytes(model: NNUEModel) -> bytes:
                 model.feature_version
             )
         ),
+        "feature_blocks": feature_block_count_for_version(
+            model.feature_version
+        ),
+        "features_per_block": (
+            features_per_feature_block_for_version(
+                model.feature_version
+            )
+        ),
         "feature_layout": feature_layout_for_version(
             model.feature_version
         ),
@@ -358,6 +368,22 @@ def load_model(path: Path) -> NNUEModel:
     ) != features_per_perspective_for_version(model.feature_version):
         raise ValueError(
             "model metadata features per perspective do not match weights"
+        )
+    expected_blocks = feature_block_count_for_version(model.feature_version)
+    if metadata.get("feature_blocks", 1) != expected_blocks:
+        raise ValueError(
+            "model metadata feature blocks do not match weights"
+        )
+    expected_rows_per_block = features_per_feature_block_for_version(
+        model.feature_version
+    )
+    recorded_rows_per_block = metadata.get("features_per_block")
+    if (
+        recorded_rows_per_block is not None
+        and recorded_rows_per_block != expected_rows_per_block
+    ):
+        raise ValueError(
+            "model metadata features per block do not match weights"
         )
     recorded_layout = metadata.get("feature_layout")
     expected_layout = feature_layout_for_version(model.feature_version)

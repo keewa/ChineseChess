@@ -15,8 +15,11 @@ from .features import (
     FEATURE_VERSION,
     PERSPECTIVES,
     active_features,
+    feature_block_count_for_version,
     feature_count_for_version,
     feature_layout_for_version,
+    feature_bucket,
+    features_per_feature_block_for_version,
     features_per_perspective_for_version,
 )
 from .model import NNUEModel, load_model
@@ -60,6 +63,23 @@ def _perspective_counts(
             feature_version,
         ):
             counts[feature_id] += 1
+    return counts
+
+
+def _bucket_sample_counts(
+    samples: Sequence[TrainingSample],
+    perspective: int,
+    feature_version: int,
+) -> List[int]:
+    counts = [0] * feature_block_count_for_version(feature_version)
+    for sample in samples:
+        counts[
+            feature_bucket(
+                sample.position,
+                perspective,
+                feature_version,
+            )
+        ] += 1
     return counts
 
 
@@ -117,6 +137,10 @@ def diagnose_feature_coverage(
     )
     seen_by_training = train_counts > 0
     unseen_validation = validation_counts[~seen_by_training]
+    rows_per_block = features_per_feature_block_for_version(
+        feature_version
+    )
+    block_count = feature_block_count_for_version(feature_version)
     total_validation_activations = int(validation_counts.sum())
     unseen_validation_activations = int(unseen_validation.sum())
     by_perspective = {}
@@ -127,6 +151,16 @@ def diagnose_feature_coverage(
         by_perspective[name] = {
             "train_activations": int(train_perspective.sum()),
             "validation_activations": int(validation_perspective.sum()),
+            "train_samples_by_bucket": _bucket_sample_counts(
+                train_samples,
+                perspective,
+                feature_version,
+            ),
+            "validation_samples_by_bucket": _bucket_sample_counts(
+                validation_samples,
+                perspective,
+                feature_version,
+            ),
             "unseen_validation_features": int(np.sum(unseen)),
             "unseen_validation_activations": int(
                 validation_perspective[unseen].sum()
@@ -254,10 +288,41 @@ def diagnose_feature_coverage(
         "features_per_perspective": features_per_perspective_for_version(
             feature_version
         ),
+        "feature_blocks": block_count,
+        "features_per_block": rows_per_block,
         "feature_layout": feature_layout_for_version(feature_version),
         "train_samples": len(train_samples),
         "validation_samples": len(validation_samples),
         "train_frequency": _frequency_summary(train_counts),
+        "train_frequency_by_block": [
+            _frequency_summary(
+                train_counts[
+                    block * rows_per_block : (block + 1) * rows_per_block
+                ]
+            )
+            for block in range(block_count)
+        ],
+        "validation_unseen_features_by_block": [
+            int(
+                np.sum(
+                    (
+                        train_counts[
+                            block * rows_per_block :
+                            (block + 1) * rows_per_block
+                        ]
+                        == 0
+                    )
+                    & (
+                        validation_counts[
+                            block * rows_per_block :
+                            (block + 1) * rows_per_block
+                        ]
+                        > 0
+                    )
+                )
+            )
+            for block in range(block_count)
+        ],
         "validation_unseen_features": int(np.sum(unseen_validation > 0)),
         "validation_unseen_feature_fraction": float(
             np.mean(unseen_validation > 0)

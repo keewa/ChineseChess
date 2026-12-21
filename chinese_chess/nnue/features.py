@@ -31,6 +31,7 @@ BUCKET_FEATURE_VERSION = 3
 COMPACT_FEATURE_VERSION = 4
 COMPACT_CONDITIONED_FEATURE_VERSION = 5
 COMPACT_BUCKET_FEATURE_VERSION = COMPACT_CONDITIONED_FEATURE_VERSION
+ROOK_BUCKET_FEATURE_VERSION = 6
 REACHABLE_FEATURE_VERSION = COMPACT_FEATURE_VERSION
 FEATURE_VERSION = COMPACT_FEATURE_VERSION
 SUPPORTED_FEATURE_VERSIONS = (
@@ -39,6 +40,7 @@ SUPPORTED_FEATURE_VERSIONS = (
     BUCKET_FEATURE_VERSION,
     COMPACT_FEATURE_VERSION,
     COMPACT_CONDITIONED_FEATURE_VERSION,
+    ROOK_BUCKET_FEATURE_VERSION,
 )
 FULL_FEATURES_PER_PERSPECTIVE = PIECE_TYPE_COUNT * SQUARE_COUNT
 COMPACT_FEATURES_PER_PERSPECTIVE = 692
@@ -47,17 +49,37 @@ FEATURE_COUNT = FEATURES_PER_PERSPECTIVE
 CENTER_BUCKET = 0
 SIDE_BUCKET = 1
 BUCKET_COUNT = 2
+NO_ROOK_BUCKET = 0
+HAS_ROOK_BUCKET = 1
+ROOK_BUCKET_COUNT = 2
 PERSPECTIVES = (RED, BLACK)
 
 
-def features_per_perspective_for_version(feature_version: int) -> int:
+def features_per_feature_block_for_version(
+    feature_version: int,
+) -> int:
     _validate_feature_version(feature_version)
     if feature_version in (
         COMPACT_FEATURE_VERSION,
         COMPACT_CONDITIONED_FEATURE_VERSION,
+        ROOK_BUCKET_FEATURE_VERSION,
     ):
         return COMPACT_FEATURES_PER_PERSPECTIVE
     return FULL_FEATURES_PER_PERSPECTIVE
+
+
+def feature_block_count_for_version(feature_version: int) -> int:
+    _validate_feature_version(feature_version)
+    if feature_version == ROOK_BUCKET_FEATURE_VERSION:
+        return ROOK_BUCKET_COUNT
+    return 1
+
+
+def features_per_perspective_for_version(feature_version: int) -> int:
+    return (
+        features_per_feature_block_for_version(feature_version)
+        * feature_block_count_for_version(feature_version)
+    )
 
 
 def feature_count_for_version(feature_version: int) -> int:
@@ -82,16 +104,56 @@ def uses_compact_features(feature_version: int) -> bool:
     return feature_version in (
         COMPACT_FEATURE_VERSION,
         COMPACT_CONDITIONED_FEATURE_VERSION,
+        ROOK_BUCKET_FEATURE_VERSION,
     )
+
+
+def uses_rook_buckets(feature_version: int) -> bool:
+    _validate_feature_version(feature_version)
+    return feature_version == ROOK_BUCKET_FEATURE_VERSION
 
 
 def feature_layout_for_version(feature_version: int) -> str:
     _validate_feature_version(feature_version)
+    if uses_rook_buckets(feature_version):
+        return "reachable_rook_buckets"
+    if uses_compact_features(feature_version):
+        return "reachable"
+    return "full"
+
+
+def feature_block_offset(feature_version: int, bucket: int) -> int:
+    _validate_feature_version(feature_version)
+    if bucket < 0 or bucket >= feature_block_count_for_version(
+        feature_version
+    ):
+        raise ValueError("invalid feature bucket")
     return (
-        "reachable"
-        if uses_compact_features(feature_version)
-        else "full"
+        bucket
+        * features_per_feature_block_for_version(feature_version)
     )
+
+
+def rook_bucket(position: Position, perspective: int) -> int:
+    if perspective not in PERSPECTIVES:
+        raise ValueError("invalid perspective")
+    rook_mask = position.pieces[
+        perspective * PIECES_PER_SIDE + ROOK
+    ]
+    return HAS_ROOK_BUCKET if rook_mask else NO_ROOK_BUCKET
+
+
+def feature_bucket(
+    position: Position,
+    perspective: int,
+    feature_version: int = FEATURE_VERSION,
+) -> int:
+    _validate_feature_version(feature_version)
+    if perspective not in PERSPECTIVES:
+        raise ValueError("invalid perspective")
+    if not uses_rook_buckets(feature_version):
+        return 0
+    return rook_bucket(position, perspective)
 
 
 def _local_square(
@@ -180,8 +242,10 @@ def feature_index(
     perspective: int,
     mirrored: bool = False,
     feature_version: int = FEATURE_VERSION,
+    bucket: int = 0,
 ) -> int:
     _validate_feature_version(feature_version)
+    bucket_offset = feature_block_offset(feature_version, bucket)
     color = piece // PIECES_PER_SIDE
     piece_type = piece % PIECES_PER_SIDE
     local_piece = (
@@ -191,8 +255,9 @@ def feature_index(
     )
     local_square = _local_square(square_index, perspective, mirrored)
     if uses_compact_features(feature_version):
-        return COMPACT_FEATURE_INDEX[local_piece][local_square]
-    return local_piece * SQUARE_COUNT + local_square
+        feature_id = COMPACT_FEATURE_INDEX[local_piece][local_square]
+        return feature_id if feature_id < 0 else feature_id + bucket_offset
+    return local_piece * SQUARE_COUNT + local_square + bucket_offset
 
 
 def _reachable_squares(piece_type: int, color: int) -> Tuple[int, ...]:
@@ -304,19 +369,22 @@ def piece_feature_indices(
     piece: int,
     square_index: int,
     feature_version: int = FEATURE_VERSION,
+    buckets: Tuple[int, int] = (0, 0),
 ) -> Tuple[int, int]:
     return (
         feature_index(
             piece,
             square_index,
-            RED,
+            perspective=RED,
             feature_version=feature_version,
+            bucket=buckets[RED],
         ),
         feature_index(
             piece,
             square_index,
-            BLACK,
+            perspective=BLACK,
             feature_version=feature_version,
+            bucket=buckets[BLACK],
         ),
     )
 
@@ -333,6 +401,11 @@ def active_features(
         perspective,
         feature_version,
     )
+    bucket = feature_bucket(
+        position,
+        perspective,
+        feature_version,
+    )
     features = []
     for piece, mask in enumerate(position.pieces):
         for square_index in iter_bits(mask):
@@ -342,6 +415,7 @@ def active_features(
                 perspective,
                 mirrored,
                 feature_version,
+                bucket,
             )
             if feature_id >= 0:
                 features.append(feature_id)
@@ -356,6 +430,7 @@ def update_piece(
     direction: float,
     mirrored: Tuple[bool, bool] = (False, False),
     feature_version: int = FEATURE_VERSION,
+    buckets: Tuple[int, int] = (0, 0),
 ) -> None:
     mirror_code = (
         (1 if mirrored[RED] else 0)
@@ -363,12 +438,22 @@ def update_piece(
     )
     indices = FEATURE_INDICES_BY_VERSION[feature_version][mirror_code]
     red_index, black_index = indices[piece][square_index]
+    red_offset = feature_block_offset(
+        feature_version,
+        buckets[RED],
+    )
+    black_offset = feature_block_offset(
+        feature_version,
+        buckets[BLACK],
+    )
     if red_index >= 0:
+        red_index += red_offset
         if direction > 0.0:
             accumulators[0] += feature_weights[red_index]
         else:
             accumulators[0] -= feature_weights[red_index]
     if black_index >= 0:
+        black_index += black_offset
         if direction > 0.0:
             accumulators[1] += feature_weights[black_index]
         else:
@@ -396,14 +481,30 @@ def full_accumulators(
         (1 if mirrored[RED] else 0)
         | (2 if mirrored[BLACK] else 0)
     )
+    buckets = tuple(
+        feature_bucket(
+            position,
+            perspective,
+            feature_version,
+        )
+        for perspective in PERSPECTIVES
+    )
+    bucket_offsets = tuple(
+        feature_block_offset(feature_version, bucket)
+        for bucket in buckets
+    )
     indices = FEATURE_INDICES_BY_VERSION[feature_version][mirror_code]
     for piece, mask in enumerate(position.pieces):
         for square_index in iter_bits(mask):
             red_index, black_index = indices[piece][square_index]
             if red_index >= 0:
-                accumulators[0] += feature_weights[red_index]
+                accumulators[0] += feature_weights[
+                    red_index + bucket_offsets[RED]
+                ]
             if black_index >= 0:
-                accumulators[1] += feature_weights[black_index]
+                accumulators[1] += feature_weights[
+                    black_index + bucket_offsets[BLACK]
+                ]
     return accumulators
 
 

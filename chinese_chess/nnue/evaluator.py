@@ -9,6 +9,7 @@ from ..position import Move, Position
 from .features import (
     PERSPECTIVES,
     conditioning_values,
+    feature_bucket,
     full_accumulators,
     perspective_is_mirrored,
     update_piece,
@@ -32,6 +33,15 @@ class _NNUEContext:
             for perspective in PERSPECTIVES
         )
         self.mirrored = self.root_mirrored
+        self.root_buckets = tuple(
+            feature_bucket(
+                position,
+                perspective,
+                self.feature_version,
+            )
+            for perspective in PERSPECTIVES
+        )
+        self.buckets = self.root_buckets
         self.root_accumulators = full_accumulators(
             model.feature_weights,
             position,
@@ -44,6 +54,7 @@ class _NNUEContext:
                 Optional[int],
                 Optional[np.ndarray],
                 Tuple[bool, bool],
+                Tuple[int, int],
             ]
         ] = []
 
@@ -73,6 +84,7 @@ class _NNUEContext:
         square_index: int,
         direction: float,
         mirrored: Tuple[bool, bool],
+        buckets: Tuple[int, int],
     ) -> None:
         update_piece(
             self.accumulators,
@@ -82,10 +94,12 @@ class _NNUEContext:
             direction,
             mirrored,
             self.feature_version,
+            buckets,
         )
 
     def push(self, move: Move, captured: Optional[int]) -> None:
         old_mirrored = self.mirrored
+        old_buckets = self.buckets
         new_mirrored = tuple(
             perspective_is_mirrored(
                 self.position,
@@ -94,10 +108,19 @@ class _NNUEContext:
             )
             for perspective in PERSPECTIVES
         )
+        new_buckets = tuple(
+            feature_bucket(
+                self.position,
+                perspective,
+                self.feature_version,
+            )
+            for perspective in PERSPECTIVES
+        )
         snapshot = None
-        if new_mirrored != old_mirrored:
+        if new_mirrored != old_mirrored or new_buckets != old_buckets:
             snapshot = self.accumulators.copy()
             self.mirrored = new_mirrored
+            self.buckets = new_buckets
             self.accumulators[...] = full_accumulators(
                 self.model.feature_weights,
                 self.position,
@@ -110,40 +133,52 @@ class _NNUEContext:
                     move.to_square,
                     -1.0,
                     self.mirrored,
+                    self.buckets,
                 )
             self._change_piece(
                 move.piece,
                 move.from_square,
                 -1.0,
                 self.mirrored,
+                self.buckets,
             )
             self._change_piece(
                 move.piece,
                 move.to_square,
                 1.0,
                 self.mirrored,
+                self.buckets,
             )
         self.history.append(
-            (move, captured, snapshot, old_mirrored)
+            (move, captured, snapshot, old_mirrored, old_buckets)
         )
 
     def pop(self) -> None:
-        move, captured, snapshot, old_mirrored = self.history.pop()
+        (
+            move,
+            captured,
+            snapshot,
+            old_mirrored,
+            old_buckets,
+        ) = self.history.pop()
         if snapshot is not None:
             self.accumulators[...] = snapshot
             self.mirrored = old_mirrored
+            self.buckets = old_buckets
         else:
             self._change_piece(
                 move.piece,
                 move.to_square,
                 -1.0,
                 self.mirrored,
+                self.buckets,
             )
             self._change_piece(
                 move.piece,
                 move.from_square,
                 1.0,
                 self.mirrored,
+                self.buckets,
             )
             if captured is not None:
                 self._change_piece(
@@ -151,10 +186,12 @@ class _NNUEContext:
                     move.to_square,
                     1.0,
                     self.mirrored,
+                    self.buckets,
                 )
         if not self.history:
             self.accumulators[...] = self.root_accumulators
             self.mirrored = self.root_mirrored
+            self.buckets = self.root_buckets
 
 
 class NNUEEvaluator:

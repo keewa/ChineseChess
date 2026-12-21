@@ -13,7 +13,9 @@ from .nnue.features import (
     COMPACT_SQUARES_BY_LOCAL_PIECE,
     LEGACY_FEATURE_VERSION,
     MIRROR_FEATURE_VERSION,
+    ROOK_BUCKET_FEATURE_VERSION,
     conditioning_values,
+    feature_block_count_for_version,
     feature_count_for_version,
     uses_compact_features,
 )
@@ -175,12 +177,15 @@ def _uniform_square_model(seed: int, feature_version: int) -> NNUEModel:
     base = NNUEModel.random(seed, feature_version=feature_version)
     weights = base.feature_weights.copy()
     if uses_compact_features(feature_version):
-        row_counts = tuple(
+        block_rows = tuple(
             len(squares)
             for squares in COMPACT_SQUARES_BY_LOCAL_PIECE
         )
     else:
-        row_counts = (90,) * 14
+        block_rows = (90,) * 14
+    row_counts = block_rows * feature_block_count_for_version(
+        feature_version
+    )
     start = 0
     for row_count in row_counts:
         weights[start : start + row_count] = weights[start]
@@ -307,6 +312,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         LEGACY_FEATURE_VERSION,
         MIRROR_FEATURE_VERSION,
         COMPACT_FEATURE_VERSION,
+        ROOK_BUCKET_FEATURE_VERSION,
     ):
         for kind in ("quiet", "capture", "orientation_flip"):
             cost = measure_inference_cost(
@@ -348,6 +354,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             LEGACY_FEATURE_VERSION,
             MIRROR_FEATURE_VERSION,
             COMPACT_FEATURE_VERSION,
+            ROOK_BUCKET_FEATURE_VERSION,
         ):
             search_cost = measure_search_cost(
                 args.search_depth,

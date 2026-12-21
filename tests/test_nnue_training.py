@@ -11,7 +11,12 @@ from unittest.mock import patch
 
 import numpy as np
 
-from chinese_chess.layout import RED, iter_bits
+from chinese_chess.layout import (
+    PIECES_PER_SIDE,
+    RED,
+    ROOK,
+    iter_bits,
+)
 from chinese_chess.nnue import (
     BUCKET_FEATURE_VERSION,
     COMPACT_CONDITIONED_FEATURE_VERSION,
@@ -19,6 +24,7 @@ from chinese_chess.nnue import (
     MIRROR_FEATURE_VERSION,
     NNUEEvaluator,
     NNUEModel,
+    ROOK_BUCKET_FEATURE_VERSION,
     load_model,
     save_model,
 )
@@ -39,6 +45,7 @@ from chinese_chess.nnue.training import (
     evaluate_samples,
     initialize_compact_from_full_model,
     initialize_conditioning_from_flat_model,
+    initialize_rook_buckets_from_compact_model,
     load_checkpoint,
     load_training_datasets,
     loss_and_output_gradient,
@@ -420,6 +427,134 @@ class NNUETrainingTests(unittest.TestCase):
         np.testing.assert_array_equal(
             conditioned.feature_weights,
             flat.feature_weights,
+        )
+
+    def test_rook_bucket_initialization_preserves_scores_and_gradients(self):
+        compact = NNUEModel.random(
+            41,
+            feature_version=COMPACT_FEATURE_VERSION,
+        )
+        bucketed = initialize_rook_buckets_from_compact_model(compact)
+        rows_per_block = compact.feature_weights.shape[0]
+        self.assertEqual(
+            bucketed.feature_version,
+            ROOK_BUCKET_FEATURE_VERSION,
+        )
+        self.assertEqual(
+            bucketed.feature_weights.shape,
+            (2 * rows_per_block, compact.feature_width),
+        )
+        np.testing.assert_array_equal(
+            bucketed.feature_weights[:rows_per_block],
+            compact.feature_weights,
+        )
+        np.testing.assert_array_equal(
+            bucketed.feature_weights[rows_per_block:],
+            compact.feature_weights,
+        )
+        for name in (
+            "hidden1_weights",
+            "hidden1_bias",
+            "hidden2_weights",
+            "hidden2_bias",
+            "output_weights",
+            "output_bias",
+        ):
+            np.testing.assert_array_equal(
+                getattr(bucketed, name),
+                getattr(compact, name),
+            )
+
+        start = Position.from_fen(START_FEN)
+        positions = [start]
+        for removed_piece in (
+            ROOK,
+            PIECES_PER_SIDE + ROOK,
+        ):
+            pieces = list(start.pieces)
+            pieces[removed_piece] = 0
+            positions.append(Position(pieces, start.side))
+        pieces = list(start.pieces)
+        pieces[ROOK] = 0
+        pieces[PIECES_PER_SIDE + ROOK] = 0
+        positions.append(Position(pieces, start.side))
+
+        for position in positions:
+            with self.subTest(fen=position.fen()):
+                compact_accumulators = full_accumulators(
+                    compact.feature_weights,
+                    position,
+                    COMPACT_FEATURE_VERSION,
+                )
+                bucket_accumulators = full_accumulators(
+                    bucketed.feature_weights,
+                    position,
+                    ROOK_BUCKET_FEATURE_VERSION,
+                )
+                np.testing.assert_array_equal(
+                    bucket_accumulators,
+                    compact_accumulators,
+                )
+                self.assertEqual(
+                    bucketed.score(
+                        bucket_accumulators,
+                        position.side,
+                    ),
+                    compact.score(
+                        compact_accumulators,
+                        position.side,
+                    ),
+                )
+
+                sample = training_sample()._replace(position=position)
+                compact_gradients = _zero_gradients(compact)
+                bucket_gradients = _zero_gradients(bucketed)
+                self.assertEqual(
+                    accumulate_sample_gradients(
+                        bucketed,
+                        sample,
+                        bucket_gradients,
+                    ),
+                    accumulate_sample_gradients(
+                        compact,
+                        sample,
+                        compact_gradients,
+                    ),
+                )
+                for name, gradient in compact_gradients.items():
+                    if name == "feature_weights":
+                        np.testing.assert_array_equal(
+                            bucket_gradients[name][:rows_per_block]
+                            + bucket_gradients[name][rows_per_block:],
+                            gradient,
+                        )
+                    else:
+                        np.testing.assert_array_equal(
+                            bucket_gradients[name],
+                            gradient,
+                        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rook-checkpoint.npz"
+            save_checkpoint(
+                path,
+                TrainingCheckpoint(
+                    TrainingSession.new(bucketed, 0.001, 17),
+                    1,
+                    1,
+                    0.001,
+                    17,
+                    (),
+                ),
+            )
+            loaded = load_checkpoint(path)
+        self.assertEqual(
+            loaded.session.model.feature_version,
+            ROOK_BUCKET_FEATURE_VERSION,
+        )
+        np.testing.assert_array_equal(
+            loaded.session.model.feature_weights,
+            bucketed.feature_weights,
         )
 
     def test_conditioning_input_rows_receive_gradients(self):
@@ -1121,6 +1256,46 @@ class NNUETrainingTests(unittest.TestCase):
                 ),
             )
             self.assertEqual(compact_conditioned_model.input_width, 258)
+
+            rook_bucket_output = root / "rook-buckets.npz"
+            with redirect_stdout(io.StringIO()):
+                rook_bucket_code = main(
+                    [
+                        "--data",
+                        str(data_path),
+                        "--validation-data",
+                        str(validation_path),
+                        "--initial-model",
+                        str(compact_output),
+                        "--feature-version",
+                        str(ROOK_BUCKET_FEATURE_VERSION),
+                        "--initialize-rook-buckets-from-compact-model",
+                        "--output",
+                        str(rook_bucket_output),
+                        "--epochs",
+                        "1",
+                        "--batch-size",
+                        "1",
+                        "--learning-rate",
+                        "0.001",
+                        "--seed",
+                        "7",
+                        "--allow-small-validation",
+                    ]
+                )
+            self.assertEqual(rook_bucket_code, 0)
+            rook_bucket_model = load_model(rook_bucket_output)
+            self.assertEqual(
+                rook_bucket_model.feature_version,
+                ROOK_BUCKET_FEATURE_VERSION,
+            )
+            self.assertEqual(
+                rook_bucket_model.feature_weights.shape[0],
+                feature_count_for_version(
+                    ROOK_BUCKET_FEATURE_VERSION
+                ),
+            )
+            self.assertEqual(rook_bucket_model.input_width, 256)
 
     def test_resume_matches_with_explicit_single_thread_blas(self):
         train_sample = training_sample(300, 1)

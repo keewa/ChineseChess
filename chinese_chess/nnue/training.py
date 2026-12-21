@@ -29,6 +29,7 @@ from .features import (
     COMPACT_FEATURE_VERSION,
     MIRROR_FEATURE_VERSION,
     PERSPECTIVES,
+    ROOK_BUCKET_FEATURE_VERSION,
     SUPPORTED_FEATURE_VERSIONS,
     active_features,
     compact_feature_weights,
@@ -122,6 +123,30 @@ def initialize_compact_from_full_model(
     return NNUEModel(
         **parameters,
         feature_version=target_version,
+    )
+
+
+def initialize_rook_buckets_from_compact_model(
+    model: NNUEModel,
+) -> NNUEModel:
+    if model.feature_version != COMPACT_FEATURE_VERSION:
+        raise ValueError(
+            "rook bucket initialization requires a compact model"
+        )
+    parameters = {
+        name: np.array(value, dtype=np.float32, copy=True)
+        for name, value in model.parameters().items()
+    }
+    parameters["feature_weights"] = np.concatenate(
+        (
+            model.feature_weights,
+            model.feature_weights,
+        ),
+        axis=0,
+    )
+    return NNUEModel(
+        **parameters,
+        feature_version=ROOK_BUCKET_FEATURE_VERSION,
     )
 
 
@@ -984,6 +1009,14 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--initialize-rook-buckets-from-compact-model",
+        action="store_true",
+        help=(
+            "duplicate a compact feature table into rook presence "
+            "buckets without changing initial scores"
+        ),
+    )
+    parser.add_argument(
         "--feature-version",
         type=int,
         choices=SUPPORTED_FEATURE_VERSIONS,
@@ -1055,6 +1088,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             and (
                 args.initialize_conditioning_from_flat_model
                 or args.initialize_compact_from_full_model
+                or args.initialize_rook_buckets_from_compact_model
             )
         ):
             raise ValueError(
@@ -1062,8 +1096,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "feature-initialization options are mutually exclusive"
             )
         if (
-            args.initialize_conditioning_from_flat_model
-            and args.initialize_compact_from_full_model
+            sum(
+                (
+                    args.initialize_conditioning_from_flat_model,
+                    args.initialize_compact_from_full_model,
+                    args.initialize_rook_buckets_from_compact_model,
+                )
+            )
+            > 1
         ):
             raise ValueError(
                 "feature-initialization options are mutually exclusive"
@@ -1081,6 +1121,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ):
             raise ValueError(
                 "--initialize-compact-from-full-model requires --initial-model"
+            )
+        if (
+            args.initialize_rook_buckets_from_compact_model
+            and args.initial_model is None
+        ):
+            raise ValueError(
+                "--initialize-rook-buckets-from-compact-model requires "
+                "--initial-model"
             )
         datasets = load_training_datasets(
             args.data,
@@ -1260,6 +1308,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                 requested_feature_version,
                             )
                         )
+                elif args.initialize_rook_buckets_from_compact_model:
+                    initial_model = (
+                        initialize_rook_buckets_from_compact_model(
+                            loaded_initial
+                        )
+                    )
+                    if (
+                        requested_feature_version is not None
+                        and requested_feature_version
+                        != initial_model.feature_version
+                    ):
+                        raise ValueError(
+                            "rook bucket initialization produces feature "
+                            "version {}, not {}".format(
+                                initial_model.feature_version,
+                                requested_feature_version,
+                            )
+                        )
                 else:
                     compact_targets = {
                         MIRROR_FEATURE_VERSION: COMPACT_FEATURE_VERSION,
@@ -1270,7 +1336,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     compact_target = compact_targets.get(
                         loaded_initial.feature_version
                     )
+                    rook_bucket_target = (
+                        ROOK_BUCKET_FEATURE_VERSION
+                        if loaded_initial.feature_version
+                        == COMPACT_FEATURE_VERSION
+                        else None
+                    )
                     if (
+                        loaded_initial.feature_version != feature_version
+                        and rook_bucket_target == feature_version
+                    ):
+                        initial_model = (
+                            initialize_rook_buckets_from_compact_model(
+                                loaded_initial
+                            )
+                        )
+                    elif (
                         loaded_initial.feature_version != feature_version
                         and compact_target == feature_version
                     ):
