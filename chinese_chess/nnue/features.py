@@ -12,6 +12,7 @@ from ..layout import (
     ELEPHANT,
     ELEPHANT_TARGETS,
     HORSE,
+    HORSE_TARGETS,
     KING,
     KING_TARGETS,
     PAWN,
@@ -19,141 +20,78 @@ from ..layout import (
     PIECES_PER_SIDE,
     PIECE_TYPE_COUNT,
     RED,
+    RAYS,
     ROOK,
     SQUARE_COUNT,
     iter_bits,
 )
 from ..position import Position
 
-LEGACY_FEATURE_VERSION = 1
-MIRROR_FEATURE_VERSION = 2
-BUCKET_FEATURE_VERSION = 3
 COMPACT_FEATURE_VERSION = 4
-COMPACT_CONDITIONED_FEATURE_VERSION = 5
-COMPACT_BUCKET_FEATURE_VERSION = COMPACT_CONDITIONED_FEATURE_VERSION
-ROOK_BUCKET_FEATURE_VERSION = 6
-REACHABLE_FEATURE_VERSION = COMPACT_FEATURE_VERSION
 FEATURE_VERSION = COMPACT_FEATURE_VERSION
-SUPPORTED_FEATURE_VERSIONS = (
-    LEGACY_FEATURE_VERSION,
-    MIRROR_FEATURE_VERSION,
-    BUCKET_FEATURE_VERSION,
-    COMPACT_FEATURE_VERSION,
-    COMPACT_CONDITIONED_FEATURE_VERSION,
-    ROOK_BUCKET_FEATURE_VERSION,
-)
-FULL_FEATURES_PER_PERSPECTIVE = PIECE_TYPE_COUNT * SQUARE_COUNT
+SUPPORTED_FEATURE_VERSIONS = (COMPACT_FEATURE_VERSION,)
 COMPACT_FEATURES_PER_PERSPECTIVE = 692
+RELATION_PIECE_TYPES = (KING, HORSE, ROOK, CANNON)
+RELATION_ROLE_COUNT = 4
+RELATION_COUNT_LEVELS = 3
+RELATION_FEATURES_PER_PERSPECTIVE = (
+    RELATION_ROLE_COUNT * RELATION_COUNT_LEVELS
+)
 FEATURES_PER_PERSPECTIVE = COMPACT_FEATURES_PER_PERSPECTIVE
 FEATURE_COUNT = FEATURES_PER_PERSPECTIVE
-CENTER_BUCKET = 0
-SIDE_BUCKET = 1
-BUCKET_COUNT = 2
-NO_ROOK_BUCKET = 0
-HAS_ROOK_BUCKET = 1
-ROOK_BUCKET_COUNT = 2
 PERSPECTIVES = (RED, BLACK)
 
 
-def features_per_feature_block_for_version(
-    feature_version: int,
-) -> int:
+def _validate_feature_version(feature_version: int) -> None:
+    if feature_version != COMPACT_FEATURE_VERSION:
+        raise ValueError("unsupported feature version")
+
+
+def _validate_relation_features(relation_features: int) -> None:
+    if relation_features not in (0, RELATION_FEATURES_PER_PERSPECTIVE):
+        raise ValueError("invalid relation feature count")
+
+
+def features_per_feature_block_for_version(feature_version: int) -> int:
     _validate_feature_version(feature_version)
-    if feature_version in (
-        COMPACT_FEATURE_VERSION,
-        COMPACT_CONDITIONED_FEATURE_VERSION,
-        ROOK_BUCKET_FEATURE_VERSION,
-    ):
-        return COMPACT_FEATURES_PER_PERSPECTIVE
-    return FULL_FEATURES_PER_PERSPECTIVE
+    return COMPACT_FEATURES_PER_PERSPECTIVE
 
 
 def feature_block_count_for_version(feature_version: int) -> int:
     _validate_feature_version(feature_version)
-    if feature_version == ROOK_BUCKET_FEATURE_VERSION:
-        return ROOK_BUCKET_COUNT
     return 1
 
 
-def features_per_perspective_for_version(feature_version: int) -> int:
-    return (
-        features_per_feature_block_for_version(feature_version)
-        * feature_block_count_for_version(feature_version)
-    )
-
-
-def feature_count_for_version(feature_version: int) -> int:
-    return features_per_perspective_for_version(feature_version)
-
-
-def _validate_feature_version(feature_version: int) -> None:
-    if feature_version not in SUPPORTED_FEATURE_VERSIONS:
-        raise ValueError("unsupported feature version")
-
-
-def uses_conditioning(feature_version: int) -> bool:
-    _validate_feature_version(feature_version)
-    return feature_version in (
-        BUCKET_FEATURE_VERSION,
-        COMPACT_CONDITIONED_FEATURE_VERSION,
-    )
-
-
-def uses_compact_features(feature_version: int) -> bool:
-    _validate_feature_version(feature_version)
-    return feature_version in (
-        COMPACT_FEATURE_VERSION,
-        COMPACT_CONDITIONED_FEATURE_VERSION,
-        ROOK_BUCKET_FEATURE_VERSION,
-    )
-
-
-def uses_rook_buckets(feature_version: int) -> bool:
-    _validate_feature_version(feature_version)
-    return feature_version == ROOK_BUCKET_FEATURE_VERSION
-
-
-def feature_layout_for_version(feature_version: int) -> str:
-    _validate_feature_version(feature_version)
-    if uses_rook_buckets(feature_version):
-        return "reachable_rook_buckets"
-    if uses_compact_features(feature_version):
-        return "reachable"
-    return "full"
-
-
-def feature_block_offset(feature_version: int, bucket: int) -> int:
-    _validate_feature_version(feature_version)
-    if bucket < 0 or bucket >= feature_block_count_for_version(
-        feature_version
-    ):
-        raise ValueError("invalid feature bucket")
-    return (
-        bucket
-        * features_per_feature_block_for_version(feature_version)
-    )
-
-
-def rook_bucket(position: Position, perspective: int) -> int:
-    if perspective not in PERSPECTIVES:
-        raise ValueError("invalid perspective")
-    rook_mask = position.pieces[
-        perspective * PIECES_PER_SIDE + ROOK
-    ]
-    return HAS_ROOK_BUCKET if rook_mask else NO_ROOK_BUCKET
-
-
-def feature_bucket(
-    position: Position,
-    perspective: int,
-    feature_version: int = FEATURE_VERSION,
+def features_per_perspective_for_version(
+    feature_version: int,
+    relation_features: int = 0,
 ) -> int:
     _validate_feature_version(feature_version)
-    if perspective not in PERSPECTIVES:
-        raise ValueError("invalid perspective")
-    if not uses_rook_buckets(feature_version):
-        return 0
-    return rook_bucket(position, perspective)
+    _validate_relation_features(relation_features)
+    return COMPACT_FEATURES_PER_PERSPECTIVE + relation_features
+
+
+def feature_count_for_version(
+    feature_version: int,
+    relation_features: int = 0,
+) -> int:
+    return features_per_perspective_for_version(
+        feature_version,
+        relation_features,
+    )
+
+
+def feature_layout_for_version(
+    feature_version: int,
+    relation_features: int = 0,
+) -> str:
+    _validate_feature_version(feature_version)
+    _validate_relation_features(relation_features)
+    return "reachable_with_relations" if relation_features else "reachable"
+
+
+def relation_feature_offset() -> int:
+    return COMPACT_FEATURES_PER_PERSPECTIVE
 
 
 def _local_square(
@@ -181,8 +119,6 @@ def perspective_is_mirrored(
     _validate_feature_version(feature_version)
     if perspective not in PERSPECTIVES:
         raise ValueError("invalid perspective")
-    if feature_version == LEGACY_FEATURE_VERSION:
-        return False
     king_square = position.king_square(perspective)
     local_col = king_square % 9
     if perspective == BLACK:
@@ -190,50 +126,15 @@ def perspective_is_mirrored(
     return local_col == 5
 
 
-def perspective_bucket(
-    position: Position,
-    perspective: int,
-    feature_version: int = FEATURE_VERSION,
-) -> int:
-    _validate_feature_version(feature_version)
-    if perspective not in PERSPECTIVES:
-        raise ValueError("invalid perspective")
-    if not uses_conditioning(feature_version):
-        return CENTER_BUCKET
-    king_square = position.king_square(perspective)
-    local_col = king_square % 9
-    if perspective == BLACK:
-        local_col = 8 - local_col
-    if local_col == 5:
-        local_col = 3
-    return CENTER_BUCKET if local_col == 4 else SIDE_BUCKET
-
-
 def conditioning_values(
     position: Position,
     side_to_move: int,
     feature_version: int = FEATURE_VERSION,
 ) -> Tuple[float, ...]:
+    _validate_feature_version(feature_version)
     if side_to_move not in PERSPECTIVES:
         raise ValueError("invalid side to move")
-    if not uses_conditioning(feature_version):
-        return ()
-    return (
-        float(
-            perspective_bucket(
-                position,
-                side_to_move,
-                feature_version,
-            )
-        ),
-        float(
-            perspective_bucket(
-                position,
-                side_to_move ^ 1,
-                feature_version,
-            )
-        ),
-    )
+    return ()
 
 
 def feature_index(
@@ -242,10 +143,8 @@ def feature_index(
     perspective: int,
     mirrored: bool = False,
     feature_version: int = FEATURE_VERSION,
-    bucket: int = 0,
 ) -> int:
     _validate_feature_version(feature_version)
-    bucket_offset = feature_block_offset(feature_version, bucket)
     color = piece // PIECES_PER_SIDE
     piece_type = piece % PIECES_PER_SIDE
     local_piece = (
@@ -254,10 +153,7 @@ def feature_index(
         else PIECES_PER_SIDE + piece_type
     )
     local_square = _local_square(square_index, perspective, mirrored)
-    if uses_compact_features(feature_version):
-        feature_id = COMPACT_FEATURE_INDEX[local_piece][local_square]
-        return feature_id if feature_id < 0 else feature_id + bucket_offset
-    return local_piece * SQUARE_COUNT + local_square + bucket_offset
+    return COMPACT_FEATURE_INDEX[local_piece][local_square]
 
 
 def _reachable_squares(piece_type: int, color: int) -> Tuple[int, ...]:
@@ -312,28 +208,253 @@ assert sum(map(len, COMPACT_SQUARES_BY_LOCAL_PIECE)) == (
 )
 
 _compact_feature_index = []
-COMPACT_TO_FULL_FEATURE_INDICES = []
+_next_compact_index = 0
 for _local_piece, _squares in enumerate(
     COMPACT_SQUARES_BY_LOCAL_PIECE
 ):
     _piece_indices = [-1] * SQUARE_COUNT
     for _square_index in _squares:
-        _compact_index = len(COMPACT_TO_FULL_FEATURE_INDICES)
-        _piece_indices[_square_index] = _compact_index
-        COMPACT_TO_FULL_FEATURE_INDICES.append(
-            _local_piece * SQUARE_COUNT + _square_index
-        )
+        _piece_indices[_square_index] = _next_compact_index
+        _next_compact_index += 1
     _compact_feature_index.append(tuple(_piece_indices))
 COMPACT_FEATURE_INDEX = tuple(_compact_feature_index)
-COMPACT_TO_FULL_FEATURE_INDICES = tuple(
-    COMPACT_TO_FULL_FEATURE_INDICES
-)
-FULL_TO_COMPACT_FEATURE_INDICES = tuple(
-    COMPACT_FEATURE_INDEX[feature_id // SQUARE_COUNT][
-        feature_id % SQUARE_COUNT
-    ]
-    for feature_id in range(FULL_FEATURES_PER_PERSPECTIVE)
-)
+
+
+def _build_horse_relation_source_masks() -> Tuple[int, ...]:
+    masks = [0] * SQUARE_COUNT
+    for color in PERSPECTIVES:
+        for source, entries in enumerate(HORSE_TARGETS[color]):
+            for entry in entries:
+                masks[entry.target] |= 1 << source
+                masks[entry.blocker] |= 1 << source
+    return tuple(masks)
+
+
+HORSE_RELATION_SOURCE_MASKS = _build_horse_relation_source_masks()
+
+
+def _relation_key_piece(piece: int) -> bool:
+    return (
+        piece % PIECES_PER_SIDE
+        in RELATION_PIECE_TYPES
+    )
+
+
+def _record_relation(
+    counts: list,
+    attacker_color: int,
+    target_piece: int,
+) -> None:
+    if not _relation_key_piece(target_piece):
+        return
+    target_color = target_piece // PIECES_PER_SIDE
+    if target_color == attacker_color:
+        counts[2 + attacker_color] += 1
+    else:
+        counts[attacker_color] += 1
+
+
+def relation_source_counts(
+    position: Position,
+    piece: int,
+    square_index: int,
+) -> Tuple[int, int, int, int]:
+    if position.piece_at(square_index) != piece:
+        raise ValueError("relation source does not match the position")
+    if not _relation_key_piece(piece):
+        raise ValueError("piece has no relation features")
+    counts = [0, 0, 0, 0]
+    color = piece // PIECES_PER_SIDE
+    piece_type = piece % PIECES_PER_SIDE
+    if piece_type == KING:
+        mask = KING_TARGETS[color][square_index]
+        for target_square in iter_bits(mask):
+            target_piece = position.piece_at(target_square)
+            if target_piece is not None:
+                _record_relation(counts, color, target_piece)
+        for direction in (0, 1):
+            for distance, target_square in enumerate(
+                RAYS[square_index][direction]
+            ):
+                target_piece = position.piece_at(target_square)
+                if target_piece is not None:
+                    if (
+                        distance > 0
+                        and target_piece
+                        == (color ^ 1) * PIECES_PER_SIDE + KING
+                    ):
+                        _record_relation(counts, color, target_piece)
+                    break
+    elif piece_type == HORSE:
+        for entry in HORSE_TARGETS[color][square_index]:
+            if position.piece_at(entry.blocker) is not None:
+                continue
+            target_piece = position.piece_at(entry.target)
+            if target_piece is not None:
+                _record_relation(counts, color, target_piece)
+    elif piece_type == ROOK:
+        for ray in RAYS[square_index]:
+            for target_square in ray:
+                target_piece = position.piece_at(target_square)
+                if target_piece is not None:
+                    _record_relation(counts, color, target_piece)
+                    break
+    elif piece_type == CANNON:
+        for ray in RAYS[square_index]:
+            screen_found = False
+            for target_square in ray:
+                target_piece = position.piece_at(target_square)
+                if target_piece is None:
+                    continue
+                if not screen_found:
+                    screen_found = True
+                    continue
+                _record_relation(counts, color, target_piece)
+                break
+    return tuple(counts)
+
+
+def global_relation_counts(
+    position: Position,
+) -> Tuple[int, int, int, int]:
+    counts = [0, 0, 0, 0]
+    for piece_type in RELATION_PIECE_TYPES:
+        for color in PERSPECTIVES:
+            piece = color * PIECES_PER_SIDE + piece_type
+            for square_index in iter_bits(position.pieces[piece]):
+                source_counts = relation_source_counts(
+                    position,
+                    piece,
+                    square_index,
+                )
+                for index in range(RELATION_ROLE_COUNT):
+                    counts[index] += source_counts[index]
+    return tuple(counts)
+
+
+def relation_source_map(position: Position) -> dict:
+    contributions = {}
+    for piece_type in RELATION_PIECE_TYPES:
+        for color in PERSPECTIVES:
+            piece = color * PIECES_PER_SIDE + piece_type
+            for square_index in iter_bits(position.pieces[piece]):
+                contributions[square_index] = (
+                    piece,
+                    relation_source_counts(
+                        position,
+                        piece,
+                        square_index,
+                    ),
+                )
+    return contributions
+
+
+def relation_role_counts(
+    counts: Tuple[int, int, int, int],
+    perspective: int,
+) -> Tuple[int, int, int, int]:
+    if perspective not in PERSPECTIVES:
+        raise ValueError("invalid perspective")
+    if perspective == RED:
+        return counts
+    return (counts[1], counts[0], counts[3], counts[2])
+
+
+def relation_feature_index(
+    perspective: int,
+    role: int,
+    count: int,
+) -> int:
+    if perspective not in PERSPECTIVES:
+        raise ValueError("invalid perspective")
+    if role < 0 or role >= RELATION_ROLE_COUNT:
+        raise ValueError("invalid relation role")
+    if count <= 0:
+        return -1
+    level = min(count, RELATION_COUNT_LEVELS) - 1
+    return (
+        relation_feature_offset()
+        + role * RELATION_COUNT_LEVELS
+        + level
+    )
+
+
+def active_relation_features(
+    position: Position,
+    perspective: int,
+    relation_features: int = 0,
+) -> Tuple[int, ...]:
+    _validate_relation_features(relation_features)
+    if relation_features == 0:
+        return ()
+    role_counts = relation_role_counts(
+        global_relation_counts(position),
+        perspective,
+    )
+    return tuple(
+        feature_id
+        for role, count in enumerate(role_counts)
+        for feature_id in (
+            relation_feature_index(perspective, role, count),
+        )
+        if feature_id >= 0
+    )
+
+
+def affected_relation_squares(
+    position: Position,
+    changed_squares: Tuple[int, ...],
+) -> Tuple[int, ...]:
+    affected = {square for square in changed_squares if square >= 0}
+    for changed_square in tuple(affected):
+        for ray in RAYS[changed_square]:
+            occupied_seen = 0
+            for target_square in ray:
+                piece = position.piece_at(target_square)
+                if piece is None:
+                    continue
+                if _relation_key_piece(piece):
+                    affected.add(target_square)
+                occupied_seen += 1
+                if occupied_seen >= 2:
+                    break
+        for color in PERSPECTIVES:
+            horses = (
+                position.pieces[color * PIECES_PER_SIDE + HORSE]
+                & HORSE_RELATION_SOURCE_MASKS[changed_square]
+            )
+            affected.update(iter_bits(horses))
+    return tuple(sorted(affected))
+
+
+def update_relation_accumulators(
+    accumulators: np.ndarray,
+    feature_weights: np.ndarray,
+    old_counts: Tuple[int, int, int, int],
+    new_counts: Tuple[int, int, int, int],
+) -> None:
+    for perspective in PERSPECTIVES:
+        old_roles = relation_role_counts(old_counts, perspective)
+        new_roles = relation_role_counts(new_counts, perspective)
+        for role in range(RELATION_ROLE_COUNT):
+            old_level = min(old_roles[role], RELATION_COUNT_LEVELS)
+            new_level = min(new_roles[role], RELATION_COUNT_LEVELS)
+            if old_level == new_level:
+                continue
+            old_index = relation_feature_index(
+                perspective,
+                role,
+                old_roles[role],
+            )
+            new_index = relation_feature_index(
+                perspective,
+                role,
+                new_roles[role],
+            )
+            if old_index >= 0:
+                accumulators[perspective] -= feature_weights[old_index]
+            if new_index >= 0:
+                accumulators[perspective] += feature_weights[new_index]
 
 
 def _feature_indices(feature_version: int) -> tuple:
@@ -358,18 +479,13 @@ def _feature_indices(feature_version: int) -> tuple:
     )
 
 
-FEATURE_INDICES_BY_VERSION = {
-    feature_version: _feature_indices(feature_version)
-    for feature_version in SUPPORTED_FEATURE_VERSIONS
-}
-FEATURE_INDICES = FEATURE_INDICES_BY_VERSION[FEATURE_VERSION]
+FEATURE_INDICES = _feature_indices(FEATURE_VERSION)
 
 
 def piece_feature_indices(
     piece: int,
     square_index: int,
     feature_version: int = FEATURE_VERSION,
-    buckets: Tuple[int, int] = (0, 0),
 ) -> Tuple[int, int]:
     return (
         feature_index(
@@ -377,14 +493,12 @@ def piece_feature_indices(
             square_index,
             perspective=RED,
             feature_version=feature_version,
-            bucket=buckets[RED],
         ),
         feature_index(
             piece,
             square_index,
             perspective=BLACK,
             feature_version=feature_version,
-            bucket=buckets[BLACK],
         ),
     )
 
@@ -393,15 +507,11 @@ def active_features(
     position: Position,
     perspective: int,
     feature_version: int = FEATURE_VERSION,
+    relation_features: int = 0,
 ) -> Tuple[int, ...]:
     if perspective not in PERSPECTIVES:
         raise ValueError("invalid perspective")
     mirrored = perspective_is_mirrored(
-        position,
-        perspective,
-        feature_version,
-    )
-    bucket = feature_bucket(
         position,
         perspective,
         feature_version,
@@ -415,10 +525,16 @@ def active_features(
                 perspective,
                 mirrored,
                 feature_version,
-                bucket,
             )
             if feature_id >= 0:
                 features.append(feature_id)
+    features.extend(
+        active_relation_features(
+            position,
+            perspective,
+            relation_features,
+        )
+    )
     return tuple(features)
 
 
@@ -430,30 +546,20 @@ def update_piece(
     direction: float,
     mirrored: Tuple[bool, bool] = (False, False),
     feature_version: int = FEATURE_VERSION,
-    buckets: Tuple[int, int] = (0, 0),
 ) -> None:
     mirror_code = (
         (1 if mirrored[RED] else 0)
         | (2 if mirrored[BLACK] else 0)
     )
-    indices = FEATURE_INDICES_BY_VERSION[feature_version][mirror_code]
-    red_index, black_index = indices[piece][square_index]
-    red_offset = feature_block_offset(
-        feature_version,
-        buckets[RED],
-    )
-    black_offset = feature_block_offset(
-        feature_version,
-        buckets[BLACK],
-    )
+    red_index, black_index = FEATURE_INDICES[mirror_code][piece][
+        square_index
+    ]
     if red_index >= 0:
-        red_index += red_offset
         if direction > 0.0:
             accumulators[0] += feature_weights[red_index]
         else:
             accumulators[0] -= feature_weights[red_index]
     if black_index >= 0:
-        black_index += black_offset
         if direction > 0.0:
             accumulators[1] += feature_weights[black_index]
         else:
@@ -481,40 +587,24 @@ def full_accumulators(
         (1 if mirrored[RED] else 0)
         | (2 if mirrored[BLACK] else 0)
     )
-    buckets = tuple(
-        feature_bucket(
-            position,
-            perspective,
-            feature_version,
-        )
-        for perspective in PERSPECTIVES
-    )
-    bucket_offsets = tuple(
-        feature_block_offset(feature_version, bucket)
-        for bucket in buckets
-    )
-    indices = FEATURE_INDICES_BY_VERSION[feature_version][mirror_code]
+    relation_rows = feature_weights.shape[0] - COMPACT_FEATURES_PER_PERSPECTIVE
+    try:
+        _validate_relation_features(relation_rows)
+    except ValueError as exc:
+        raise ValueError("invalid feature weight row count") from exc
+    indices = FEATURE_INDICES[mirror_code]
     for piece, mask in enumerate(position.pieces):
         for square_index in iter_bits(mask):
             red_index, black_index = indices[piece][square_index]
             if red_index >= 0:
-                accumulators[0] += feature_weights[
-                    red_index + bucket_offsets[RED]
-                ]
+                accumulators[0] += feature_weights[red_index]
             if black_index >= 0:
-                accumulators[1] += feature_weights[
-                    black_index + bucket_offsets[BLACK]
-                ]
+                accumulators[1] += feature_weights[black_index]
+    if relation_rows:
+        update_relation_accumulators(
+            accumulators,
+            feature_weights,
+            (0, 0, 0, 0),
+            global_relation_counts(position),
+        )
     return accumulators
-
-
-def compact_feature_weights(feature_weights: np.ndarray) -> np.ndarray:
-    if feature_weights.ndim != 2:
-        raise ValueError("feature weights must be a matrix")
-    if feature_weights.shape[0] != FULL_FEATURES_PER_PERSPECTIVE:
-        raise ValueError("feature weights must have 1260 rows")
-    rows = np.asarray(
-        COMPACT_TO_FULL_FEATURE_INDICES,
-        dtype=np.intp,
-    )
-    return np.array(feature_weights[rows], copy=True)

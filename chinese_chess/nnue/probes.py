@@ -414,6 +414,7 @@ def _run_overfit(args) -> int:
                 for name, value in initial.parameters().items()
             },
             feature_version=initial.feature_version,
+            relation_features=initial.relation_features,
         )
         initial_fingerprint = initial.fingerprint
     else:
@@ -426,6 +427,7 @@ def _run_overfit(args) -> int:
         initial_fingerprint = NNUEModel(
             **model.parameters(),
             feature_version=model.feature_version,
+            relation_features=model.relation_features,
         ).fingerprint
     session = TrainingSession.new(
         model,
@@ -487,7 +489,9 @@ def _run_overfit(args) -> int:
                 value.size for value in session.model.parameters().values()
             )),
             "fingerprint": NNUEModel(
-                **session.model.parameters()
+                **session.model.parameters(),
+                feature_version=session.model.feature_version,
+                relation_features=session.model.relation_features,
             ).fingerprint,
             "initial_fingerprint": initial_fingerprint,
         },

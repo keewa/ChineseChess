@@ -871,7 +871,10 @@ def _native_nnue_arguments(evaluator: Evaluator) -> Optional[Tuple]:
         model.feature_width,
         model.hidden1_width,
         model.hidden2_width,
-    ) + buffers + (model.feature_version,)
+    ) + buffers + (
+        model.feature_version,
+        model.relation_features,
+    )
 
 
 def native_search_available() -> bool:

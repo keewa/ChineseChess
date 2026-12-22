@@ -1,11 +1,10 @@
 import unittest
 
-from chinese_chess.layout import (
-    BLACK,
-    RED,
-    ROOK,
+from chinese_chess.layout import BLACK, RED
+from chinese_chess.nnue import (
+    NNUEModel,
+    RELATION_FEATURES_PER_PERSPECTIVE,
 )
-from chinese_chess.nnue import NNUEModel, ROOK_BUCKET_FEATURE_VERSION
 from chinese_chess.nnue.diagnostics import diagnose_feature_coverage
 from chinese_chess.nnue.features import (
     active_features,
@@ -126,51 +125,30 @@ class FeatureDiagnosticTests(unittest.TestCase):
             ],
         )
 
-    def test_rook_bucket_diagnostics_report_samples_and_coverage(self):
+    def test_relation_block_diagnostics_report_coverage(self):
         start = Position.from_fen(START_FEN)
-        without_red_rook = list(start.pieces)
-        without_red_rook[ROOK] = 0
-        validation = Position(without_red_rook, start.side)
         report = diagnose_feature_coverage(
             [sample(start, "train-opening")],
-            [sample(validation, "validation-opening")],
+            [],
             NNUEModel.random(
                 59,
-                feature_version=ROOK_BUCKET_FEATURE_VERSION,
+                relation_features=RELATION_FEATURES_PER_PERSPECTIVE,
             ),
         )
 
-        self.assertEqual(report["feature_version"], 6)
-        self.assertEqual(report["feature_blocks"], 2)
+        self.assertEqual(report["feature_version"], 4)
+        self.assertEqual(report["feature_blocks"], 1)
         self.assertEqual(report["features_per_block"], 692)
-        self.assertEqual(report["feature_count"], 1384)
+        self.assertEqual(report["feature_count"], 704)
         self.assertEqual(
             report["feature_layout"],
-            "reachable_rook_buckets",
+            "reachable_with_relations",
         )
         self.assertEqual(
-            report["by_perspective"]["red"][
-                "train_samples_by_bucket"
-            ],
-            [0, 1],
+            report["relation_features"],
+            RELATION_FEATURES_PER_PERSPECTIVE,
         )
-        self.assertEqual(
-            report["by_perspective"]["red"][
-                "validation_samples_by_bucket"
-            ],
-            [1, 0],
-        )
-        self.assertEqual(
-            report["by_perspective"]["black"][
-                "validation_samples_by_bucket"
-            ],
-            [0, 1],
-        )
-        self.assertEqual(len(report["train_frequency_by_block"]), 2)
-        self.assertEqual(
-            len(report["validation_unseen_features_by_block"]),
-            2,
-        )
+        self.assertEqual(len(report["train_frequency_by_block"]), 1)
 
 
 if __name__ == "__main__":

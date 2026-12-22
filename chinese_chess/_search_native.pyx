@@ -96,16 +96,12 @@ cdef enum:
     NO_MOVE = -1
     NO_SQUARE = -1
     NNUE_SCORE_LIMIT = 30_000
-    LEGACY_FEATURE_VERSION = 1
-    MIRROR_FEATURE_VERSION = 2
-    BUCKET_FEATURE_VERSION = 3
     COMPACT_FEATURE_VERSION = 4
-    COMPACT_CONDITIONED_FEATURE_VERSION = 5
-    ROOK_BUCKET_FEATURE_VERSION = 6
     COMPACT_FEATURE_COUNT = 692
-    NO_ROOK_BUCKET = 0
-    HAS_ROOK_BUCKET = 1
-    ROOK_BUCKET_COUNT = 2
+    RELATION_FEATURE_COUNT = 12
+    RELATION_ROLE_COUNT = 4
+    RELATION_COUNT_LEVELS = 3
+    MAX_RELATION_SOURCES = 80
 
 
 cdef uint64_t KING_TARGETS[2][SQUARE_COUNT][2]
@@ -129,6 +125,7 @@ cdef uint8_t HORSE_ATTACKER_SOURCE[2][SQUARE_COUNT][8]
 cdef uint8_t HORSE_ATTACKER_BLOCKER[2][SQUARE_COUNT][8]
 cdef uint8_t RAY_COUNT[SQUARE_COUNT][4]
 cdef uint8_t RAY_SQUARE[SQUARE_COUNT][4][9]
+cdef uint64_t HORSE_RELATION_SOURCES[SQUARE_COUNT][2]
 cdef int32_t PIECE_SQUARE[SQUARE_COUNT][PIECE_TYPE_COUNT]
 cdef int32_t PIECE_VALUE[PIECES_PER_SIDE]
 cdef uint64_t ZOBRIST_PIECE[PIECE_TYPE_COUNT][SQUARE_COUNT]
@@ -138,6 +135,7 @@ cdef uint64_t ZOBRIST_SIDE = 0
 
 ctypedef struct NNUEState:
     int feature_version
+    int relation_features
     int feature_width
     int input_width
     int hidden1_width
@@ -152,8 +150,12 @@ ctypedef struct NNUEState:
     float* accumulators
     float* hidden1
     float* hidden2
+    int32_t* relation_counts
+    int32_t* relation_before_counts
+    int* relation_pieces
+    int* relation_before_squares
+    int* relation_after_squares
     uint8_t mirrored[2]
-    uint8_t buckets[2]
     uint64_t flips
     uint64_t refreshes
 
@@ -177,6 +179,7 @@ ctypedef struct Undo:
     int32_t fullmove_number
     uint64_t hash
     uint8_t nnue_flip
+    int32_t relation_delta[4]
 
 
 ctypedef struct RuleState:
@@ -317,6 +320,12 @@ def _initialize_tables():
                 item = entries[entry]
                 HORSE_TARGET[color][source][entry] = item.target
                 HORSE_BLOCKER[color][source][entry] = item.blocker
+                HORSE_RELATION_SOURCES[item.target][source >> 6] |= (
+                    <uint64_t>1 << (source & 63)
+                )
+                HORSE_RELATION_SOURCES[item.blocker][source >> 6] |= (
+                    <uint64_t>1 << (source & 63)
+                )
                 blocker_square = int(item.blocker)
                 found = False
                 for direction in range(4):
@@ -1100,46 +1109,481 @@ cdef inline int nnue_local_square(
 
 cdef inline uint8_t nnue_wants_mirror(
     Board* board,
-    NNUEState* nnue,
     int perspective,
 ) noexcept nogil:
     cdef int king = king_square(board, perspective)
     cdef int local_col = king % BOARD_WIDTH
-    if nnue.feature_version < MIRROR_FEATURE_VERSION:
-        return 0
     if perspective == BLACK:
         local_col = BOARD_WIDTH - 1 - local_col
     return 1 if local_col == 5 else 0
 
 
-cdef inline int nnue_conditioning_bucket(
+cdef inline bint nnue_is_relation_piece(int piece) noexcept nogil:
+    cdef int piece_type
+    if piece < 0:
+        return False
+    piece_type = piece % PIECES_PER_SIDE
+    return (
+        piece_type == KING
+        or piece_type == HORSE
+        or piece_type == ROOK
+        or piece_type == CANNON
+    )
+
+
+cdef inline void nnue_record_relation(
+    int32_t* counts,
+    int attacker_color,
+    int target_piece,
+) noexcept nogil:
+    cdef int target_color
+    cdef int target_type
+    if target_piece < 0:
+        return
+    target_color = target_piece // PIECES_PER_SIDE
+    target_type = target_piece % PIECES_PER_SIDE
+    if (
+        target_type != KING
+        and target_type != HORSE
+        and target_type != ROOK
+        and target_type != CANNON
+    ):
+        return
+    if target_color == attacker_color:
+        counts[2 + attacker_color] += 1
+    else:
+        counts[attacker_color] += 1
+
+
+cdef void nnue_relation_source_counts(
     Board* board,
+    int piece,
+    int source,
+    int32_t* counts,
+) noexcept nogil:
+    cdef int color = piece // PIECES_PER_SIDE
+    cdef int piece_type = piece % PIECES_PER_SIDE
+    cdef int direction
+    cdef int distance
+    cdef int target_square
+    cdef int target_piece
+    cdef int entry
+    cdef int word
+    cdef uint64_t targets
+    cdef bint screen_found
+    counts[0] = 0
+    counts[1] = 0
+    counts[2] = 0
+    counts[3] = 0
+    if piece_type == KING:
+        for word in range(2):
+            targets = KING_TARGETS[color][source][word]
+            while targets:
+                target_square = cc_ctz64(targets) + word * 64
+                targets &= targets - 1
+                if target_square < SQUARE_COUNT:
+                    target_piece = board.square_piece[target_square]
+                    if target_piece >= 0:
+                        nnue_record_relation(
+                            counts,
+                            color,
+                            target_piece,
+                        )
+        for direction in range(2):
+            for distance in range(RAY_COUNT[source][direction]):
+                target_square = RAY_SQUARE[source][direction][distance]
+                target_piece = board.square_piece[target_square]
+                if target_piece >= 0:
+                    if (
+                        distance > 0
+                        and target_piece
+                        == (color ^ 1) * PIECES_PER_SIDE + KING
+                    ):
+                        nnue_record_relation(
+                            counts,
+                            color,
+                            target_piece,
+                        )
+                    break
+    elif piece_type == HORSE:
+        for entry in range(HORSE_COUNT[color][source]):
+            if (
+                board.square_piece[
+                    HORSE_BLOCKER[color][source][entry]
+                ]
+                >= 0
+            ):
+                continue
+            target_square = HORSE_TARGET[color][source][entry]
+            target_piece = board.square_piece[target_square]
+            if target_piece >= 0:
+                nnue_record_relation(counts, color, target_piece)
+    elif piece_type == ROOK:
+        for direction in range(4):
+            for distance in range(RAY_COUNT[source][direction]):
+                target_square = RAY_SQUARE[source][direction][distance]
+                target_piece = board.square_piece[target_square]
+                if target_piece >= 0:
+                    nnue_record_relation(counts, color, target_piece)
+                    break
+    elif piece_type == CANNON:
+        for direction in range(4):
+            screen_found = False
+            for distance in range(RAY_COUNT[source][direction]):
+                target_square = RAY_SQUARE[source][direction][distance]
+                target_piece = board.square_piece[target_square]
+                if target_piece < 0:
+                    continue
+                if not screen_found:
+                    screen_found = True
+                    continue
+                nnue_record_relation(counts, color, target_piece)
+                break
+
+
+cdef inline void nnue_adjust_relation_row(
     NNUEState* nnue,
     int perspective,
+    int role,
+    int count,
+    float direction,
 ) noexcept nogil:
-    cdef int king = king_square(board, perspective)
-    cdef int local_col = king % BOARD_WIDTH
-    if perspective == BLACK:
-        local_col = BOARD_WIDTH - 1 - local_col
-    if nnue.mirrored[perspective] and local_col == 5:
-        local_col = 3
-    return 0 if local_col == 4 else 1
+    cdef int level
+    cdef int row
+    cdef int index
+    cdef float* accumulator
+    cdef const float* weights
+    if count <= 0:
+        return
+    level = count if count < RELATION_COUNT_LEVELS else RELATION_COUNT_LEVELS
+    row = (
+        COMPACT_FEATURE_COUNT
+        + role * RELATION_COUNT_LEVELS
+        + level
+        - 1
+    )
+    accumulator = nnue.accumulators + perspective * nnue.feature_width
+    weights = nnue.feature_weights + row * nnue.feature_width
+    for index in range(nnue.feature_width):
+        accumulator[index] += direction * weights[index]
 
 
-cdef inline uint8_t nnue_rook_bucket(
-    Board* board,
+cdef inline void nnue_update_relation_row(
+    NNUEState* nnue,
     int perspective,
+    int role,
+    int old_count,
+    int new_count,
 ) noexcept nogil:
-    if (
-        board.pieces[
-            perspective * PIECES_PER_SIDE + ROOK
-        ][0]
-        or board.pieces[
-            perspective * PIECES_PER_SIDE + ROOK
-        ][1]
-    ):
-        return HAS_ROOK_BUCKET
-    return NO_ROOK_BUCKET
+    cdef int old_level
+    cdef int new_level
+    old_level = (
+        old_count
+        if old_count < RELATION_COUNT_LEVELS
+        else RELATION_COUNT_LEVELS
+    )
+    new_level = (
+        new_count
+        if new_count < RELATION_COUNT_LEVELS
+        else RELATION_COUNT_LEVELS
+    )
+    if old_level == new_level:
+        return
+    nnue_adjust_relation_row(
+        nnue, perspective, role, old_count, -1.0
+    )
+    nnue_adjust_relation_row(
+        nnue, perspective, role, new_count, 1.0
+    )
+
+
+cdef void nnue_apply_relation_counts(
+    NNUEState* nnue,
+    const int32_t* old_counts,
+    const int32_t* new_counts,
+) noexcept nogil:
+    nnue_update_relation_row(
+        nnue, RED, 0, old_counts[0], new_counts[0]
+    )
+    nnue_update_relation_row(
+        nnue, RED, 1, old_counts[1], new_counts[1]
+    )
+    nnue_update_relation_row(
+        nnue, RED, 2, old_counts[2], new_counts[2]
+    )
+    nnue_update_relation_row(
+        nnue, RED, 3, old_counts[3], new_counts[3]
+    )
+    nnue_update_relation_row(
+        nnue, BLACK, 0, old_counts[1], new_counts[1]
+    )
+    nnue_update_relation_row(
+        nnue, BLACK, 1, old_counts[0], new_counts[0]
+    )
+    nnue_update_relation_row(
+        nnue, BLACK, 2, old_counts[3], new_counts[3]
+    )
+    nnue_update_relation_row(
+        nnue, BLACK, 3, old_counts[2], new_counts[2]
+    )
+
+
+cdef inline int nnue_add_relation_candidate(
+    NNUEState* nnue,
+    int count,
+    int piece,
+    int before_square,
+    int after_square,
+) noexcept nogil:
+    cdef int index
+    if not nnue_is_relation_piece(piece):
+        return count
+    for index in range(count):
+        if (
+            nnue.relation_pieces[index] == piece
+            and nnue.relation_before_squares[index] == before_square
+        ):
+            return count
+    if count >= MAX_RELATION_SOURCES:
+        return count
+    nnue.relation_pieces[count] = piece
+    nnue.relation_before_squares[count] = before_square
+    nnue.relation_after_squares[count] = after_square
+    return count + 1
+
+
+cdef int nnue_relation_prepare(
+    Board* board,
+    NNUEState* nnue,
+    int32_t move,
+) noexcept nogil:
+    cdef int piece = move_piece(move)
+    cdef int from_square = move_from(move)
+    cdef int to_square = move_to(move)
+    cdef int captured = board.square_piece[to_square]
+    cdef int count = 0
+    cdef int change_index
+    cdef int changed_square
+    cdef int direction
+    cdef int distance
+    cdef int occupied_seen
+    cdef int target_square
+    cdef int target_piece
+    cdef int color
+    cdef int word
+    cdef int index
+    cdef uint64_t horses
+    cdef int32_t contribution[4]
+    count = nnue_add_relation_candidate(
+        nnue,
+        count,
+        piece,
+        from_square,
+        to_square,
+    )
+    if captured >= 0:
+        count = nnue_add_relation_candidate(
+            nnue,
+            count,
+            captured,
+            to_square,
+            NO_SQUARE,
+        )
+    for change_index in range(2):
+        changed_square = (
+            from_square if change_index == 0 else to_square
+        )
+        for direction in range(4):
+            occupied_seen = 0
+            for distance in range(
+                RAY_COUNT[changed_square][direction]
+            ):
+                target_square = RAY_SQUARE[
+                    changed_square
+                ][direction][distance]
+                target_piece = board.square_piece[target_square]
+                if target_piece < 0:
+                    continue
+                if (
+                    target_square != from_square
+                    and target_square != to_square
+                ):
+                    count = nnue_add_relation_candidate(
+                        nnue,
+                        count,
+                        target_piece,
+                        target_square,
+                        target_square,
+                    )
+                occupied_seen += 1
+                if occupied_seen >= 2:
+                    break
+        for color in range(2):
+            for word in range(2):
+                horses = (
+                    board.pieces[color * PIECES_PER_SIDE + HORSE][word]
+                    & HORSE_RELATION_SOURCES[changed_square][word]
+                )
+                while horses:
+                    target_square = cc_ctz64(horses) + word * 64
+                    horses &= horses - 1
+                    if (
+                        target_square < SQUARE_COUNT
+                        and target_square != from_square
+                        and target_square != to_square
+                    ):
+                        count = nnue_add_relation_candidate(
+                            nnue,
+                            count,
+                            color * PIECES_PER_SIDE + HORSE,
+                            target_square,
+                            target_square,
+                        )
+    nnue.relation_before_counts[0] = 0
+    nnue.relation_before_counts[1] = 0
+    nnue.relation_before_counts[2] = 0
+    nnue.relation_before_counts[3] = 0
+    for index in range(count):
+        if (
+            board.square_piece[
+                nnue.relation_before_squares[index]
+            ]
+            == nnue.relation_pieces[index]
+        ):
+            nnue_relation_source_counts(
+                board,
+                nnue.relation_pieces[index],
+                nnue.relation_before_squares[index],
+                contribution,
+            )
+            nnue.relation_before_counts[0] += contribution[0]
+            nnue.relation_before_counts[1] += contribution[1]
+            nnue.relation_before_counts[2] += contribution[2]
+            nnue.relation_before_counts[3] += contribution[3]
+    return count
+
+
+cdef void nnue_relation_finish(
+    Board* board,
+    NNUEState* nnue,
+    int source_count,
+    int32_t* relation_delta,
+) noexcept nogil:
+    cdef int index
+    cdef int32_t old_counts[4]
+    cdef int32_t new_counts[4]
+    cdef int32_t contribution[4]
+    old_counts[0] = nnue.relation_counts[0]
+    old_counts[1] = nnue.relation_counts[1]
+    old_counts[2] = nnue.relation_counts[2]
+    old_counts[3] = nnue.relation_counts[3]
+    new_counts[0] = old_counts[0]
+    new_counts[1] = old_counts[1]
+    new_counts[2] = old_counts[2]
+    new_counts[3] = old_counts[3]
+    new_counts[0] = old_counts[0] - nnue.relation_before_counts[0]
+    new_counts[1] = old_counts[1] - nnue.relation_before_counts[1]
+    new_counts[2] = old_counts[2] - nnue.relation_before_counts[2]
+    new_counts[3] = old_counts[3] - nnue.relation_before_counts[3]
+    for index in range(source_count):
+        if (
+            nnue.relation_after_squares[index] >= 0
+            and board.square_piece[
+                nnue.relation_after_squares[index]
+            ]
+            == nnue.relation_pieces[index]
+        ):
+            nnue_relation_source_counts(
+                board,
+                nnue.relation_pieces[index],
+                nnue.relation_after_squares[index],
+                contribution,
+            )
+            new_counts[0] += contribution[0]
+            new_counts[1] += contribution[1]
+            new_counts[2] += contribution[2]
+            new_counts[3] += contribution[3]
+    relation_delta[0] = new_counts[0] - old_counts[0]
+    relation_delta[1] = new_counts[1] - old_counts[1]
+    relation_delta[2] = new_counts[2] - old_counts[2]
+    relation_delta[3] = new_counts[3] - old_counts[3]
+    nnue_apply_relation_counts(nnue, old_counts, new_counts)
+    nnue.relation_counts[0] = new_counts[0]
+    nnue.relation_counts[1] = new_counts[1]
+    nnue.relation_counts[2] = new_counts[2]
+    nnue.relation_counts[3] = new_counts[3]
+
+
+cdef void nnue_undo_relation_move(
+    NNUEState* nnue,
+    const int32_t* relation_delta,
+) noexcept nogil:
+    cdef int32_t old_counts[4]
+    cdef int32_t new_counts[4]
+    old_counts[0] = nnue.relation_counts[0]
+    old_counts[1] = nnue.relation_counts[1]
+    old_counts[2] = nnue.relation_counts[2]
+    old_counts[3] = nnue.relation_counts[3]
+    new_counts[0] = old_counts[0] - relation_delta[0]
+    new_counts[1] = old_counts[1] - relation_delta[1]
+    new_counts[2] = old_counts[2] - relation_delta[2]
+    new_counts[3] = old_counts[3] - relation_delta[3]
+    nnue_apply_relation_counts(nnue, old_counts, new_counts)
+    nnue.relation_counts[0] = new_counts[0]
+    nnue.relation_counts[1] = new_counts[1]
+    nnue.relation_counts[2] = new_counts[2]
+    nnue.relation_counts[3] = new_counts[3]
+
+
+cdef void nnue_refresh_relations(
+    NNUEState* nnue,
+    Board* board,
+) noexcept nogil:
+    cdef int piece
+    cdef int piece_type
+    cdef int word
+    cdef int square_index
+    cdef uint64_t mask
+    cdef int32_t zero_counts[4]
+    cdef int32_t contribution[4]
+    zero_counts[0] = 0
+    zero_counts[1] = 0
+    zero_counts[2] = 0
+    zero_counts[3] = 0
+    nnue.relation_counts[0] = 0
+    nnue.relation_counts[1] = 0
+    nnue.relation_counts[2] = 0
+    nnue.relation_counts[3] = 0
+    for piece in range(PIECE_TYPE_COUNT):
+        piece_type = piece % PIECES_PER_SIDE
+        if (
+            piece_type != KING
+            and piece_type != HORSE
+            and piece_type != ROOK
+            and piece_type != CANNON
+        ):
+            continue
+        for word in range(2):
+            mask = board.pieces[piece][word]
+            while mask:
+                square_index = cc_ctz64(mask) + word * 64
+                mask &= mask - 1
+                if square_index < SQUARE_COUNT:
+                    nnue_relation_source_counts(
+                        board,
+                        piece,
+                        square_index,
+                        contribution,
+                    )
+                    nnue.relation_counts[0] += contribution[0]
+                    nnue.relation_counts[1] += contribution[1]
+                    nnue.relation_counts[2] += contribution[2]
+                    nnue.relation_counts[3] += contribution[3]
+    nnue_apply_relation_counts(
+        nnue,
+        zero_counts,
+        nnue.relation_counts,
+    )
 
 
 cdef inline void nnue_add_piece(
@@ -1170,27 +1614,8 @@ cdef inline void nnue_add_piece(
     cdef float* red_accumulator = nnue.accumulators
     cdef float* black_accumulator = nnue.accumulators + width
     cdef int index
-    if nnue.feature_version >= COMPACT_FEATURE_VERSION:
-        red_row = NNUE_COMPACT_INDEX[red_local_piece][red_local_square]
-        black_row = NNUE_COMPACT_INDEX[black_local_piece][black_local_square]
-        if nnue.feature_version == ROOK_BUCKET_FEATURE_VERSION:
-            if red_row >= 0:
-                red_row += (
-                    nnue.buckets[RED] * COMPACT_FEATURE_COUNT
-                )
-            if black_row >= 0:
-                black_row += (
-                    nnue.buckets[BLACK] * COMPACT_FEATURE_COUNT
-                )
-    else:
-        red_row = (
-            red_local_piece * SQUARE_COUNT
-            + red_local_square
-        )
-        black_row = (
-            black_local_piece * SQUARE_COUNT
-            + black_local_square
-        )
+    red_row = NNUE_COMPACT_INDEX[red_local_piece][red_local_square]
+    black_row = NNUE_COMPACT_INDEX[black_local_piece][black_local_square]
     if red_row >= 0 and black_row >= 0:
         red_weights = nnue.feature_weights + red_row * width
         black_weights = nnue.feature_weights + black_row * width
@@ -1212,11 +1637,8 @@ cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
     cdef int word
     cdef int square_index
     cdef uint64_t mask
-    nnue.mirrored[RED] = nnue_wants_mirror(board, nnue, RED)
-    nnue.mirrored[BLACK] = nnue_wants_mirror(board, nnue, BLACK)
-    if nnue.feature_version == ROOK_BUCKET_FEATURE_VERSION:
-        nnue.buckets[RED] = nnue_rook_bucket(board, RED)
-        nnue.buckets[BLACK] = nnue_rook_bucket(board, BLACK)
+    nnue.mirrored[RED] = nnue_wants_mirror(board, RED)
+    nnue.mirrored[BLACK] = nnue_wants_mirror(board, BLACK)
     memset(nnue.accumulators, 0, 2 * nnue.feature_width * sizeof(float))
     for piece in range(PIECE_TYPE_COUNT):
         for word in range(2):
@@ -1226,6 +1648,8 @@ cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
                 if square_index < SQUARE_COUNT:
                     nnue_add_piece(nnue, piece, square_index, 1.0)
                 mask &= mask - 1
+    if nnue.relation_features:
+        nnue_refresh_relations(nnue, board)
 
 
 cdef float nnue_forward(
@@ -1242,8 +1666,6 @@ cdef float nnue_forward(
     cdef int output_index
     cdef float input_value
     cdef float total
-    cdef int side_bucket
-    cdef int opponent_bucket
     if side == BLACK:
         first = nnue.accumulators + width
         second = nnue.accumulators
@@ -1263,28 +1685,6 @@ cdef float nnue_forward(
                 input_value
                 * nnue.hidden1_weights[
                     (width + index) * hidden1_width + output_index
-                ]
-            )
-    if (
-        nnue.feature_version == BUCKET_FEATURE_VERSION
-        or nnue.feature_version
-        == COMPACT_CONDITIONED_FEATURE_VERSION
-    ):
-        side_bucket = nnue_conditioning_bucket(board, nnue, side)
-        opponent_bucket = nnue_conditioning_bucket(
-            board,
-            nnue,
-            side ^ 1,
-        )
-        for output_index in range(hidden1_width):
-            nnue.hidden1[output_index] += (
-                side_bucket
-                * nnue.hidden1_weights[
-                    (2 * width) * hidden1_width + output_index
-                ]
-                + opponent_bucket
-                * nnue.hidden1_weights[
-                    (2 * width + 1) * hidden1_width + output_index
                 ]
             )
     for output_index in range(hidden1_width):
@@ -1313,8 +1713,8 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
     cdef int hidden1_width = <int>nnue_model[1]
     cdef int hidden2_width = <int>nnue_model[2]
     cdef int feature_version
+    cdef int relation_features
     cdef int feature_count
-    cdef int conditioning_count
     cdef const float[::1] feature_buffer
     cdef const float[::1] hidden1_weights_buffer
     cdef const float[::1] hidden1_bias_buffer
@@ -1322,39 +1722,21 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
     cdef const float[::1] hidden2_bias_buffer
     cdef const float[::1] output_weights_buffer
     cdef const float[::1] output_bias_buffer
-    if len(nnue_model) != 11:
+    if len(nnue_model) != 12:
         raise ValueError("NNUE model buffer count does not match")
     feature_version = <int>nnue_model[10]
+    relation_features = <int>nnue_model[11]
     if (
         feature_width < 1
         or hidden1_width < 1
         or hidden2_width < 1
     ):
         raise ValueError("NNUE widths must be positive")
-    if feature_version not in (
-        LEGACY_FEATURE_VERSION,
-        MIRROR_FEATURE_VERSION,
-        BUCKET_FEATURE_VERSION,
-        COMPACT_FEATURE_VERSION,
-        COMPACT_CONDITIONED_FEATURE_VERSION,
-        ROOK_BUCKET_FEATURE_VERSION,
-    ):
+    if feature_version != COMPACT_FEATURE_VERSION:
         raise ValueError("unsupported NNUE feature version")
-    if feature_version == ROOK_BUCKET_FEATURE_VERSION:
-        feature_count = ROOK_BUCKET_COUNT * COMPACT_FEATURE_COUNT
-    elif feature_version >= COMPACT_FEATURE_VERSION:
-        feature_count = COMPACT_FEATURE_COUNT
-    else:
-        feature_count = PIECE_TYPE_COUNT * SQUARE_COUNT
-    conditioning_count = (
-        2
-        if (
-            feature_version == BUCKET_FEATURE_VERSION
-            or feature_version
-            == COMPACT_CONDITIONED_FEATURE_VERSION
-        )
-        else 0
-    )
+    if relation_features not in (0, RELATION_FEATURE_COUNT):
+        raise ValueError("unsupported NNUE relation block")
+    feature_count = COMPACT_FEATURE_COUNT + relation_features
     feature_buffer = nnue_model[3]
     hidden1_weights_buffer = nnue_model[4]
     hidden1_bias_buffer = nnue_model[5]
@@ -1365,7 +1747,7 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
     if (
         len(feature_buffer) != feature_count * feature_width
         or len(hidden1_weights_buffer)
-        != (2 * feature_width + conditioning_count) * hidden1_width
+        != 2 * feature_width * hidden1_width
         or len(hidden1_bias_buffer) != hidden1_width
         or len(hidden2_weights_buffer) != hidden1_width * hidden2_width
         or len(hidden2_bias_buffer) != hidden2_width
@@ -1374,8 +1756,9 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
     ):
         raise ValueError("NNUE weight buffers do not match model widths")
     nnue.feature_version = feature_version
+    nnue.relation_features = relation_features
     nnue.feature_width = feature_width
-    nnue.input_width = 2 * feature_width + conditioning_count
+    nnue.input_width = 2 * feature_width
     nnue.hidden1_width = hidden1_width
     nnue.hidden2_width = hidden2_width
     nnue.feature_weights = &feature_buffer[0]
@@ -1394,6 +1777,32 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
         or nnue.hidden2 == NULL
     ):
         raise MemoryError()
+    if relation_features:
+        nnue.relation_counts = <int32_t*>calloc(4, sizeof(int32_t))
+        nnue.relation_before_counts = <int32_t*>calloc(
+            4,
+            sizeof(int32_t),
+        )
+        nnue.relation_pieces = <int*>calloc(
+            MAX_RELATION_SOURCES,
+            sizeof(int),
+        )
+        nnue.relation_before_squares = <int*>calloc(
+            MAX_RELATION_SOURCES,
+            sizeof(int),
+        )
+        nnue.relation_after_squares = <int*>calloc(
+            MAX_RELATION_SOURCES,
+            sizeof(int),
+        )
+        if (
+            nnue.relation_counts == NULL
+            or nnue.relation_before_counts == NULL
+            or nnue.relation_pieces == NULL
+            or nnue.relation_before_squares == NULL
+            or nnue.relation_after_squares == NULL
+        ):
+            raise MemoryError()
 
 
 cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogil:
@@ -1411,6 +1820,7 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
     cdef int new_mirror
     cdef uint8_t orientation_changed = 0
     cdef uint8_t flip = 0
+    cdef int relation_source_count = 0
     undo.move = move
     undo.captured = captured
     undo.side = board.side
@@ -1422,24 +1832,24 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
         and piece % PIECES_PER_SIDE == KING
     ):
         perspective = piece // PIECES_PER_SIDE
-        if board.nnue.feature_version >= MIRROR_FEATURE_VERSION:
-            new_local_col = to_square % BOARD_WIDTH
-            if perspective == BLACK:
-                new_local_col = BOARD_WIDTH - 1 - new_local_col
-            new_mirror = 1 if new_local_col == 5 else 0
-            if new_mirror != board.nnue.mirrored[perspective]:
-                orientation_changed = 1
-                flip = 1
+        new_local_col = to_square % BOARD_WIDTH
+        if perspective == BLACK:
+            new_local_col = BOARD_WIDTH - 1 - new_local_col
+        new_mirror = 1 if new_local_col == 5 else 0
+        if new_mirror != board.nnue.mirrored[perspective]:
+            orientation_changed = 1
+            flip = 1
+    undo.nnue_flip = flip
     if (
         board.nnue != NULL
-        and board.nnue.feature_version == ROOK_BUCKET_FEATURE_VERSION
-        and captured >= 0
-        and captured % PIECES_PER_SIDE == ROOK
-        and board.pieces[captured][to_word] == to_bit
-        and board.pieces[captured][1 - to_word] == 0
+        and board.nnue.relation_features
+        and not flip
     ):
-        flip = 1
-    undo.nnue_flip = flip
+        relation_source_count = nnue_relation_prepare(
+            board,
+            board.nnue,
+            move,
+        )
 
     if board.nnue != NULL and not flip:
         if captured >= 0:
@@ -1469,6 +1879,17 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
     if board.side == BLACK:
         board.fullmove_number += 1
     board.side ^= 1
+    if (
+        board.nnue != NULL
+        and board.nnue.relation_features
+        and not flip
+    ):
+        nnue_relation_finish(
+            board,
+            board.nnue,
+            relation_source_count,
+            undo.relation_delta,
+        )
     if board.nnue != NULL and flip:
         nnue_refresh(board.nnue, board)
         if orientation_changed:
@@ -1491,6 +1912,13 @@ cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
         nnue_add_piece(board.nnue, piece, from_square, 1.0)
         if captured >= 0:
             nnue_add_piece(board.nnue, captured, to_square, 1.0)
+        if (
+            board.nnue.relation_features
+        ):
+            nnue_undo_relation_move(
+                board.nnue,
+                undo.relation_delta,
+            )
     board.pieces[piece][to_word] &= ~to_bit
     board.pieces[piece][from_word] |= from_bit
     board.square_piece[from_square] = piece
@@ -2546,6 +2974,11 @@ def search_native(
         free(search.nnue.accumulators)
         free(search.nnue.hidden1)
         free(search.nnue.hidden2)
+        free(search.nnue.relation_counts)
+        free(search.nnue.relation_before_counts)
+        free(search.nnue.relation_pieces)
+        free(search.nnue.relation_before_squares)
+        free(search.nnue.relation_after_squares)
         free(search)
 
 
@@ -2573,6 +3006,11 @@ def evaluate_native(object position, object nnue_model):
         free(nnue.accumulators)
         free(nnue.hidden1)
         free(nnue.hidden2)
+        free(nnue.relation_counts)
+        free(nnue.relation_before_counts)
+        free(nnue.relation_pieces)
+        free(nnue.relation_before_squares)
+        free(nnue.relation_after_squares)
         free(board)
         free(nnue)
 

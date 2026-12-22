@@ -1,7 +1,7 @@
 import unittest
 
 from chinese_chess.inference_benchmark import measure_inference_cost
-from chinese_chess.nnue import ROOK_BUCKET_FEATURE_VERSION
+from chinese_chess.nnue import RELATION_FEATURES_PER_PERSPECTIVE
 
 
 class InferenceBenchmarkTests(unittest.TestCase):
@@ -25,18 +25,18 @@ class InferenceBenchmarkTests(unittest.TestCase):
             cost.maximum_nanoseconds,
         )
 
-    def test_rook_bucket_benchmark_uses_versioned_table(self):
+    def test_relation_benchmark_uses_optional_block(self):
         cost = measure_inference_cost(
             "quiet",
             iterations=500,
             repeats=1,
             warmup_iterations=20,
-            feature_version=ROOK_BUCKET_FEATURE_VERSION,
+            relation_features=RELATION_FEATURES_PER_PERSPECTIVE,
         )
 
         self.assertEqual(
-            cost.feature_version,
-            ROOK_BUCKET_FEATURE_VERSION,
+            cost.relation_features,
+            RELATION_FEATURES_PER_PERSPECTIVE,
         )
         self.assertGreater(cost.nanoseconds_per_node, 0.0)
 

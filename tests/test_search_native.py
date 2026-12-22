@@ -2,18 +2,9 @@ import unittest
 from time import perf_counter
 
 from chinese_chess.benchmark import BENCHMARK_CASES
-from chinese_chess.layout import PIECES_PER_SIDE, ROOK
 from chinese_chess.nnue import (
-    BUCKET_FEATURE_VERSION,
-    COMPACT_FEATURE_VERSION,
-    COMPACT_CONDITIONED_FEATURE_VERSION,
-    MIRROR_FEATURE_VERSION,
     NNUEModel,
     NNUEEvaluator,
-    ROOK_BUCKET_FEATURE_VERSION,
-)
-from chinese_chess.nnue.training import (
-    initialize_rook_buckets_from_compact_model,
 )
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.rules import RuleHistory
@@ -229,7 +220,10 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
             model.feature_width,
             model.hidden1_width,
             model.hidden2_width,
-        ) + buffers + (model.feature_version,)
+        ) + buffers + (
+            model.feature_version,
+            model.relation_features,
+        )
 
     def test_static_evaluation_matches_python_across_model_widths(self):
         from chinese_chess import _search_native
@@ -310,10 +304,7 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
     def test_native_search_reports_orientation_refresh_stats(self):
         from chinese_chess import _search_native
 
-        model = NNUEModel.random(
-            53,
-            feature_version=MIRROR_FEATURE_VERSION,
-        )
+        model = NNUEModel.random(53)
         position = Position.from_fen(
             "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
             "w - - 0 1"
@@ -344,145 +335,6 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
             raw[6]["accumulator_refreshes"],
             raw[6]["orientation_flips"],
         )
-
-    def test_legacy_feature_model_matches_between_backends(self):
-        model = NNUEModel.random(59, feature_version=1)
-        evaluator = NNUEEvaluator(model)
-        position = Position.from_fen(
-            "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
-            "w - - 0 1"
-        )
-        expected = search(
-            Position.from_fen(position.fen()),
-            2,
-            evaluator=evaluator,
-            backend="python",
-        )
-        actual = search(
-            Position.from_fen(position.fen()),
-            2,
-            evaluator=evaluator,
-            backend="native",
-        )
-        self.assertEqual(actual, expected)
-
-    def test_conditioned_model_matches_python_and_native_search(self):
-        from chinese_chess import _search_native
-
-        position = Position.from_fen(
-            "3k5/9/9/9/3P5/9/9/9/9/4K4 w - - 0 1"
-        )
-        for feature_version in (
-            BUCKET_FEATURE_VERSION,
-            COMPACT_CONDITIONED_FEATURE_VERSION,
-        ):
-            with self.subTest(feature_version=feature_version):
-                model = NNUEModel.random(
-                    61,
-                    feature_version=feature_version,
-                )
-                evaluator = NNUEEvaluator(model)
-                expected_score = evaluator.new_context(
-                    position
-                ).score_for_side(position)
-                actual_score = _search_native.evaluate_native(
-                    position,
-                    self.native_arguments(model),
-                )
-                self.assertLessEqual(
-                    abs(actual_score - expected_score),
-                    1,
-                )
-
-                expected = search(
-                    Position.from_fen(position.fen()),
-                    2,
-                    evaluator=evaluator,
-                    backend="python",
-                )
-                actual = search(
-                    Position.from_fen(position.fen()),
-                    2,
-                    evaluator=evaluator,
-                    backend="native",
-                )
-                self.assertEqual(actual, expected)
-
-    def test_rook_bucket_model_matches_python_and_native_search(self):
-        from chinese_chess import _search_native
-
-        compact = NNUEModel.random(
-            67,
-            feature_version=COMPACT_FEATURE_VERSION,
-        )
-        bucketed = initialize_rook_buckets_from_compact_model(compact)
-        start = Position.from_fen(START_FEN)
-        positions = [start]
-        for removed_piece in (
-            ROOK,
-            PIECES_PER_SIDE + ROOK,
-        ):
-            pieces = list(start.pieces)
-            pieces[removed_piece] = 0
-            positions.append(Position(pieces, start.side))
-        pieces = list(start.pieces)
-        pieces[ROOK] = 0
-        pieces[PIECES_PER_SIDE + ROOK] = 0
-        positions.append(Position(pieces, start.side))
-
-        evaluator = NNUEEvaluator(bucketed)
-        for position in positions:
-            with self.subTest(fen=position.fen()):
-                expected_score = evaluator.new_context(
-                    position
-                ).score_for_side(position)
-                actual_score = _search_native.evaluate_native(
-                    position,
-                    self.native_arguments(bucketed),
-                )
-                self.assertLessEqual(
-                    abs(actual_score - expected_score),
-                    1,
-                )
-                expected = search(
-                    Position.from_fen(position.fen()),
-                    2,
-                    evaluator=evaluator,
-                    backend="python",
-                )
-                actual = search(
-                    Position.from_fen(position.fen()),
-                    2,
-                    evaluator=evaluator,
-                    backend="native",
-                )
-                self.assertEqual(actual, expected)
-
-        forced_capture = Position.from_fen(
-            "3k5/9/9/9/9/9/9/9/4r4/3AKA3 w - - 0 1"
-        )
-        compact_raw = _search_native.search_native(
-            Position.from_fen(forced_capture.fen()),
-            2,
-            nnue_model=self.native_arguments(compact),
-            profile_nnue=True,
-        )
-        bucket_raw = _search_native.search_native(
-            Position.from_fen(forced_capture.fen()),
-            2,
-            nnue_model=self.native_arguments(bucketed),
-            profile_nnue=True,
-        )
-        self.assertEqual(bucket_raw[:6], compact_raw[:6])
-        self.assertEqual(
-            bucket_raw[6]["orientation_flips"],
-            compact_raw[6]["orientation_flips"],
-        )
-        self.assertGreater(
-            bucket_raw[6]["accumulator_refreshes"],
-            compact_raw[6]["accumulator_refreshes"],
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

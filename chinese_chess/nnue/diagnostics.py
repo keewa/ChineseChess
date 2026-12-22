@@ -18,7 +18,6 @@ from .features import (
     feature_block_count_for_version,
     feature_count_for_version,
     feature_layout_for_version,
-    feature_bucket,
     features_per_feature_block_for_version,
     features_per_perspective_for_version,
 )
@@ -51,9 +50,10 @@ def _perspective_counts(
     samples: Sequence[TrainingSample],
     perspective: int,
     feature_version: int = FEATURE_VERSION,
+    relation_features: int = 0,
 ) -> np.ndarray:
     counts = np.zeros(
-        feature_count_for_version(feature_version),
+        feature_count_for_version(feature_version, relation_features),
         dtype=np.int64,
     )
     for sample in samples:
@@ -61,25 +61,9 @@ def _perspective_counts(
             sample.position,
             perspective,
             feature_version,
+            relation_features,
         ):
             counts[feature_id] += 1
-    return counts
-
-
-def _bucket_sample_counts(
-    samples: Sequence[TrainingSample],
-    perspective: int,
-    feature_version: int,
-) -> List[int]:
-    counts = [0] * feature_block_count_for_version(feature_version)
-    for sample in samples:
-        counts[
-            feature_bucket(
-                sample.position,
-                perspective,
-                feature_version,
-            )
-        ] += 1
     return counts
 
 
@@ -106,16 +90,21 @@ def diagnose_feature_coverage(
         if model is not None
         else FEATURE_VERSION
     )
+    relation_features = (
+        model.relation_features if model is not None else 0
+    )
     train_by_perspective = {
         "red": _perspective_counts(
             train_samples,
             RED,
             feature_version,
+            relation_features,
         ),
         "black": _perspective_counts(
             train_samples,
             BLACK,
             feature_version,
+            relation_features,
         ),
     }
     validation_by_perspective = {
@@ -123,11 +112,13 @@ def diagnose_feature_coverage(
             validation_samples,
             RED,
             feature_version,
+            relation_features,
         ),
         "black": _perspective_counts(
             validation_samples,
             BLACK,
             feature_version,
+            relation_features,
         ),
     }
     train_counts = train_by_perspective["red"] + train_by_perspective["black"]
@@ -151,16 +142,10 @@ def diagnose_feature_coverage(
         by_perspective[name] = {
             "train_activations": int(train_perspective.sum()),
             "validation_activations": int(validation_perspective.sum()),
-            "train_samples_by_bucket": _bucket_sample_counts(
-                train_samples,
-                perspective,
-                feature_version,
-            ),
-            "validation_samples_by_bucket": _bucket_sample_counts(
-                validation_samples,
-                perspective,
-                feature_version,
-            ),
+            "train_samples_by_bucket": [len(train_samples)],
+            "validation_samples_by_bucket": [
+                len(validation_samples)
+            ],
             "unseen_validation_features": int(np.sum(unseen)),
             "unseen_validation_activations": int(
                 validation_perspective[unseen].sum()
@@ -201,6 +186,7 @@ def diagnose_feature_coverage(
                 sample.position,
                 perspective,
                 feature_version,
+                relation_features,
             )
         ]
         unseen_count = sum(
@@ -282,15 +268,22 @@ def diagnose_feature_coverage(
             ),
         }
 
-    return {
+    report = {
         "feature_version": feature_version,
-        "feature_count": feature_count_for_version(feature_version),
+        "feature_count": feature_count_for_version(
+            feature_version,
+            relation_features,
+        ),
         "features_per_perspective": features_per_perspective_for_version(
-            feature_version
+            feature_version,
+            relation_features,
         ),
         "feature_blocks": block_count,
         "features_per_block": rows_per_block,
-        "feature_layout": feature_layout_for_version(feature_version),
+        "feature_layout": feature_layout_for_version(
+            feature_version,
+            relation_features,
+        ),
         "train_samples": len(train_samples),
         "validation_samples": len(validation_samples),
         "train_frequency": _frequency_summary(train_counts),
@@ -338,6 +331,25 @@ def diagnose_feature_coverage(
         "validation_by_family": family_report,
         "model_evaluated": model is not None,
     }
+    if relation_features:
+        relation_start = rows_per_block * block_count
+        relation_train = train_counts[relation_start:]
+        relation_validation = validation_counts[relation_start:]
+        report["relation_features"] = relation_features
+        report["train_frequency_relations"] = _frequency_summary(
+            relation_train
+        )
+        report["validation_unseen_features_relations"] = int(
+            np.sum(
+                (relation_train == 0) & (relation_validation > 0)
+            )
+        )
+        report["validation_unseen_activations_relations"] = int(
+            relation_validation[
+                relation_train == 0
+            ].sum()
+        )
+    return report
 
 
 def _build_parser() -> argparse.ArgumentParser:

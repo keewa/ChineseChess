@@ -24,15 +24,10 @@ from ..training_data import (
     sha256_file,
 )
 from .features import (
-    BUCKET_FEATURE_VERSION,
-    COMPACT_CONDITIONED_FEATURE_VERSION,
-    COMPACT_FEATURE_VERSION,
-    MIRROR_FEATURE_VERSION,
     PERSPECTIVES,
-    ROOK_BUCKET_FEATURE_VERSION,
+    RELATION_FEATURES_PER_PERSPECTIVE,
     SUPPORTED_FEATURE_VERSIONS,
     active_features,
-    compact_feature_weights,
     conditioning_values,
     full_accumulators,
 )
@@ -41,7 +36,6 @@ from .model import (
     MODEL_FORMAT_VERSION,
     PARAMETER_NAMES,
     NNUEModel,
-    conditioning_count_for_version,
     load_model,
     save_model,
 )
@@ -69,69 +63,10 @@ class DatasetFingerprint(NamedTuple):
     records: int
 
 
-def initialize_conditioning_from_flat_model(
-    model: NNUEModel,
-) -> NNUEModel:
-    if model.feature_version == MIRROR_FEATURE_VERSION:
-        target_version = BUCKET_FEATURE_VERSION
-    elif model.feature_version == COMPACT_FEATURE_VERSION:
-        target_version = COMPACT_CONDITIONED_FEATURE_VERSION
-    else:
+def initialize_relation_features(model: NNUEModel) -> NNUEModel:
+    if model.relation_features:
         raise ValueError(
-            "conditioning initialization requires a mirrored flat model"
-        )
-    parameters = {
-        name: np.array(value, dtype=np.float32, copy=True)
-        for name, value in model.parameters().items()
-    }
-    context_count = conditioning_count_for_version(target_version)
-    parameters["hidden1_weights"] = np.concatenate(
-        (
-            parameters["hidden1_weights"],
-            np.zeros(
-                (context_count, model.hidden1_width),
-                dtype=np.float32,
-            ),
-        ),
-        axis=0,
-    )
-    return NNUEModel(
-        **parameters,
-        feature_version=target_version,
-    )
-
-
-def initialize_compact_from_full_model(
-    model: NNUEModel,
-) -> NNUEModel:
-    target_versions = {
-        MIRROR_FEATURE_VERSION: COMPACT_FEATURE_VERSION,
-        BUCKET_FEATURE_VERSION: COMPACT_CONDITIONED_FEATURE_VERSION,
-    }
-    target_version = target_versions.get(model.feature_version)
-    if target_version is None:
-        raise ValueError(
-            "compact initialization requires a mirrored full-table model"
-        )
-    parameters = {
-        name: np.array(value, dtype=np.float32, copy=True)
-        for name, value in model.parameters().items()
-    }
-    parameters["feature_weights"] = compact_feature_weights(
-        model.feature_weights
-    )
-    return NNUEModel(
-        **parameters,
-        feature_version=target_version,
-    )
-
-
-def initialize_rook_buckets_from_compact_model(
-    model: NNUEModel,
-) -> NNUEModel:
-    if model.feature_version != COMPACT_FEATURE_VERSION:
-        raise ValueError(
-            "rook bucket initialization requires a compact model"
+            "model already has relation features"
         )
     parameters = {
         name: np.array(value, dtype=np.float32, copy=True)
@@ -139,14 +74,21 @@ def initialize_rook_buckets_from_compact_model(
     }
     parameters["feature_weights"] = np.concatenate(
         (
-            model.feature_weights,
-            model.feature_weights,
+            parameters["feature_weights"],
+            np.zeros(
+                (
+                    RELATION_FEATURES_PER_PERSPECTIVE,
+                    model.feature_width,
+                ),
+                dtype=np.float32,
+            ),
         ),
         axis=0,
     )
     return NNUEModel(
         **parameters,
-        feature_version=ROOK_BUCKET_FEATURE_VERSION,
+        feature_version=model.feature_version,
+        relation_features=RELATION_FEATURES_PER_PERSPECTIVE,
     )
 
 
@@ -339,6 +281,7 @@ def accumulate_sample_gradients(
             sample.position,
             perspective,
             model.feature_version,
+            model.relation_features,
         ):
             feature_gradients[feature_id] += gradient
     return loss
@@ -764,6 +707,7 @@ def save_checkpoint(
     current_model = NNUEModel(
         **session.model.parameters(),
         feature_version=session.model.feature_version,
+        relation_features=session.model.relation_features,
     )
     arrays: Dict[str, np.ndarray] = {
         "metadata": np.frombuffer(
@@ -792,6 +736,7 @@ def save_checkpoint(
         "checkpoint_version": CHECKPOINT_VERSION,
         "model_format_version": MODEL_FORMAT_VERSION,
         "feature_version": session.model.feature_version,
+        "relation_features": session.model.relation_features,
         "completed_epoch": session.completed_epoch,
         "target_epochs": checkpoint.target_epochs,
         "batch_size": checkpoint.batch_size,
@@ -862,6 +807,7 @@ def load_checkpoint(path: Path) -> TrainingCheckpoint:
         feature_version = metadata.get("feature_version")
         if feature_version not in SUPPORTED_FEATURE_VERSIONS:
             raise ValueError("checkpoint feature version does not match")
+        relation_features = metadata.get("relation_features", 0)
         model_arrays = {}
         for name in PARAMETER_NAMES:
             key = "model." + name
@@ -875,6 +821,7 @@ def load_checkpoint(path: Path) -> TrainingCheckpoint:
         model = NNUEModel(
             **model_arrays,
             feature_version=feature_version,
+            relation_features=relation_features,
         )
         learning_rate = float(metadata["learning_rate"])
         outcome_loss_weight = float(
@@ -1006,44 +953,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="start a fresh optimizer from these weights",
     )
     parser.add_argument(
-        "--reinterpret-initial-model-features",
+        "--initialize-relation-features",
         action="store_true",
         help=(
-            "treat an older model's parameters as current-version weights "
-            "for controlled retraining"
-        ),
-    )
-    parser.add_argument(
-        "--initialize-conditioning-from-flat-model",
-        action="store_true",
-        help=(
-            "start king-location conditioning inputs at zero on a "
-            "mirrored flat model"
-        ),
-    )
-    parser.add_argument(
-        "--initialize-compact-from-full-model",
-        action="store_true",
-        help=(
-            "copy only reachable rows from a mirrored full-table model "
-            "without changing scores"
-        ),
-    )
-    parser.add_argument(
-        "--initialize-rook-buckets-from-compact-model",
-        action="store_true",
-        help=(
-            "duplicate a compact feature table into rook presence "
-            "buckets without changing initial scores"
-        ),
-    )
-    parser.add_argument(
-        "--feature-version",
-        type=int,
-        choices=SUPPORTED_FEATURE_VERSIONS,
-        help=(
-            "feature encoding for a new model (default: current project "
-            "version)"
+            "add zero-initialized relation rows after the compact "
+            "position table without changing initial scores"
         ),
     )
     parser.add_argument(
@@ -1106,59 +1020,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         if args.initial_model is not None and args.resume is not None:
             raise ValueError("--initial-model and --resume are mutually exclusive")
-        if (
-            args.reinterpret_initial_model_features
-            and args.initial_model is None
-        ):
+        if args.initialize_relation_features and args.initial_model is None:
             raise ValueError(
-                "--reinterpret-initial-model-features requires --initial-model"
-            )
-        if (
-            args.reinterpret_initial_model_features
-            and (
-                args.initialize_conditioning_from_flat_model
-                or args.initialize_compact_from_full_model
-                or args.initialize_rook_buckets_from_compact_model
-            )
-        ):
-            raise ValueError(
-                "--reinterpret-initial-model-features and "
-                "feature-initialization options are mutually exclusive"
-            )
-        if (
-            sum(
-                (
-                    args.initialize_conditioning_from_flat_model,
-                    args.initialize_compact_from_full_model,
-                    args.initialize_rook_buckets_from_compact_model,
-                )
-            )
-            > 1
-        ):
-            raise ValueError(
-                "feature-initialization options are mutually exclusive"
-            )
-        if (
-            args.initialize_conditioning_from_flat_model
-            and args.initial_model is None
-        ):
-            raise ValueError(
-                "--initialize-conditioning-from-flat-model requires --initial-model"
-            )
-        if (
-            args.initialize_compact_from_full_model
-            and args.initial_model is None
-        ):
-            raise ValueError(
-                "--initialize-compact-from-full-model requires --initial-model"
-            )
-        if (
-            args.initialize_rook_buckets_from_compact_model
-            and args.initial_model is None
-        ):
-            raise ValueError(
-                "--initialize-rook-buckets-from-compact-model requires "
-                "--initial-model"
+                "--initialize-relation-features requires --initial-model"
             )
         datasets = load_training_datasets(
             args.data,
@@ -1292,17 +1156,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     )
                 )
             if (
-                args.feature_version is not None
-                and args.feature_version
-                != loaded.session.model.feature_version
-            ):
-                raise ValueError(
-                    "resume feature version mismatch: expected {}, got {}".format(
-                        loaded.session.model.feature_version,
-                        args.feature_version,
-                    )
-                )
-            if (
                 args.feature_width != loaded.session.model.feature_width
                 or args.hidden1_width != loaded.session.model.hidden1_width
                 or args.hidden2_width != loaded.session.model.hidden2_width
@@ -1312,140 +1165,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
             session = loaded.session
         else:
-            requested_feature_version = args.feature_version
-            feature_version = (
-                requested_feature_version
-                if requested_feature_version is not None
-                else FEATURE_VERSION
-            )
+            feature_version = FEATURE_VERSION
             initial_model = None
             if args.initial_model is not None:
                 loaded_initial = load_model(args.initial_model)
-                if args.initialize_conditioning_from_flat_model:
-                    initial_model = initialize_conditioning_from_flat_model(
+                if args.initialize_relation_features:
+                    initial_model = initialize_relation_features(
                         loaded_initial
                     )
-                    if (
-                        requested_feature_version is not None
-                        and requested_feature_version
-                        != initial_model.feature_version
-                    ):
-                        raise ValueError(
-                            "conditioning initialization produces feature "
-                            "version {}, not {}".format(
-                                initial_model.feature_version,
-                                requested_feature_version,
-                            )
-                        )
-                elif args.initialize_compact_from_full_model:
-                    initial_model = initialize_compact_from_full_model(
-                        loaded_initial
-                    )
-                    if (
-                        requested_feature_version is not None
-                        and requested_feature_version
-                        != initial_model.feature_version
-                    ):
-                        raise ValueError(
-                            "compact initialization produces feature "
-                            "version {}, not {}".format(
-                                initial_model.feature_version,
-                                requested_feature_version,
-                            )
-                        )
-                elif args.initialize_rook_buckets_from_compact_model:
-                    initial_model = (
-                        initialize_rook_buckets_from_compact_model(
-                            loaded_initial
-                        )
-                    )
-                    if (
-                        requested_feature_version is not None
-                        and requested_feature_version
-                        != initial_model.feature_version
-                    ):
-                        raise ValueError(
-                            "rook bucket initialization produces feature "
-                            "version {}, not {}".format(
-                                initial_model.feature_version,
-                                requested_feature_version,
-                            )
-                        )
                 else:
-                    compact_targets = {
-                        MIRROR_FEATURE_VERSION: COMPACT_FEATURE_VERSION,
-                        BUCKET_FEATURE_VERSION: (
-                            COMPACT_CONDITIONED_FEATURE_VERSION
-                        ),
-                    }
-                    compact_target = compact_targets.get(
-                        loaded_initial.feature_version
+                    initial_model = NNUEModel(
+                        **{
+                            name: np.array(
+                                value,
+                                dtype=np.float32,
+                                copy=True,
+                            )
+                            for name, value
+                            in loaded_initial.parameters().items()
+                        },
+                        feature_version=loaded_initial.feature_version,
+                        relation_features=loaded_initial.relation_features,
                     )
-                    rook_bucket_target = (
-                        ROOK_BUCKET_FEATURE_VERSION
-                        if loaded_initial.feature_version
-                        == COMPACT_FEATURE_VERSION
-                        else None
-                    )
-                    if (
-                        loaded_initial.feature_version != feature_version
-                        and rook_bucket_target == feature_version
-                    ):
-                        initial_model = (
-                            initialize_rook_buckets_from_compact_model(
-                                loaded_initial
-                            )
-                        )
-                    elif (
-                        loaded_initial.feature_version != feature_version
-                        and compact_target == feature_version
-                    ):
-                        initial_model = initialize_compact_from_full_model(
-                            loaded_initial
-                        )
-                    else:
-                        if (
-                            feature_version
-                            in (
-                                BUCKET_FEATURE_VERSION,
-                                COMPACT_CONDITIONED_FEATURE_VERSION,
-                            )
-                            and loaded_initial.feature_version
-                            != feature_version
-                        ):
-                            raise ValueError(
-                                "conditioned training requires "
-                                "--initialize-conditioning-from-flat-model "
-                                "before feature version {}".format(
-                                    feature_version
-                                )
-                            )
-                        if (
-                            loaded_initial.feature_version
-                            != feature_version
-                            and not args.reinterpret_initial_model_features
-                        ):
-                            raise ValueError(
-                                "initial model uses feature version {}; "
-                                "use matching initialization for version {}"
-                                .format(
-                                    loaded_initial.feature_version,
-                                    feature_version,
-                                )
-                            )
-                        initial_model = NNUEModel(
-                            **{
-                                name: np.array(
-                                    value,
-                                    dtype=np.float32,
-                                    copy=True,
-                                )
-                                for name, value
-                                in loaded_initial.parameters().items()
-                            },
-                            feature_version=feature_version,
-                        )
-                feature_version = initial_model.feature_version
             seed = args.seed if args.seed is not None else 0
             batch_size = (
                 args.batch_size
@@ -1524,6 +1265,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         final_model = NNUEModel(
             **session.model.parameters(),
             feature_version=session.model.feature_version,
+            relation_features=session.model.relation_features,
         )
         save_model(args.output, final_model)
         if checkpoint_path is not None:
@@ -1534,6 +1276,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             best_model = NNUEModel(
                 **session.best_model_parameters,
                 feature_version=session.model.feature_version,
+                relation_features=session.model.relation_features,
             )
             save_model(args.best_output, best_model)
     except (OSError, RuntimeError, ValueError) as exc:
@@ -1550,6 +1293,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "best_validation_loss": session.best_validation_loss,
                 "best_epoch": session.best_epoch,
                 "feature_version": session.model.feature_version,
+                "relation_features": session.model.relation_features,
                 "outcome_loss_weight": session.outcome_loss_weight,
                 "draw_loss_weight": session.draw_loss_weight,
                 "score_loss_weight": session.score_loss_weight,

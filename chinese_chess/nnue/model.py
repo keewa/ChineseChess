@@ -12,13 +12,13 @@ import numpy as np
 from ..layout import BLACK, RED
 from .features import (
     FEATURE_VERSION,
+    RELATION_FEATURES_PER_PERSPECTIVE,
     SUPPORTED_FEATURE_VERSIONS,
     feature_block_count_for_version,
     feature_count_for_version,
     feature_layout_for_version,
     features_per_feature_block_for_version,
     features_per_perspective_for_version,
-    uses_conditioning,
 )
 
 MODEL_FORMAT_VERSION = 1
@@ -44,10 +44,6 @@ class ForwardPass(NamedTuple):
     score: float
 
 
-def conditioning_count_for_version(feature_version: int) -> int:
-    return 2 if uses_conditioning(feature_version) else 0
-
-
 class NNUEModel:
     def __init__(
         self,
@@ -59,6 +55,7 @@ class NNUEModel:
         output_weights: np.ndarray,
         output_bias: np.ndarray,
         feature_version: int = FEATURE_VERSION,
+        relation_features: int = 0,
     ) -> None:
         self.feature_weights = feature_weights
         self.hidden1_weights = hidden1_weights
@@ -70,6 +67,9 @@ class NNUEModel:
         if feature_version not in SUPPORTED_FEATURE_VERSIONS:
             raise ValueError("unsupported feature version")
         self.feature_version = int(feature_version)
+        if relation_features not in (0, RELATION_FEATURES_PER_PERSPECTIVE):
+            raise ValueError("invalid relation feature count")
+        self.relation_features = int(relation_features)
         self._validate()
         self.fingerprint = self._calculate_fingerprint()
 
@@ -81,14 +81,15 @@ class NNUEModel:
         hidden2_width: int = HIDDEN2_WIDTH,
         feature_width: int = FEATURE_WIDTH,
         feature_version: int = FEATURE_VERSION,
+        relation_features: int = 0,
     ) -> "NNUEModel":
         if feature_width < 1 or hidden1_width < 1 or hidden2_width < 1:
             raise ValueError("network widths must be positive")
-        feature_count = feature_count_for_version(feature_version)
-        input_width = (
-            2 * feature_width
-            + conditioning_count_for_version(feature_version)
+        feature_count = feature_count_for_version(
+            feature_version,
+            relation_features,
         )
+        input_width = 2 * feature_width
         generator = np.random.default_rng(seed)
         return cls(
             generator.normal(
@@ -115,10 +116,14 @@ class NNUEModel:
             ).astype(np.float32),
             np.zeros(1, dtype=np.float32),
             feature_version,
+            relation_features,
         )
 
     def _validate(self) -> None:
-        feature_count = feature_count_for_version(self.feature_version)
+        feature_count = feature_count_for_version(
+            self.feature_version,
+            self.relation_features,
+        )
         if (
             not isinstance(self.feature_weights, np.ndarray)
             or self.feature_weights.ndim != 2
@@ -131,12 +136,8 @@ class NNUEModel:
         ):
             raise ValueError("network weights must be matrices")
         self.feature_width = int(self.feature_weights.shape[1])
-        self.conditioning_width = conditioning_count_for_version(
-            self.feature_version
-        )
-        self.input_width = (
-            self.feature_width * 2 + self.conditioning_width
-        )
+        self.conditioning_width = 0
+        self.input_width = self.feature_width * 2
         self.hidden1_width = int(self.hidden1_weights.shape[1])
         self.hidden2_width = int(self.hidden2_weights.shape[1])
         expected = {
@@ -191,18 +192,7 @@ class NNUEModel:
             order = (BLACK, RED)
         else:
             raise ValueError("invalid side to move")
-        base_inputs = accumulators[list(order)].reshape(-1)
-        if self.conditioning_width:
-            if context is None or len(context) != self.conditioning_width:
-                raise ValueError("missing or invalid conditioning values")
-            inputs = np.empty(
-                self.input_width,
-                dtype=np.float32,
-            )
-            inputs[: base_inputs.size] = base_inputs
-            inputs[base_inputs.size :] = context
-        else:
-            inputs = base_inputs
+        inputs = accumulators[list(order)].reshape(-1)
         hidden1 = np.maximum(
             inputs @ self.hidden1_weights + self.hidden1_bias,
             0.0,
@@ -222,29 +212,12 @@ class NNUEModel:
         context: Optional[Sequence[float]] = None,
     ) -> float:
         if side_to_move == RED:
-            if self.conditioning_width:
-                if context is None or len(context) != self.conditioning_width:
-                    raise ValueError("missing or invalid conditioning values")
-                inputs = np.empty(
-                    self.input_width,
-                    dtype=np.float32,
-                )
-                width = self.feature_width
-                inputs[: width * 2] = accumulators.reshape(-1)
-                inputs[width * 2 :] = context
-            else:
-                inputs = accumulators.reshape(-1)
+            inputs = accumulators.reshape(-1)
         elif side_to_move == BLACK:
             width = self.feature_width
             inputs = np.empty(self.input_width, dtype=np.float32)
             inputs[:width] = accumulators[1]
             inputs[width : width * 2] = accumulators[0]
-            if self.conditioning_width:
-                if context is None or len(context) != self.conditioning_width:
-                    raise ValueError("missing or invalid conditioning values")
-                inputs[width * 2 :] = context
-            elif self.input_width != width * 2:
-                raise ValueError("invalid input width")
         else:
             raise ValueError("invalid side to move")
         hidden1 = inputs @ self.hidden1_weights + self.hidden1_bias
@@ -261,11 +234,13 @@ def _metadata_bytes(model: NNUEModel) -> bytes:
         "format_version": MODEL_FORMAT_VERSION,
         "feature_version": model.feature_version,
         "feature_count": feature_count_for_version(
-            model.feature_version
+            model.feature_version,
+            model.relation_features,
         ),
         "features_per_perspective": (
             features_per_perspective_for_version(
-                model.feature_version
+                model.feature_version,
+                model.relation_features,
             )
         ),
         "feature_blocks": feature_block_count_for_version(
@@ -277,8 +252,10 @@ def _metadata_bytes(model: NNUEModel) -> bytes:
             )
         ),
         "feature_layout": feature_layout_for_version(
-            model.feature_version
+            model.feature_version,
+            model.relation_features,
         ),
+        "relation_features": model.relation_features,
         "conditioning_features": model.conditioning_width,
         "feature_width": model.feature_width,
         "hidden1_width": model.hidden1_width,
@@ -340,11 +317,16 @@ def load_model(path: Path) -> NNUEModel:
         feature_version = metadata.get("feature_version")
         if feature_version not in SUPPORTED_FEATURE_VERSIONS:
             raise ValueError("model uses a different feature version")
+        relation_features = metadata.get("relation_features", 0)
         arrays = {
             name: np.array(archive[name], dtype=np.float32, copy=True)
             for name in PARAMETER_NAMES
         }
-    model = NNUEModel(**arrays, feature_version=feature_version)
+    model = NNUEModel(
+        **arrays,
+        feature_version=feature_version,
+        relation_features=relation_features,
+    )
     if metadata.get("hidden1_width") != model.hidden1_width:
         raise ValueError("model metadata hidden1 width does not match weights")
     if metadata.get("hidden2_width") != model.hidden2_width:
@@ -358,14 +340,18 @@ def load_model(path: Path) -> NNUEModel:
             "model metadata conditioning features do not match weights"
         )
     if metadata.get("feature_count") != feature_count_for_version(
-        model.feature_version
+        model.feature_version,
+        model.relation_features,
     ):
         raise ValueError(
             "model metadata feature count does not match weights"
         )
     if metadata.get(
         "features_per_perspective"
-    ) != features_per_perspective_for_version(model.feature_version):
+    ) != features_per_perspective_for_version(
+        model.feature_version,
+        model.relation_features,
+    ):
         raise ValueError(
             "model metadata features per perspective do not match weights"
         )
@@ -386,9 +372,17 @@ def load_model(path: Path) -> NNUEModel:
             "model metadata features per block do not match weights"
         )
     recorded_layout = metadata.get("feature_layout")
-    expected_layout = feature_layout_for_version(model.feature_version)
+    expected_layout = feature_layout_for_version(
+        model.feature_version,
+        model.relation_features,
+    )
     if recorded_layout is not None and recorded_layout != expected_layout:
         raise ValueError(
             "model metadata feature layout does not match weights"
+        )
+    recorded_relations = metadata.get("relation_features", 0)
+    if recorded_relations != model.relation_features:
+        raise ValueError(
+            "model metadata relation features do not match weights"
         )
     return model.freeze()

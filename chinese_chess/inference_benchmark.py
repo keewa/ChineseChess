@@ -11,13 +11,9 @@ from .nnue import FEATURE_COUNT, FEATURE_VERSION, NNUEEvaluator, NNUEModel
 from .nnue.features import (
     COMPACT_FEATURE_VERSION,
     COMPACT_SQUARES_BY_LOCAL_PIECE,
-    LEGACY_FEATURE_VERSION,
-    MIRROR_FEATURE_VERSION,
-    ROOK_BUCKET_FEATURE_VERSION,
+    RELATION_FEATURES_PER_PERSPECTIVE,
     conditioning_values,
-    feature_block_count_for_version,
     feature_count_for_version,
-    uses_compact_features,
 )
 from .nnue.model import FEATURE_WIDTH, PARAMETER_NAMES
 from .position import Move, Position, START_FEN
@@ -33,6 +29,7 @@ ORIENTATION_POSITION_FEN = (
 class InferenceCost(NamedTuple):
     move_kind: str
     feature_version: int
+    relation_features: int
     iterations: int
     repeats: int
     nanoseconds_per_node: float
@@ -42,6 +39,7 @@ class InferenceCost(NamedTuple):
 
 class SearchCost(NamedTuple):
     feature_version: int
+    relation_features: int
     depth: int
     nodes: int
     nanoseconds_per_node: float
@@ -126,6 +124,7 @@ def measure_inference_cost(
     seed: int = 0,
     warmup_iterations: int = 2_000,
     feature_version: int = FEATURE_VERSION,
+    relation_features: int = 0,
 ) -> InferenceCost:
     if move_kind not in ("quiet", "capture", "orientation_flip"):
         raise ValueError(
@@ -139,6 +138,7 @@ def measure_inference_cost(
         model = NNUEModel.random(
             seed + repeat_index,
             feature_version=feature_version,
+            relation_features=relation_features,
         )
         evaluator = NNUEEvaluator(model)
         context = evaluator.new_context(position)
@@ -165,6 +165,7 @@ def measure_inference_cost(
     return InferenceCost(
         move_kind,
         feature_version,
+        relation_features,
         iterations,
         repeats,
         statistics.median(durations),
@@ -173,25 +174,33 @@ def measure_inference_cost(
     )
 
 
-def _uniform_square_model(seed: int, feature_version: int) -> NNUEModel:
-    base = NNUEModel.random(seed, feature_version=feature_version)
-    weights = base.feature_weights.copy()
-    if uses_compact_features(feature_version):
-        block_rows = tuple(
-            len(squares)
-            for squares in COMPACT_SQUARES_BY_LOCAL_PIECE
-        )
-    else:
-        block_rows = (90,) * 14
-    row_counts = block_rows * feature_block_count_for_version(
-        feature_version
+def _uniform_square_model(
+    seed: int,
+    feature_version: int,
+    relation_features: int,
+) -> NNUEModel:
+    base = NNUEModel.random(
+        seed,
+        feature_version=feature_version,
+        relation_features=relation_features,
     )
+    weights = base.feature_weights.copy()
+    block_rows = tuple(
+        len(squares)
+        for squares in COMPACT_SQUARES_BY_LOCAL_PIECE
+    )
+    row_counts = block_rows
     start = 0
     for row_count in row_counts:
         weights[start : start + row_count] = weights[start]
         start += row_count
-    if start != feature_count_for_version(feature_version):
+    total_rows = feature_count_for_version(
+        feature_version,
+        relation_features,
+    )
+    if start > total_rows:
         raise AssertionError("uniform benchmark model row count mismatch")
+    weights[start:total_rows] = 0.0
     return NNUEModel(
         weights,
         base.hidden1_weights,
@@ -200,7 +209,8 @@ def _uniform_square_model(seed: int, feature_version: int) -> NNUEModel:
         base.hidden2_bias,
         base.output_weights,
         base.output_bias,
-        feature_version,
+        feature_version=feature_version,
+        relation_features=relation_features,
     )
 
 
@@ -216,7 +226,10 @@ def _native_model_arguments(model: NNUEModel):
         model.feature_width,
         model.hidden1_width,
         model.hidden2_width,
-    ) + buffers + (model.feature_version,)
+    ) + buffers + (
+        model.feature_version,
+        model.relation_features,
+    )
 
 
 def measure_search_cost(
@@ -224,12 +237,17 @@ def measure_search_cost(
     repeats: int = 5,
     seed: int = 0,
     feature_version: int = FEATURE_VERSION,
+    relation_features: int = 0,
 ) -> SearchCost:
     if depth < 1 or repeats < 1:
         raise ValueError("invalid search depth or repeat count")
     from . import _search_native
 
-    model = _uniform_square_model(seed, feature_version)
+    model = _uniform_square_model(
+        seed,
+        feature_version,
+        relation_features,
+    )
     native_model = _native_model_arguments(model)
     warmup_started = time.perf_counter_ns()
     for _ in range(10):
@@ -274,6 +292,7 @@ def measure_search_cost(
     chosen = min(samples, key=lambda item: item[0])
     return SearchCost(
         feature_version,
+        relation_features,
         depth,
         chosen[1],
         chosen[0],
@@ -308,28 +327,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
     )
     costs = {}
-    for feature_version in (
-        LEGACY_FEATURE_VERSION,
-        MIRROR_FEATURE_VERSION,
-        COMPACT_FEATURE_VERSION,
-        ROOK_BUCKET_FEATURE_VERSION,
+    for relation_features in (
+        0,
+        RELATION_FEATURES_PER_PERSPECTIVE,
     ):
         for kind in ("quiet", "capture", "orientation_flip"):
             cost = measure_inference_cost(
                 kind,
                 iterations=args.iterations,
                 repeats=args.repeat,
-                feature_version=feature_version,
+                relation_features=relation_features,
             )
-            costs[(feature_version, kind)] = cost
+            costs[(relation_features, kind)] = cost
             per_second = 1_000_000_000 / cost.nanoseconds_per_node
             print(
                 (
-                    "feature v{} {} move update plus score: "
+                    "relations {} {} move update plus score: "
                     "median {:.2f} us/node "
                     "(range {:.2f}-{:.2f}), {:.0f} nodes/s"
                 ).format(
-                    feature_version,
+                    relation_features,
                     kind,
                     cost.nanoseconds_per_node / 1_000,
                     cost.minimum_nanoseconds / 1_000,
@@ -338,37 +355,35 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
             )
     for kind in ("quiet", "capture", "orientation_flip"):
-        legacy = costs[(LEGACY_FEATURE_VERSION, kind)].nanoseconds_per_node
-        current = costs[
-            (COMPACT_FEATURE_VERSION, kind)
+        base = costs[(0, kind)].nanoseconds_per_node
+        relations = costs[
+            (RELATION_FEATURES_PER_PERSPECTIVE, kind)
         ].nanoseconds_per_node
         print(
-            "{} current-versus-legacy: {:+.1f}%".format(
+            "{} relation-block overhead: {:+.1f}%".format(
                 kind,
-                (current / legacy - 1.0) * 100.0,
+                (relations / base - 1.0) * 100.0,
             )
         )
     if args.search_depth:
         search_costs = {}
-        for feature_version in (
-            LEGACY_FEATURE_VERSION,
-            MIRROR_FEATURE_VERSION,
-            COMPACT_FEATURE_VERSION,
-            ROOK_BUCKET_FEATURE_VERSION,
+        for relation_features in (
+            0,
+            RELATION_FEATURES_PER_PERSPECTIVE,
         ):
             search_cost = measure_search_cost(
                 args.search_depth,
                 repeats=args.repeat,
-                feature_version=feature_version,
+                relation_features=relation_features,
             )
-            search_costs[feature_version] = search_cost
+            search_costs[relation_features] = search_cost
             print(
                 (
-                    "feature v{} native search depth {}: "
+                    "relations {} native search depth {}: "
                     "{:.2f} us/node, {} nodes, "
                     "{} orientation flips, {} refreshes"
                 ).format(
-                    feature_version,
+                    relation_features,
                     search_cost.depth,
                     search_cost.nanoseconds_per_node / 1_000,
                     search_cost.nodes,
@@ -376,13 +391,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     search_cost.accumulator_refreshes,
                 )
             )
-        legacy = search_costs[LEGACY_FEATURE_VERSION].nanoseconds_per_node
-        current = search_costs[
-            COMPACT_FEATURE_VERSION
+        base = search_costs[0].nanoseconds_per_node
+        relations = search_costs[
+            RELATION_FEATURES_PER_PERSPECTIVE
         ].nanoseconds_per_node
         print(
-            "native search current-versus-legacy: {:+.1f}%".format(
-                (current / legacy - 1.0) * 100.0
+            "native search relation-block overhead: {:+.1f}%".format(
+                (relations / base - 1.0) * 100.0
             )
         )
     return 0
