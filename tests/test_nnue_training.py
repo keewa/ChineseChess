@@ -606,6 +606,33 @@ class NNUETrainingTests(unittest.TestCase):
             self.assertAlmostEqual(loss, expected_loss)
             self.assertAlmostEqual(gradient, expected_gradient)
 
+    def test_score_loss_weight_scales_search_score_term(self):
+        score = 123.0
+        search_score = 500
+        difference = (score - search_score) / 400.0
+        loss, gradient = loss_and_output_gradient(
+            score,
+            1,
+            search_score,
+            outcome_loss_weight=0.0,
+            score_loss_weight=0.25,
+        )
+        self.assertAlmostEqual(loss, 0.5 * 0.25 * difference * difference)
+        self.assertAlmostEqual(
+            gradient,
+            0.25 * difference / 400.0,
+        )
+
+        disabled_loss, disabled_gradient = loss_and_output_gradient(
+            score,
+            1,
+            search_score,
+            outcome_loss_weight=0.0,
+            score_loss_weight=0.0,
+        )
+        self.assertEqual(disabled_loss, 0.0)
+        self.assertEqual(disabled_gradient, 0.0)
+
     def test_draw_soft_target_uses_labeled_draws_only(self):
         score = 400.0
         margin = score / 400.0
@@ -1002,6 +1029,8 @@ class NNUETrainingTests(unittest.TestCase):
                         "3",
                         "--outcome-loss-weight",
                         "0",
+                        "--score-loss-weight",
+                        "0.25",
                         "--save-every",
                         "1",
                         "--allow-small-validation",
@@ -1015,6 +1044,7 @@ class NNUETrainingTests(unittest.TestCase):
             self.assertEqual(saved.session.optimizer.step_number, 2)
             self.assertEqual(saved.patience, 5)
             self.assertEqual(saved.session.outcome_loss_weight, 0.0)
+            self.assertEqual(saved.session.score_loss_weight, 0.25)
             self.assertIsNotNone(saved.session.best_epoch)
             self.assertTrue(output.exists())
             self.assertTrue(best_output.exists())
@@ -1043,6 +1073,7 @@ class NNUETrainingTests(unittest.TestCase):
             self.assertEqual(resumed.session.optimizer.step_number, 3)
             self.assertEqual(resumed.patience, 5)
             self.assertEqual(resumed.session.outcome_loss_weight, 0.0)
+            self.assertEqual(resumed.session.score_loss_weight, 0.25)
 
             with redirect_stderr(io.StringIO()):
                 mismatch = main(
@@ -1081,6 +1112,24 @@ class NNUETrainingTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(weight_mismatch, 2)
+
+            with redirect_stderr(io.StringIO()):
+                score_weight_mismatch = main(
+                    [
+                        "--data",
+                        str(data_path),
+                        "--validation-data",
+                        str(validation_path),
+                        "--resume",
+                        str(checkpoint),
+                        "--output",
+                        str(output),
+                        "--score-loss-weight",
+                        "0.5",
+                        "--allow-small-validation",
+                    ]
+                )
+            self.assertEqual(score_weight_mismatch, 2)
 
     def test_cli_requires_explicit_feature_reinterpretation_for_old_model(self):
         sample = training_sample(300, 1)
