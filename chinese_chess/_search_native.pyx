@@ -3,7 +3,7 @@
 from libc.stdint cimport int8_t, int16_t, int32_t, int64_t, uint8_t, uint32_t, uint64_t
 from libc.stdlib cimport calloc, free
 from libc.math cimport nearbyint
-from libc.string cimport memset
+from libc.string cimport memcpy, memset
 from cpython.ref cimport PyObject
 
 from .position import Move
@@ -162,6 +162,7 @@ ctypedef struct NNUEState:
     const float* hidden2_bias
     const float* output_weights
     const float* output_bias
+    float* accumulator_storage
     float* accumulators
     float* hidden1
     float* hidden2
@@ -172,6 +173,11 @@ ctypedef struct NNUEState:
     int* relation_after_squares
     float* relation_projection
     uint8_t mirrored[2]
+    uint8_t mirrored_stack[MAX_PLY + 1][2]
+    uint8_t accumulator_clean[MAX_PLY + 1]
+    int32_t pending_move[MAX_PLY + 1]
+    int8_t pending_captured[MAX_PLY + 1]
+    int lazy_depth
     uint64_t flips
     uint64_t refreshes
 
@@ -2209,6 +2215,8 @@ cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
     cdef uint64_t mask
     nnue.mirrored[RED] = nnue_wants_mirror(board, RED)
     nnue.mirrored[BLACK] = nnue_wants_mirror(board, BLACK)
+    nnue.mirrored_stack[nnue.lazy_depth][RED] = nnue.mirrored[RED]
+    nnue.mirrored_stack[nnue.lazy_depth][BLACK] = nnue.mirrored[BLACK]
     memset(nnue.accumulators, 0, 2 * nnue.feature_width * sizeof(float))
     for piece in range(PIECE_TYPE_COUNT):
         for word in range(2):
@@ -2218,6 +2226,73 @@ cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
                 if square_index < SQUARE_COUNT:
                     nnue_add_piece(nnue, piece, square_index, 1.0)
                 mask &= mask - 1
+    nnue.accumulator_clean[nnue.lazy_depth] = 1
+
+
+cdef void nnue_prepare_lazy(
+    NNUEState* nnue,
+    Board* board,
+) noexcept nogil:
+    cdef int depth = nnue.lazy_depth
+    cdef int ancestor = depth
+    cdef int frame
+    cdef int piece
+    cdef int color
+    cdef int new_local_col
+    cdef int new_mirror
+    cdef int final_mirrored_red
+    cdef int final_mirrored_black
+    cdef int captured
+    cdef int stride = 2 * nnue.feature_width
+    cdef float* destination
+    cdef float* source
+    cdef int32_t move
+    destination = nnue.accumulator_storage + depth * stride
+    nnue.accumulators = destination
+    if nnue.accumulator_clean[depth]:
+        nnue.mirrored[RED] = nnue.mirrored_stack[depth][RED]
+        nnue.mirrored[BLACK] = nnue.mirrored_stack[depth][BLACK]
+        return
+    while ancestor > 0 and not nnue.accumulator_clean[ancestor]:
+        ancestor -= 1
+    nnue.mirrored[RED] = nnue.mirrored_stack[ancestor][RED]
+    nnue.mirrored[BLACK] = nnue.mirrored_stack[ancestor][BLACK]
+    final_mirrored_red = nnue.mirrored[RED]
+    final_mirrored_black = nnue.mirrored[BLACK]
+    for frame in range(ancestor + 1, depth + 1):
+        move = nnue.pending_move[frame]
+        piece = move_piece(move)
+        if piece % PIECES_PER_SIDE == KING:
+            color = piece // PIECES_PER_SIDE
+            new_local_col = move_to(move) % BOARD_WIDTH
+            if color == BLACK:
+                new_local_col = BOARD_WIDTH - 1 - new_local_col
+            new_mirror = 1 if new_local_col == 5 else 0
+            if color == RED:
+                final_mirrored_red = new_mirror
+            else:
+                final_mirrored_black = new_mirror
+    if (
+        final_mirrored_red != nnue.mirrored[RED]
+        or final_mirrored_black != nnue.mirrored[BLACK]
+    ):
+        nnue.flips += 1
+        nnue.refreshes += 1
+        nnue_refresh(nnue, board)
+        return
+    source = nnue.accumulator_storage + ancestor * stride
+    memcpy(destination, source, stride * sizeof(float))
+    for frame in range(ancestor + 1, depth + 1):
+        move = nnue.pending_move[frame]
+        captured = nnue.pending_captured[frame]
+        if captured >= 0:
+            nnue_add_piece(nnue, captured, move_to(move), -1.0)
+        piece = move_piece(move)
+        nnue_add_piece(nnue, piece, move_from(move), -1.0)
+        nnue_add_piece(nnue, piece, move_to(move), 1.0)
+    nnue.accumulator_clean[depth] = 1
+    nnue.mirrored_stack[depth][RED] = nnue.mirrored[RED]
+    nnue.mirrored_stack[depth][BLACK] = nnue.mirrored[BLACK]
 
 
 cdef float nnue_forward(
@@ -2228,12 +2303,15 @@ cdef float nnue_forward(
     cdef int width = nnue.feature_width
     cdef int hidden1_width = nnue.hidden1_width
     cdef int hidden2_width = nnue.hidden2_width
-    cdef const float* first = nnue.accumulators
-    cdef const float* second = nnue.accumulators + width
+    cdef const float* first
+    cdef const float* second
     cdef int index
     cdef int output_index
     cdef float input_value
     cdef float total
+    nnue_prepare_lazy(nnue, board)
+    first = nnue.accumulators
+    second = nnue.accumulators + width
     if side == BLACK:
         first = nnue.accumulators + width
         second = nnue.accumulators
@@ -2344,11 +2422,16 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
     nnue.hidden2_bias = &hidden2_bias_buffer[0]
     nnue.output_weights = &output_weights_buffer[0]
     nnue.output_bias = &output_bias_buffer[0]
-    nnue.accumulators = <float*>calloc(2 * feature_width, sizeof(float))
+    nnue.lazy_depth = 0
+    nnue.accumulator_storage = <float*>calloc(
+        (MAX_PLY + 1) * 2 * feature_width,
+        sizeof(float),
+    )
+    nnue.accumulators = nnue.accumulator_storage
     nnue.hidden1 = <float*>calloc(hidden1_width, sizeof(float))
     nnue.hidden2 = <float*>calloc(hidden2_width, sizeof(float))
     if (
-        nnue.accumulators == NULL
+        nnue.accumulator_storage == NULL
         or nnue.hidden1 == NULL
         or nnue.hidden2 == NULL
     ):
@@ -2398,36 +2481,22 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
     cdef uint64_t to_bit = <uint64_t>1 << (to_square & 63)
     cdef int8_t captured = board.square_piece[to_square]
     cdef int moving_color = board.side
-    cdef int perspective
-    cdef int new_local_col
-    cdef int new_mirror
-    cdef uint8_t orientation_changed = 0
-    cdef uint8_t flip = 0
+    cdef int next_depth
     undo.move = move
     undo.captured = captured
     undo.side = board.side
     undo.halfmove_clock = board.halfmove_clock
     undo.fullmove_number = board.fullmove_number
     undo.hash = board.hash
-    if (
-        board.nnue != NULL
-        and piece % PIECES_PER_SIDE == KING
-    ):
-        perspective = piece // PIECES_PER_SIDE
-        new_local_col = to_square % BOARD_WIDTH
-        if perspective == BLACK:
-            new_local_col = BOARD_WIDTH - 1 - new_local_col
-        new_mirror = 1 if new_local_col == 5 else 0
-        if new_mirror != board.nnue.mirrored[perspective]:
-            orientation_changed = 1
-            flip = 1
-    undo.nnue_flip = flip
-
-    if board.nnue != NULL and not flip:
-        if captured >= 0:
-            nnue_add_piece(board.nnue, captured, to_square, -1.0)
-        nnue_add_piece(board.nnue, piece, from_square, -1.0)
-        nnue_add_piece(board.nnue, piece, to_square, 1.0)
+    undo.nnue_flip = 0
+    if board.nnue != NULL:
+        next_depth = board.nnue.lazy_depth + 1
+        if next_depth > MAX_PLY:
+            next_depth = MAX_PLY
+        board.nnue.pending_move[next_depth] = move
+        board.nnue.pending_captured[next_depth] = captured
+        board.nnue.accumulator_clean[next_depth] = 0
+        board.nnue.lazy_depth = next_depth
     if captured >= 0:
         board.pieces[captured][to_word] &= ~to_bit
         board.color_mask[moving_color ^ 1][to_word] &= ~to_bit
@@ -2451,11 +2520,6 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
     if board.side == BLACK:
         board.fullmove_number += 1
     board.side ^= 1
-    if board.nnue != NULL and flip:
-        nnue_refresh(board.nnue, board)
-        if orientation_changed:
-            board.nnue.flips += 1
-        board.nnue.refreshes += 1
 
 
 cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
@@ -2468,11 +2532,6 @@ cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
     cdef int to_word = to_square >> 6
     cdef uint64_t from_bit = <uint64_t>1 << (from_square & 63)
     cdef uint64_t to_bit = <uint64_t>1 << (to_square & 63)
-    if board.nnue != NULL and not undo.nnue_flip:
-        nnue_add_piece(board.nnue, piece, to_square, -1.0)
-        nnue_add_piece(board.nnue, piece, from_square, 1.0)
-        if captured >= 0:
-            nnue_add_piece(board.nnue, captured, to_square, 1.0)
     board.pieces[piece][to_word] &= ~to_bit
     board.pieces[piece][from_word] |= from_bit
     board.square_piece[from_square] = piece
@@ -2486,9 +2545,8 @@ cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
     board.halfmove_clock = undo.halfmove_clock
     board.fullmove_number = undo.fullmove_number
     board.hash = undo.hash
-    if board.nnue != NULL and undo.nnue_flip:
-        nnue_refresh(board.nnue, board)
-        board.nnue.refreshes += 1
+    if board.nnue != NULL and board.nnue.lazy_depth > 0:
+        board.nnue.lazy_depth -= 1
 
 
 cdef inline void make_null(Board* board, Undo* undo) noexcept nogil:
@@ -3525,7 +3583,7 @@ def search_native(
         free(search.tt_depth)
         free(search.tt_meta)
         free(search.tt_recapture)
-        free(search.nnue.accumulators)
+        free(search.nnue.accumulator_storage)
         free(search.nnue.hidden1)
         free(search.nnue.hidden2)
         free(search.nnue.relation_counts)
@@ -3558,7 +3616,7 @@ def evaluate_native(object position, object nnue_model):
             return -NNUE_SCORE_LIMIT
         return <int32_t>rounded
     finally:
-        free(nnue.accumulators)
+        free(nnue.accumulator_storage)
         free(nnue.hidden1)
         free(nnue.hidden2)
         free(nnue.relation_counts)
