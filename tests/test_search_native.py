@@ -263,6 +263,56 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
                     )
                     self.assertLessEqual(abs(actual - expected), 1)
 
+    def test_static_evaluation_handles_non_vector_widths(self):
+        import numpy as np
+
+        from chinese_chess import _search_native
+        from chinese_chess.nnue import RELATION_FEATURES_PER_PERSPECTIVE
+
+        positions = [
+            Position.from_fen(START_FEN),
+            Position.from_fen(
+                "4ka3/4a4/4e4/9/9/9/9/4E4/4A4/3AK4 b - - 0 1"
+            ),
+        ]
+        configurations = (
+            ((13, 7, 5), 0),
+            ((37, 9, 17), RELATION_FEATURES_PER_PERSPECTIVE),
+        )
+        for widths, relation_features in configurations:
+            feature_width, hidden1_width, hidden2_width = widths
+            model = NNUEModel.random(
+                seed=feature_width + hidden2_width,
+                feature_width=feature_width,
+                hidden1_width=hidden1_width,
+                hidden2_width=hidden2_width,
+                relation_features=relation_features,
+            )
+            for name in (
+                "hidden1_bias",
+                "hidden2_bias",
+                "output_bias",
+            ):
+                values = getattr(model, name)
+                values[...] = np.linspace(
+                    -0.04,
+                    0.04,
+                    values.size,
+                    dtype=np.float32,
+                ).reshape(values.shape)
+            evaluator = NNUEEvaluator(model)
+            arguments = self.native_arguments(model)
+            for position in positions:
+                with self.subTest(widths=widths, fen=position.fen):
+                    expected = evaluator.new_context(position).score_for_side(
+                        position
+                    )
+                    actual = _search_native.evaluate_native(
+                        position,
+                        arguments,
+                    )
+                    self.assertLessEqual(abs(actual - expected), 1)
+
     def test_search_results_match_python_with_nnue(self):
         positions = [
             Position.from_fen(START_FEN),

@@ -53,6 +53,60 @@ cdef extern from "Python.h":
     void PyErr_Clear() noexcept
 
 
+cdef extern from *:
+    """
+    #if defined(_MSC_VER)
+    #define CC_NNUE_RESTRICT __restrict
+    #else
+    #define CC_NNUE_RESTRICT restrict
+    #endif
+
+    static void cc_nnue_initialize(
+        float *CC_NNUE_RESTRICT output,
+        const float *CC_NNUE_RESTRICT bias,
+        int count
+    ) {
+        int output_index;
+        for (output_index = 0; output_index < count; ++output_index) {
+            output[output_index] = bias[output_index];
+        }
+    }
+
+    static void cc_nnue_accumulate(
+        float *CC_NNUE_RESTRICT output,
+        const float *CC_NNUE_RESTRICT input,
+        const float *CC_NNUE_RESTRICT weights,
+        int input_count,
+        int output_count
+    ) {
+        int index;
+        int output_index;
+        for (index = 0; index < input_count; ++index) {
+            float input_value = input[index];
+            const float *CC_NNUE_RESTRICT row =
+                weights + index * output_count;
+            for (output_index = 0; output_index < output_count;
+                 ++output_index) {
+                output[output_index] +=
+                    input_value * row[output_index];
+            }
+        }
+    }
+    """
+    void cc_nnue_initialize(
+        float* output,
+        const float* bias,
+        int count,
+    ) noexcept nogil
+    void cc_nnue_accumulate(
+        float* output,
+        const float* input,
+        const float* weights,
+        int input_count,
+        int output_count,
+    ) noexcept nogil
+
+
 cdef enum:
     RED = 0
     BLACK = 1
@@ -2237,38 +2291,34 @@ cdef float nnue_forward(
     if side == BLACK:
         first = nnue.accumulators + width
         second = nnue.accumulators
-    for output_index in range(hidden1_width):
-        nnue.hidden1[output_index] = nnue.hidden1_bias[output_index]
-    for index in range(width):
-        input_value = first[index]
-        for output_index in range(hidden1_width):
-            nnue.hidden1[output_index] += (
-                input_value
-                * nnue.hidden1_weights[index * hidden1_width + output_index]
-            )
-    for index in range(width):
-        input_value = second[index]
-        for output_index in range(hidden1_width):
-            nnue.hidden1[output_index] += (
-                input_value
-                * nnue.hidden1_weights[
-                    (width + index) * hidden1_width + output_index
-                ]
-            )
+    cc_nnue_initialize(nnue.hidden1, nnue.hidden1_bias, hidden1_width)
+    cc_nnue_accumulate(
+        nnue.hidden1,
+        first,
+        nnue.hidden1_weights,
+        width,
+        hidden1_width,
+    )
+    cc_nnue_accumulate(
+        nnue.hidden1,
+        second,
+        nnue.hidden1_weights + width * hidden1_width,
+        width,
+        hidden1_width,
+    )
     if nnue.relation_features:
         nnue_add_relation_hidden(nnue, board, side)
     for output_index in range(hidden1_width):
         if nnue.hidden1[output_index] < 0.0:
             nnue.hidden1[output_index] = 0.0
-    for output_index in range(hidden2_width):
-        nnue.hidden2[output_index] = nnue.hidden2_bias[output_index]
-    for index in range(hidden1_width):
-        input_value = nnue.hidden1[index]
-        for output_index in range(hidden2_width):
-            nnue.hidden2[output_index] += (
-                input_value
-                * nnue.hidden2_weights[index * hidden2_width + output_index]
-            )
+    cc_nnue_initialize(nnue.hidden2, nnue.hidden2_bias, hidden2_width)
+    cc_nnue_accumulate(
+        nnue.hidden2,
+        nnue.hidden1,
+        nnue.hidden2_weights,
+        hidden1_width,
+        hidden2_width,
+    )
     for output_index in range(hidden2_width):
         if nnue.hidden2[output_index] < 0.0:
             nnue.hidden2[output_index] = 0.0
