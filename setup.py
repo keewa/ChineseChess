@@ -102,7 +102,7 @@ if os.environ.get("CHINESE_CHESS_BUILD_NATIVE") == "1":
         if use_zig
         else ["/O2"]
         if sys.platform == "win32"
-        else ["-O3"]
+        else ["-O3", "-march=native"]
     )
     extensions = [
         Extension(
