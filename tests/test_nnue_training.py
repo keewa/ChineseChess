@@ -12,6 +12,7 @@ from chinese_chess.nnue import (
     NNUEEvaluator,
     NNUEModel,
     RELATION_FEATURES_PER_PERSPECTIVE,
+    RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
     load_model,
     save_model,
 )
@@ -283,6 +284,65 @@ class NNUETrainingTests(unittest.TestCase):
             RELATION_FEATURES_PER_PERSPECTIVE,
         )
         self.assertEqual(model.feature_weights.shape[0], 704)
+
+    def test_cli_appends_zero_target_relation_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            initial = root / "initial.npz"
+            save_model(
+                initial,
+                NNUEModel.random(
+                    38,
+                    relation_features=(
+                        RELATION_FEATURES_PER_PERSPECTIVE
+                    ),
+                ),
+            )
+            train_path = root / "train.bin"
+            validation_path = root / "validation.bin"
+            write_training_data(
+                train_path,
+                (training_sample(),),
+                {"dataset_role": "train"},
+            )
+            write_training_data(
+                validation_path,
+                (
+                    training_sample(opening="validation-a"),
+                    training_sample(opening="validation-b"),
+                ),
+                {"dataset_role": "validation"},
+            )
+            output = root / "model.npz"
+            with redirect_stdout(io.StringIO()):
+                code = main(
+                    [
+                        "--data",
+                        str(train_path),
+                        "--validation-data",
+                        str(validation_path),
+                        "--initial-model",
+                        str(initial),
+                        "--initialize-relation-target-features",
+                        "--output",
+                        str(output),
+                        "--epochs",
+                        "1",
+                        "--batch-size",
+                        "1",
+                        "--learning-rate",
+                        "0.001",
+                        "--seed",
+                        "4",
+                    ]
+                )
+            self.assertEqual(code, 0)
+            model = load_model(output)
+        self.assertEqual(
+            model.relation_features,
+            RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+        )
+        self.assertEqual(model.feature_weights.shape[0], 752)
 
 
 if __name__ == "__main__":

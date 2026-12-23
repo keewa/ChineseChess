@@ -26,6 +26,7 @@ from ..training_data import (
 from .features import (
     PERSPECTIVES,
     RELATION_FEATURES_PER_PERSPECTIVE,
+    RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
     SUPPORTED_FEATURE_VERSIONS,
     active_features,
     conditioning_values,
@@ -89,6 +90,41 @@ def initialize_relation_features(model: NNUEModel) -> NNUEModel:
         **parameters,
         feature_version=model.feature_version,
         relation_features=RELATION_FEATURES_PER_PERSPECTIVE,
+    )
+
+
+def initialize_relation_target_features(model: NNUEModel) -> NNUEModel:
+    if (
+        model.relation_features
+        != RELATION_FEATURES_PER_PERSPECTIVE
+    ):
+        raise ValueError(
+            "model requires aggregate relation features before targets"
+        )
+    added_rows = (
+        RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE
+        - RELATION_FEATURES_PER_PERSPECTIVE
+    )
+    parameters = {
+        name: np.array(value, dtype=np.float32, copy=True)
+        for name, value in model.parameters().items()
+    }
+    parameters["feature_weights"] = np.concatenate(
+        (
+            parameters["feature_weights"],
+            np.zeros(
+                (added_rows, model.feature_width),
+                dtype=np.float32,
+            ),
+        ),
+        axis=0,
+    )
+    return NNUEModel(
+        **parameters,
+        feature_version=model.feature_version,
+        relation_features=(
+            RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE
+        ),
     )
 
 
@@ -961,6 +997,14 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--initialize-relation-target-features",
+        action="store_true",
+        help=(
+            "append zero-initialized target-piece relation rows after "
+            "the aggregate relation block without changing initial scores"
+        ),
+    )
+    parser.add_argument(
         "--save-every",
         type=_positive_int,
         help="save every N epochs when --checkpoint or --resume is used (default: 1)",
@@ -1023,6 +1067,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.initialize_relation_features and args.initial_model is None:
             raise ValueError(
                 "--initialize-relation-features requires --initial-model"
+            )
+        if (
+            args.initialize_relation_target_features
+            and args.initial_model is None
+        ):
+            raise ValueError(
+                "--initialize-relation-target-features requires "
+                "--initial-model"
+            )
+        if (
+            args.initialize_relation_features
+            and args.initialize_relation_target_features
+        ):
+            raise ValueError(
+                "relation initialization options are mutually exclusive"
             )
         datasets = load_training_datasets(
             args.data,
@@ -1171,6 +1230,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 loaded_initial = load_model(args.initial_model)
                 if args.initialize_relation_features:
                     initial_model = initialize_relation_features(
+                        loaded_initial
+                    )
+                elif args.initialize_relation_target_features:
+                    initial_model = initialize_relation_target_features(
                         loaded_initial
                     )
                 else:

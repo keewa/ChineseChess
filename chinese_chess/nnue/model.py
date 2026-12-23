@@ -12,13 +12,14 @@ import numpy as np
 from ..layout import BLACK, RED
 from .features import (
     FEATURE_VERSION,
-    RELATION_FEATURES_PER_PERSPECTIVE,
+    SUPPORTED_RELATION_FEATURES,
     SUPPORTED_FEATURE_VERSIONS,
     feature_block_count_for_version,
     feature_count_for_version,
     feature_layout_for_version,
     features_per_feature_block_for_version,
     features_per_perspective_for_version,
+    relation_feature_layout,
 )
 
 MODEL_FORMAT_VERSION = 1
@@ -67,7 +68,7 @@ class NNUEModel:
         if feature_version not in SUPPORTED_FEATURE_VERSIONS:
             raise ValueError("unsupported feature version")
         self.feature_version = int(feature_version)
-        if relation_features not in (0, RELATION_FEATURES_PER_PERSPECTIVE):
+        if relation_features not in SUPPORTED_RELATION_FEATURES:
             raise ValueError("invalid relation feature count")
         self.relation_features = int(relation_features)
         self._validate()
@@ -256,6 +257,9 @@ def _metadata_bytes(model: NNUEModel) -> bytes:
             model.relation_features,
         ),
         "relation_features": model.relation_features,
+        "relation_feature_layout": relation_feature_layout(
+            model.relation_features
+        ),
         "conditioning_features": model.conditioning_width,
         "feature_width": model.feature_width,
         "hidden1_width": model.hidden1_width,
@@ -384,5 +388,16 @@ def load_model(path: Path) -> NNUEModel:
     if recorded_relations != model.relation_features:
         raise ValueError(
             "model metadata relation features do not match weights"
+        )
+    recorded_relation_layout = metadata.get("relation_feature_layout")
+    expected_relation_layout = relation_feature_layout(
+        model.relation_features
+    )
+    if (
+        recorded_relation_layout is not None
+        and recorded_relation_layout != expected_relation_layout
+    ):
+        raise ValueError(
+            "model metadata relation layout does not match weights"
         )
     return model.freeze()

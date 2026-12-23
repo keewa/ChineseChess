@@ -21,6 +21,7 @@ from chinese_chess.nnue import (
     NNUEModel,
     NNUEEvaluator,
     RELATION_FEATURES_PER_PERSPECTIVE,
+    RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
     load_model,
     save_model,
 )
@@ -29,13 +30,17 @@ from chinese_chess.nnue.features import (
     feature_count_for_version,
     full_accumulators,
     global_relation_counts,
+    global_relation_counts_bitboard,
     relation_feature_offset,
+    relation_source_counts,
+    relation_target_feature_offset,
 )
 from chinese_chess.nnue.diagnostics import diagnose_feature_coverage
 from chinese_chess.nnue.training import (
     _zero_gradients,
     accumulate_sample_gradients,
     initialize_relation_features,
+    initialize_relation_target_features,
 )
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.search import native_search_available, search
@@ -161,6 +166,39 @@ class RelationFeatureTests(unittest.TestCase):
             (3, 3, 4, 4),
         )
 
+    def test_bitboard_counts_match_source_scan(self):
+        positions = (
+            Position.from_fen(START_FEN),
+            Position.from_fen(
+                "CRH1k1e2/3ca4/4ea3/9/2hr5/9/9/4E4/4A4/4KA3 w - - 0 1"
+            ),
+            make_position(
+                (KING, (square(4, 0),)),
+                (PIECES_PER_SIDE + KING, (square(3, 9),)),
+                (HORSE, (square(1, 2),)),
+                (PIECES_PER_SIDE + ROOK, (square(2, 4),)),
+            ),
+        )
+        for relation_features in (
+            RELATION_FEATURES_PER_PERSPECTIVE,
+            RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+        ):
+            for position in positions:
+                with self.subTest(
+                    fen=position.fen(),
+                    relation_features=relation_features,
+                ):
+                    self.assertEqual(
+                        global_relation_counts_bitboard(
+                            position,
+                            relation_features,
+                        ),
+                        global_relation_counts(
+                            position,
+                            relation_features,
+                        ),
+                    )
+
     def test_relation_rows_encode_perspective_roles_and_nonzero_buckets(self):
         self.assertEqual(RELATION_FEATURES_PER_PERSPECTIVE, 12)
         self.assertEqual(
@@ -228,6 +266,80 @@ class RelationFeatureTests(unittest.TestCase):
             all(0 <= feature_id < 704 for feature_id in active)
         )
 
+    def test_target_relation_rows_split_by_target_and_keep_perspective_roles(
+        self,
+    ):
+        self.assertEqual(
+            RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+            60,
+        )
+        self.assertEqual(
+            feature_count_for_version(
+                COMPACT_FEATURE_VERSION,
+                RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+            ),
+            752,
+        )
+        self.assertEqual(relation_target_feature_offset(), 704)
+        position = make_position(
+            (KING, (square(4, 0),)),
+            (PIECES_PER_SIDE + KING, (square(3, 9),)),
+            (HORSE, (square(1, 2),)),
+            (PIECES_PER_SIDE + ROOK, (square(2, 4),)),
+        )
+        horse = HORSE
+        horse_square = square(1, 2)
+        counts = relation_source_counts(
+            position,
+            horse,
+            horse_square,
+            RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+        )
+        self.assertEqual(len(counts), 16)
+        self.assertEqual(counts[0], 1)
+        self.assertEqual(sum(counts), 1)
+        self.assertEqual(
+            global_relation_counts(
+                position,
+                RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+            ),
+            counts,
+        )
+        red = tuple(
+            feature_id
+            for feature_id in active_features(
+                position,
+                RED,
+                COMPACT_FEATURE_VERSION,
+                RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+            )
+            if feature_id >= relation_feature_offset()
+        )
+        black = tuple(
+            feature_id
+            for feature_id in active_features(
+                position,
+                BLACK,
+                COMPACT_FEATURE_VERSION,
+                RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+            )
+            if feature_id >= relation_feature_offset()
+        )
+        self.assertEqual(
+            red,
+            (
+                relation_feature_offset(),
+                relation_target_feature_offset(),
+            ),
+        )
+        self.assertEqual(
+            black,
+            (
+                relation_feature_offset() + 3,
+                relation_target_feature_offset() + 12,
+            ),
+        )
+
     def test_compact_model_without_block_has_no_relation_rows(self):
         self.assertEqual(
             feature_count_for_version(COMPACT_FEATURE_VERSION),
@@ -275,7 +387,15 @@ class RelationFeatureTests(unittest.TestCase):
 
 class RelationIncrementalTests(unittest.TestCase):
     def test_incremental_accumulators_follow_moves_captures_and_undo(self):
-        model = integer_model(41)
+        for relation_features in (
+            RELATION_FEATURES_PER_PERSPECTIVE,
+            RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+        ):
+            with self.subTest(relation_features=relation_features):
+                self._check_incremental_updates(relation_features)
+
+    def _check_incremental_updates(self, relation_features):
+        model = integer_model(41, relation_features)
         position = Position.from_fen(
             "CRH1k1e2/3ca4/4ea3/9/2hr5/9/9/4E4/4A4/4KA3 w - - 0 1"
         )
@@ -413,6 +533,103 @@ class RelationMigrationTests(unittest.TestCase):
             0.0,
         )
 
+    def test_lossless_target_migration_appends_only_zero_rows(self):
+        positions = (
+            Position.from_fen(START_FEN),
+            make_position(
+                (KING, (square(4, 0),)),
+                (PIECES_PER_SIDE + KING, (square(4, 9),)),
+                (CANNON, (square(4, 4),)),
+                (PAWN, (square(4, 3), square(4, 6))),
+            ),
+            make_position(
+                (KING, (square(4, 0),)),
+                (PIECES_PER_SIDE + KING, (square(3, 9),)),
+                (HORSE, (square(1, 2),)),
+                (PIECES_PER_SIDE + ROOK, (square(2, 4),)),
+            ),
+        )
+        source = integer_model(54, RELATION_FEATURES_PER_PERSPECTIVE)
+        migrated = initialize_relation_target_features(source)
+        self.assertEqual(
+            migrated.relation_features,
+            RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+        )
+        self.assertEqual(migrated.feature_weights.shape[0], 752)
+        np.testing.assert_array_equal(
+            migrated.feature_weights[:704],
+            source.feature_weights,
+        )
+        self.assertTrue(
+            np.all(migrated.feature_weights[704:] == 0.0)
+        )
+        for position in positions:
+            source_accumulators = full_accumulators(
+                source.feature_weights,
+                position,
+                source.feature_version,
+            )
+            migrated_accumulators = full_accumulators(
+                migrated.feature_weights,
+                position,
+                migrated.feature_version,
+            )
+            np.testing.assert_array_equal(
+                migrated_accumulators,
+                source_accumulators,
+            )
+            self.assertEqual(
+                migrated.score(
+                    migrated_accumulators,
+                    position.side,
+                ),
+                source.score(
+                    source_accumulators,
+                    position.side,
+                ),
+            )
+
+        sample = TrainingSample(
+            Position.from_fen(START_FEN),
+            1,
+            50,
+            4,
+            100,
+            0,
+            1,
+            2,
+            "opening-a",
+            "game-a",
+        )
+        gradients = _zero_gradients(migrated)
+        accumulate_sample_gradients(migrated, sample, gradients)
+        self.assertGreater(
+            float(
+                np.max(
+                    np.abs(gradients["feature_weights"][704:])
+                )
+            ),
+            0.0,
+        )
+
+    def test_target_relation_model_round_trip_preserves_metadata(self):
+        model = initialize_relation_target_features(
+            integer_model(60, RELATION_FEATURES_PER_PERSPECTIVE)
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "target-relations.npz"
+            save_model(path, model)
+            loaded = load_model(path)
+        self.assertEqual(
+            loaded.relation_features,
+            RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+        )
+        self.assertEqual(loaded.feature_weights.shape[0], 752)
+        np.testing.assert_array_equal(
+            loaded.feature_weights,
+            model.feature_weights,
+        )
+
     def test_relation_model_round_trip_preserves_layout_metadata(self):
         model = initialize_relation_features(integer_model(
             59,
@@ -448,9 +665,6 @@ class NativeRelationTests(unittest.TestCase):
     def test_native_relation_evaluation_and_search_match_python(self):
         from chinese_chess import _search_native
 
-        model = integer_model(61)
-        evaluator = NNUEEvaluator(model)
-        arguments = native_arguments(model)
         positions = (
             Position.from_fen(START_FEN),
             Position.from_fen(
@@ -467,32 +681,42 @@ class NativeRelationTests(unittest.TestCase):
                 "3k5/9/9/9/9/9/9/9/4r4/3AKA3 w - - 0 1"
             ),
         )
-        for position in positions:
-            with self.subTest(fen=position.fen()):
-                expected_score = evaluator.new_context(
-                    position
-                ).score_for_side(position)
-                actual_score = _search_native.evaluate_native(
-                    position,
-                    arguments,
-                )
-                self.assertLessEqual(
-                    abs(actual_score - expected_score),
-                    1,
-                )
-                expected = search(
-                    Position.from_fen(position.fen()),
-                    2,
-                    evaluator=evaluator,
-                    backend="python",
-                )
-                actual = search(
-                    Position.from_fen(position.fen()),
-                    2,
-                    evaluator=evaluator,
-                    backend="native",
-                )
-                self.assertEqual(actual, expected)
+        for relation_features in (
+            RELATION_FEATURES_PER_PERSPECTIVE,
+            RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+        ):
+            model = integer_model(61, relation_features)
+            evaluator = NNUEEvaluator(model)
+            arguments = native_arguments(model)
+            for position in positions:
+                with self.subTest(
+                    fen=position.fen(),
+                    relation_features=relation_features,
+                ):
+                    expected_score = evaluator.new_context(
+                        position
+                    ).score_for_side(position)
+                    actual_score = _search_native.evaluate_native(
+                        position,
+                        arguments,
+                    )
+                    self.assertLessEqual(
+                        abs(actual_score - expected_score),
+                        1,
+                    )
+                    expected = search(
+                        Position.from_fen(position.fen()),
+                        2,
+                        evaluator=evaluator,
+                        backend="python",
+                    )
+                    actual = search(
+                        Position.from_fen(position.fen()),
+                        2,
+                        evaluator=evaluator,
+                        backend="native",
+                    )
+                    self.assertEqual(actual, expected)
 
 
 if __name__ == "__main__":

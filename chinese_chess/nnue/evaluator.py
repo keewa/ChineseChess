@@ -13,6 +13,7 @@ from .features import (
     conditioning_values,
     full_accumulators,
     perspective_is_mirrored,
+    relation_count_width,
     relation_source_counts,
     relation_source_map,
     update_piece,
@@ -48,10 +49,14 @@ class _NNUEContext:
         self.relation_counts = None
         self.relation_sources = None
         if model.relation_features:
-            self.root_relation_sources = relation_source_map(position)
-            counts = [0, 0, 0, 0]
+            self.root_relation_sources = relation_source_map(
+                position,
+                model.relation_features,
+            )
+            count_width = relation_count_width(model.relation_features)
+            counts = [0] * count_width
             for _, contribution in self.root_relation_sources.values():
-                for index in range(4):
+                for index in range(count_width):
                     counts[index] += contribution[index]
             self.root_relation_counts = tuple(counts)
             self.relation_counts = self.root_relation_counts
@@ -62,10 +67,10 @@ class _NNUEContext:
                 Optional[int],
                 Optional[np.ndarray],
                 Tuple[bool, bool],
-                Optional[Tuple[Tuple[int, int, int, int], dict]],
+                Optional[Tuple[Tuple[int, ...], dict]],
                 Optional[
                     Tuple[
-                        Tuple[int, int, int, int],
+                        Tuple[int, ...],
                         Tuple[
                             Tuple[
                                 int,
@@ -142,10 +147,15 @@ class _NNUEContext:
                     self.relation_counts,
                     self.relation_sources.copy(),
                 )
-                sources = relation_source_map(self.position)
-                counts = [0, 0, 0, 0]
+                sources = relation_source_map(
+                    self.position,
+                    self.model.relation_features,
+                )
+                counts = [
+                    0
+                ] * relation_count_width(self.model.relation_features)
                 for _, contribution in sources.values():
-                    for index in range(4):
+                    for index in range(len(counts)):
                         counts[index] += contribution[index]
                 self.relation_counts = tuple(counts)
                 self.relation_sources = sources
@@ -171,8 +181,8 @@ class _NNUEContext:
             )
             if self.relation_counts is not None:
                 old_counts = self.relation_counts
-                old_subtotal = [0, 0, 0, 0]
-                new_subtotal = [0, 0, 0, 0]
+                old_subtotal = [0] * len(old_counts)
+                new_subtotal = [0] * len(old_counts)
                 changes = []
                 affected = affected_relation_squares(
                     self.position,
@@ -192,13 +202,14 @@ class _NNUEContext:
                                 self.position,
                                 piece,
                                 square_index,
+                                self.model.relation_features,
                             ),
                         )
                     if old_entry is not None:
-                        for index in range(4):
+                        for index in range(len(old_counts)):
                             old_subtotal[index] += old_entry[1][index]
                     if new_entry is not None:
-                        for index in range(4):
+                        for index in range(len(old_counts)):
                             new_subtotal[index] += new_entry[1][index]
                     if old_entry != new_entry:
                         changes.append(
@@ -208,13 +219,14 @@ class _NNUEContext:
                     old_counts[index]
                     + new_subtotal[index]
                     - old_subtotal[index]
-                    for index in range(4)
+                    for index in range(len(old_counts))
                 )
                 update_relation_accumulators(
                     self.accumulators,
                     self.model.feature_weights,
                     old_counts,
                     new_counts,
+                    self.model.relation_features,
                 )
                 self.relation_counts = new_counts
                 for square_index, old_entry, new_entry in changes:
@@ -278,6 +290,7 @@ class _NNUEContext:
                     self.model.feature_weights,
                     self.relation_counts,
                     old_counts,
+                    self.model.relation_features,
                 )
                 self.relation_counts = old_counts
                 for square_index, old_entry, _ in changes:

@@ -2310,7 +2310,11 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
         raise ValueError("NNUE widths must be positive")
     if feature_version != COMPACT_FEATURE_VERSION:
         raise ValueError("unsupported NNUE feature version")
-    if relation_features not in (0, RELATION_AGGREGATE_FEATURES):
+    if relation_features not in (
+        0,
+        RELATION_AGGREGATE_FEATURES,
+        RELATION_WITH_TARGET_FEATURES,
+    ):
         raise ValueError("unsupported NNUE relation block")
     feature_count = COMPACT_FEATURE_COUNT + relation_features
     feature_buffer = nnue_model[3]

@@ -12,7 +12,8 @@ from .nnue.features import (
     COMPACT_FEATURE_VERSION,
     COMPACT_SQUARES_BY_LOCAL_PIECE,
     RELATION_FEATURES_PER_PERSPECTIVE,
-    conditioning_values,
+    RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE,
+    SUPPORTED_RELATION_FEATURES,
     feature_count_for_version,
 )
 from .nnue.model import FEATURE_WIDTH, PARAMETER_NAMES
@@ -76,42 +77,24 @@ def _select_moves(kind: str) -> tuple[Position, Move, Optional[int]]:
 
 
 def _exercise_context(
-    model: NNUEModel,
+    _model: NNUEModel,
     context,
     position: Position,
     move: Move,
     captured: Optional[int],
     iterations: int,
 ) -> None:
-    after_side = position.side ^ 1
-    feature_version = model.feature_version
     undo = None
     for index in range(iterations):
         if index & 1:
             context.pop()
             position.pop(undo)
             undo = None
-            model.score(
-                context.accumulators,
-                position.side,
-                conditioning_values(
-                    position,
-                    position.side,
-                    feature_version,
-                ),
-            )
+            context.score_for_side(position)
         else:
             undo = position.push(move)
             context.push(move, captured)
-            model.score(
-                context.accumulators,
-                after_side,
-                conditioning_values(
-                    position,
-                    after_side,
-                    feature_version,
-                ),
-            )
+            context.score_for_side(position)
     if undo is not None:
         context.pop()
         position.pop(undo)
@@ -321,16 +304,13 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
     print(
-        "features {} feature width {} (warm runs)".format(
+        "Python fallback features {} feature width {} (warm runs)".format(
             FEATURE_COUNT,
             FEATURE_WIDTH,
         )
     )
     costs = {}
-    for relation_features in (
-        0,
-        RELATION_FEATURES_PER_PERSPECTIVE,
-    ):
+    for relation_features in SUPPORTED_RELATION_FEATURES:
         for kind in ("quiet", "capture", "orientation_flip"):
             cost = measure_inference_cost(
                 kind,
@@ -342,7 +322,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             per_second = 1_000_000_000 / cost.nanoseconds_per_node
             print(
                 (
-                    "relations {} {} move update plus score: "
+                    "Python fallback relations {} {} move update plus score: "
                     "median {:.2f} us/node "
                     "(range {:.2f}-{:.2f}), {:.0f} nodes/s"
                 ).format(
@@ -359,18 +339,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         relations = costs[
             (RELATION_FEATURES_PER_PERSPECTIVE, kind)
         ].nanoseconds_per_node
+        targeted = costs[
+            (RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE, kind)
+        ].nanoseconds_per_node
         print(
-            "{} relation-block overhead: {:+.1f}%".format(
+            "Python fallback {} relation-block overhead: {:+.1f}%".format(
                 kind,
                 (relations / base - 1.0) * 100.0,
             )
         )
+        print(
+            (
+                "Python fallback {} relation-target overhead "
+                "over aggregate: {:+.1f}%"
+            ).format(
+                kind,
+                (targeted / relations - 1.0) * 100.0,
+            )
+        )
     if args.search_depth:
         search_costs = {}
-        for relation_features in (
-            0,
-            RELATION_FEATURES_PER_PERSPECTIVE,
-        ):
+        for relation_features in SUPPORTED_RELATION_FEATURES:
             search_cost = measure_search_cost(
                 args.search_depth,
                 repeats=args.repeat,
@@ -395,9 +384,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         relations = search_costs[
             RELATION_FEATURES_PER_PERSPECTIVE
         ].nanoseconds_per_node
+        targeted = search_costs[
+            RELATION_WITH_TARGET_FEATURES_PER_PERSPECTIVE
+        ].nanoseconds_per_node
         print(
             "native search relation-block overhead: {:+.1f}%".format(
                 (relations / base - 1.0) * 100.0
+            )
+        )
+        print(
+            "native search relation-target overhead over aggregate: "
+            "{:+.1f}%".format(
+                (targeted / relations - 1.0) * 100.0
             )
         )
     return 0
