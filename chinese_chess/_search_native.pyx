@@ -1,6 +1,6 @@
 # cython: language_level=3
 
-from libc.stdint cimport int8_t, int16_t, int32_t, int64_t, uint8_t, uint32_t, uint64_t
+from libc.stdint cimport int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t
 from libc.stdlib cimport calloc, free
 from libc.math cimport nearbyint
 from libc.string cimport memset
@@ -127,8 +127,10 @@ cdef enum:
     MAX_HISTORY = 512
     OCC_SIZE = 1024
     OCC_MASK = OCC_SIZE - 1
-    TT_SIZE = 1 << 18
-    TT_MASK = TT_SIZE - 1
+    DEFAULT_TT_SIZE_LOG = 18
+    MIN_TT_SIZE_LOG = 12
+    MAX_TT_SIZE_LOG = 23
+    TT_GENERATION_MAX = 65535
     MATE_SCORE = 1_000_000
     INFINITY = 2_000_000
     MAX_HISTORY_SCORE = 10_000
@@ -309,6 +311,104 @@ ctypedef struct Search:
     int16_t* tt_depth
     uint8_t* tt_meta
     uint8_t* tt_recapture
+    uint16_t* tt_age
+    uint32_t tt_mask
+    uint16_t tt_generation
+
+
+cdef class NativeTranspositionTable:
+    cdef uint64_t* keys
+    cdef int32_t* scores
+    cdef uint32_t* moves
+    cdef int16_t* depths
+    cdef uint8_t* metas
+    cdef uint8_t* recaptures
+    cdef uint16_t* ages
+    cdef uint32_t entry_count
+    cdef uint16_t current_generation
+    cdef int configured_size_log
+
+    def __cinit__(self, int size_log=DEFAULT_TT_SIZE_LOG):
+        if size_log < MIN_TT_SIZE_LOG or size_log > MAX_TT_SIZE_LOG:
+            raise ValueError(
+                "transposition table size log must be between {} and {}".format(
+                    MIN_TT_SIZE_LOG,
+                    MAX_TT_SIZE_LOG,
+                )
+            )
+        self.keys = NULL
+        self.scores = NULL
+        self.moves = NULL
+        self.depths = NULL
+        self.metas = NULL
+        self.recaptures = NULL
+        self.ages = NULL
+        self.configured_size_log = size_log
+        self.entry_count = <uint32_t>1 << size_log
+        self.current_generation = 0
+        self.keys = <uint64_t*>calloc(self.entry_count, sizeof(uint64_t))
+        self.scores = <int32_t*>calloc(self.entry_count, sizeof(int32_t))
+        self.moves = <uint32_t*>calloc(self.entry_count, sizeof(uint32_t))
+        self.depths = <int16_t*>calloc(self.entry_count, sizeof(int16_t))
+        self.metas = <uint8_t*>calloc(self.entry_count, sizeof(uint8_t))
+        self.recaptures = <uint8_t*>calloc(self.entry_count, sizeof(uint8_t))
+        self.ages = <uint16_t*>calloc(self.entry_count, sizeof(uint16_t))
+        if (
+            self.keys == NULL
+            or self.scores == NULL
+            or self.moves == NULL
+            or self.depths == NULL
+            or self.metas == NULL
+            or self.recaptures == NULL
+            or self.ages == NULL
+        ):
+            free(self.keys)
+            free(self.scores)
+            free(self.moves)
+            free(self.depths)
+            free(self.metas)
+            free(self.recaptures)
+            free(self.ages)
+            self.keys = NULL
+            self.scores = NULL
+            self.moves = NULL
+            self.depths = NULL
+            self.metas = NULL
+            self.recaptures = NULL
+            self.ages = NULL
+            raise MemoryError()
+
+    def __dealloc__(self):
+        free(self.keys)
+        free(self.scores)
+        free(self.moves)
+        free(self.depths)
+        free(self.metas)
+        free(self.recaptures)
+        free(self.ages)
+
+    @property
+    def size_log(self):
+        return self.configured_size_log
+
+    @property
+    def size(self):
+        return self.entry_count
+
+    @property
+    def generation(self):
+        return self.current_generation
+
+    def clear(self):
+        memset(self.metas, 0, self.entry_count * sizeof(uint8_t))
+        self.current_generation = 0
+
+    cdef void advance_generation(self) noexcept:
+        if self.current_generation >= TT_GENERATION_MAX:
+            memset(self.metas, 0, self.entry_count * sizeof(uint8_t))
+            self.current_generation = 1
+        else:
+            self.current_generation += 1
 
 
 cdef inline int32_t encode_move(int piece, int from_square, int to_square) noexcept nogil:
@@ -2684,7 +2784,7 @@ cdef inline bint tt_probe(Search* search, uint64_t key, TTEntry* entry) noexcept
     cdef uint8_t meta
     if rule_critical(search):
         return False
-    index = <int>(key & TT_MASK)
+    index = <int>(key & search.tt_mask)
     meta = search.tt_meta[index]
     if not (meta & 1) or search.tt_key[index] != key:
         return False
@@ -2715,29 +2815,38 @@ cdef inline void tt_store(
     cdef int old_depth
     cdef int old_extensions
     cdef int old_bound
+    cdef uint16_t old_generation
+    cdef bint same_key
     cdef uint8_t best_move_value
     if rule_critical(search):
         return
-    index = <int>(search.board.hash & TT_MASK)
+    index = <int>(search.board.hash & search.tt_mask)
     meta = search.tt_meta[index]
     if meta & 1:
+        same_key = search.tt_key[index] == search.board.hash
         old_depth = search.tt_depth[index]
         old_extensions = (meta >> 3) & 1
-        if old_depth > depth or (old_depth == depth and old_extensions > extensions_left):
-            return
-        if (
-            search.tt_key[index] == search.board.hash
-            and old_depth == depth
-            and old_extensions == extensions_left
-        ):
-            old_bound = (meta >> 1) & 3
-            if old_bound == TT_EXACT and bound != TT_EXACT:
+        old_generation = search.tt_age[index]
+        if old_generation == search.tt_generation or same_key:
+            if old_depth > depth or (
+                old_depth == depth
+                and old_extensions > extensions_left
+            ):
                 return
+            if (
+                same_key
+                and old_depth == depth
+                and old_extensions == extensions_left
+            ):
+                old_bound = (meta >> 1) & 3
+                if old_bound == TT_EXACT and bound != TT_EXACT:
+                    return
     search.tt_key[index] = search.board.hash
     search.tt_score[index] = score_to_table(score, ply)
     search.tt_depth[index] = <int16_t>depth
     search.tt_move[index] = (<uint32_t>best_move) if best_move >= 0 else 0xFFFFFFFF
     search.tt_recapture[index] = (<uint8_t>recapture_square) if recapture_square >= 0 else 255
+    search.tt_age[index] = search.tt_generation
     search.tt_meta[index] = (
         1
         | ((<uint8_t>bound & 3) << 1)
@@ -3388,8 +3497,12 @@ def search_native(
     object nnue_model=None,
     object mate_policy="shortest",
     object profile_nnue=False,
+    object transposition_table=None,
+    object transposition_size_log=None,
 ):
-    cdef Search* search = <Search*>calloc(1, sizeof(Search))
+    cdef Search* search
+    cdef NativeTranspositionTable table
+    cdef int active_tt_log
     cdef int index
     cdef int ply
     cdef int depth
@@ -3408,30 +3521,41 @@ def search_native(
 
     if mate_policy not in ("first", "shortest"):
         raise ValueError("unknown mate policy: {}".format(mate_policy))
+    if transposition_table is None:
+        table = NativeTranspositionTable()
+    elif isinstance(transposition_table, NativeTranspositionTable):
+        table = <NativeTranspositionTable>transposition_table
+    else:
+        raise TypeError(
+            "transposition_table must be NativeTranspositionTable"
+        )
+    if transposition_size_log is None:
+        active_tt_log = table.configured_size_log
+    else:
+        active_tt_log = int(transposition_size_log)
+    if (
+        active_tt_log < MIN_TT_SIZE_LOG
+        or active_tt_log > table.configured_size_log
+    ):
+        raise ValueError(
+            "active transposition size log must be between {} and {}".format(
+                MIN_TT_SIZE_LOG,
+                table.configured_size_log,
+            )
+        )
+    table.advance_generation()
+    search = <Search*>calloc(1, sizeof(Search))
     if search == NULL:
         raise MemoryError()
-    search.tt_key = <uint64_t*>calloc(TT_SIZE, sizeof(uint64_t))
-    search.tt_score = <int32_t*>calloc(TT_SIZE, sizeof(int32_t))
-    search.tt_move = <uint32_t*>calloc(TT_SIZE, sizeof(uint32_t))
-    search.tt_depth = <int16_t*>calloc(TT_SIZE, sizeof(int16_t))
-    search.tt_meta = <uint8_t*>calloc(TT_SIZE, sizeof(uint8_t))
-    search.tt_recapture = <uint8_t*>calloc(TT_SIZE, sizeof(uint8_t))
-    if (
-        search.tt_key == NULL
-        or search.tt_score == NULL
-        or search.tt_move == NULL
-        or search.tt_depth == NULL
-        or search.tt_meta == NULL
-        or search.tt_recapture == NULL
-    ):
-        free(search.tt_key)
-        free(search.tt_score)
-        free(search.tt_move)
-        free(search.tt_depth)
-        free(search.tt_meta)
-        free(search.tt_recapture)
-        free(search)
-        raise MemoryError()
+    search.tt_key = table.keys
+    search.tt_score = table.scores
+    search.tt_move = table.moves
+    search.tt_depth = table.depths
+    search.tt_meta = table.metas
+    search.tt_recapture = table.recaptures
+    search.tt_age = table.ages
+    search.tt_mask = (<uint32_t>1 << active_tt_log) - 1
+    search.tt_generation = table.current_generation
 
     try:
         initialize_board(&search.board, position)
@@ -3565,16 +3689,15 @@ def search_native(
                 {
                     "orientation_flips": int(search.nnue.flips),
                     "accumulator_refreshes": int(search.nnue.refreshes),
+                    "transposition_size": int(search.tt_mask + 1),
+                    "transposition_capacity": int(table.entry_count),
+                    "transposition_generation": int(
+                        table.current_generation
+                    ),
                 },
             )
         return result
     finally:
-        free(search.tt_key)
-        free(search.tt_score)
-        free(search.tt_move)
-        free(search.tt_depth)
-        free(search.tt_meta)
-        free(search.tt_recapture)
         free(search.nnue.accumulators)
         free(search.nnue.hidden1)
         free(search.nnue.hidden2)

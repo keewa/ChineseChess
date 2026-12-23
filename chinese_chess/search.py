@@ -45,6 +45,9 @@ LATE_MOVE_REDUCTION_MIN_DEPTH = 4
 LATE_MOVE_REDUCTION_MIN_INDEX = 4
 LATE_MOVE_REDUCTION_PLIES = 1
 TRANSPOSITION_TABLE_SIZE = 1 << 18
+SHALLOW_TRANSPOSITION_SIZE_LOG = 18
+DEEP_TRANSPOSITION_SIZE_LOG = 20
+DEEP_TRANSPOSITION_DEPTH_THRESHOLD = 10
 MATE_DISTANCE_THRESHOLD = MATE_SCORE - 1_000
 TT_EXACT = 0
 TT_LOWER = 1
@@ -890,6 +893,113 @@ def _native_supports_mate_policy(native) -> bool:
     return "mate_policy" in parameters
 
 
+def _evaluator_identity(evaluator: Evaluator) -> Tuple[type, str]:
+    return (type(evaluator), evaluator.identifier)
+
+
+def _active_transposition_size_log(
+    max_depth: int,
+    node_limit: Optional[int],
+    capacity_size_log: int,
+) -> int:
+    if node_limit is not None or max_depth < DEEP_TRANSPOSITION_DEPTH_THRESHOLD:
+        target = SHALLOW_TRANSPOSITION_SIZE_LOG
+    else:
+        target = DEEP_TRANSPOSITION_SIZE_LOG
+    return min(target, capacity_size_log)
+
+
+class Searcher:
+    def __init__(
+        self,
+        evaluator: Evaluator = BASELINE_EVALUATOR,
+        backend: Optional[str] = None,
+        transposition_size_log: int = DEEP_TRANSPOSITION_SIZE_LOG,
+    ) -> None:
+        self.evaluator = evaluator
+        self.backend = backend
+        self._evaluator_identity = _evaluator_identity(evaluator)
+        self._native_table = None
+        self._active_transposition_size: Optional[int] = None
+        self._capacity_size_log = transposition_size_log
+        selected = _resolve_search_backend(backend)
+        native = _load_native_backend()
+        if (
+            selected != "python"
+            and native is not None
+            and _native_unsupported_reason(evaluator=evaluator) is None
+            and hasattr(native, "NativeTranspositionTable")
+        ):
+            self._native_table = native.NativeTranspositionTable(
+                transposition_size_log
+            )
+
+    @property
+    def transposition_size(self) -> Optional[int]:
+        if self._native_table is None:
+            return None
+        return int(self._native_table.size)
+
+    @property
+    def transposition_generation(self) -> int:
+        if self._native_table is None:
+            return 0
+        return int(self._native_table.generation)
+
+    @property
+    def active_transposition_size(self) -> Optional[int]:
+        return self._active_transposition_size
+
+    def clear(self) -> None:
+        if self._native_table is not None:
+            self._native_table.clear()
+
+    def set_evaluator(self, evaluator: Evaluator) -> None:
+        identity = _evaluator_identity(evaluator)
+        if self._native_table is not None and (
+            identity != self._evaluator_identity
+        ):
+            self._native_table.clear()
+        self.evaluator = evaluator
+        self._evaluator_identity = identity
+
+    def search(
+        self,
+        position: Position,
+        max_depth: int = 3,
+        deadline: Optional[float] = None,
+        stop_requested: Optional[Callable[[], bool]] = None,
+        on_iteration: Optional[Callable[[IterationInfo], None]] = None,
+        rule_history: Optional[RuleHistory] = None,
+        node_limit: Optional[int] = None,
+        mate_policy: str = MATE_POLICY_SHORTEST,
+    ) -> SearchResult:
+        active_size_log = _active_transposition_size_log(
+            max_depth,
+            node_limit,
+            self._capacity_size_log,
+        )
+        self._active_transposition_size = (
+            None
+            if self._native_table is None
+            else 1 << active_size_log
+        )
+        return search(
+            position,
+            max_depth,
+            deadline=deadline,
+            stop_requested=stop_requested,
+            on_iteration=on_iteration,
+            rule_history=rule_history,
+            node_limit=node_limit,
+            evaluator=self.evaluator,
+            backend=self.backend,
+            mate_policy=mate_policy,
+            transposition_table=self._native_table,
+            transposition_size_log=active_size_log,
+        )
+
+
 def search(
     position: Position,
     max_depth: int = 3,
@@ -901,6 +1011,8 @@ def search(
     evaluator: Evaluator = BASELINE_EVALUATOR,
     backend: Optional[str] = None,
     mate_policy: str = MATE_POLICY_SHORTEST,
+    transposition_table: object = None,
+    transposition_size_log: Optional[int] = None,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -983,6 +1095,8 @@ def search(
         native_callback,
         nnue_model=_native_nnue_arguments(evaluator),
         mate_policy=mate_policy,
+        transposition_table=transposition_table,
+        transposition_size_log=transposition_size_log,
     )
     iterations = tuple(
         IterationInfo(depth, score, nodes, tuple(variation))

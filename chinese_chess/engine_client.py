@@ -201,6 +201,10 @@ class EngineClient:
             self._state = _STOPPING
             self.send("stop")
 
+    def new_game(self) -> None:
+        if not self._closed:
+            self.send("ucinewgame")
+
     def set_evaluator(self, nnue_model: Optional[Path]) -> None:
         if self._closed:
             raise RuntimeError("engine process is closed")

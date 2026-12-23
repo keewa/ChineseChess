@@ -16,7 +16,7 @@ from .search import (
     MATE_POLICY_SHORTEST,
     IterationInfo,
     SearchResult,
-    search,
+    Searcher,
 )
 
 
@@ -30,6 +30,7 @@ class UcciEngine:
         self.input = input_stream
         self.output = output_stream
         self.evaluator = evaluator
+        self.searcher = Searcher(evaluator=evaluator)
         self.position = Position.from_fen(START_FEN)
         self.rule_history = RuleHistory(self.position)
         self.use_milliseconds = True
@@ -72,6 +73,7 @@ class UcciEngine:
                 self.wait_for_search()
             self.position = Position.from_fen(START_FEN)
             self.rule_history = RuleHistory(self.position)
+            self.searcher.clear()
         elif command == "position":
             if self.search_active:
                 return
@@ -233,7 +235,7 @@ class UcciEngine:
             )
 
         def worker() -> None:
-            result = search(
+            result = self.searcher.search(
                 snapshot,
                 max_depth,
                 deadline=deadline,
@@ -241,7 +243,6 @@ class UcciEngine:
                 on_iteration=on_iteration,
                 rule_history=history_snapshot,
                 node_limit=node_limit,
-                evaluator=self.evaluator,
                 mate_policy=mate_policy,
             )
             self.search_active = False

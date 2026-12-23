@@ -37,7 +37,7 @@ from .rules import (
     RuleHistory,
     judge_simplified_rules,
 )
-from .search import search
+from .search import Searcher, search
 from .training_data import (
     DATASET_ROLES,
     FORMAT_VERSION,
@@ -432,6 +432,9 @@ class Player:
     def close(self) -> None:
         pass
 
+    def reset(self) -> None:
+        pass
+
 
 class _SearchPlayer(Player):
     def __init__(self, config: EngineConfig) -> None:
@@ -441,6 +444,16 @@ class _SearchPlayer(Player):
             self.evaluator = NNUEEvaluator(
                 load_model(Path(config.nnue_model))
             )
+        self.searcher = Searcher(
+            evaluator=(
+                self.evaluator
+                if self.evaluator is not None
+                else BASELINE_EVALUATOR
+            )
+        )
+
+    def reset(self) -> None:
+        self.searcher.clear()
 
     def choose(
         self,
@@ -450,21 +463,12 @@ class _SearchPlayer(Player):
         node_limit: Optional[int] = None,
     ) -> MoveDecision:
         started = time.perf_counter()
-        if self.evaluator is None:
-            result = search(
-                position,
-                depth,
-                rule_history=history,
-                node_limit=node_limit,
-            )
-        else:
-            result = search(
-                position,
-                depth,
-                rule_history=history,
-                node_limit=node_limit,
-                evaluator=self.evaluator,
-            )
+        result = self.searcher.search(
+            position,
+            depth,
+            rule_history=history,
+            node_limit=node_limit,
+        )
         if result.best_move is None:
             return MoveDecision(None, None)
         record = MoveRecord(
@@ -524,6 +528,10 @@ class _UcciPlayer(Player):
         while self._readline() != "readyok":
             pass
 
+    def reset(self) -> None:
+        self._start()
+        self._send("ucinewgame")
+
     @staticmethod
     def _parse_info(line: str) -> dict:
         result = {}
@@ -545,7 +553,6 @@ class _UcciPlayer(Player):
         node_limit: Optional[int] = None,
     ) -> MoveDecision:
         self._start()
-        self._send("ucinewgame")
         command = "position fen {}".format(history.root_fen)
         moves = history.entries_to_coordinates()
         if moves:
@@ -708,6 +715,9 @@ def play_game(
     history = RuleHistory(position)
     move_records: List[MoveRecord] = []
     try:
+        red_player.reset()
+        if black_player is not red_player:
+            black_player.reset()
         while len(history) < max_plies:
             legal_moves = position.legal_moves()
             if not legal_moves:

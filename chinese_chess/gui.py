@@ -1341,6 +1341,10 @@ class ChessApp:
 
     def reset_game(self) -> None:
         self._cancel_current_search()
+        for engine in self.engines.values():
+            new_game = getattr(engine, "new_game", None)
+            if new_game is not None:
+                new_game()
         self._clear_board_callout()
         self._clear_capture_effects()
         self._clear_landing_effects()

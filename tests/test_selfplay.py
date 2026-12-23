@@ -124,7 +124,7 @@ class SelfPlayTests(unittest.TestCase):
 
     def test_repetition_game_is_excluded_from_formal_data(self):
         with patch(
-            "chinese_chess.selfplay.search",
+            "chinese_chess.selfplay.Searcher.search",
             side_effect=fake_cycle_search,
         ):
             record = play_game(depth=1, max_plies=8)
@@ -137,7 +137,7 @@ class SelfPlayTests(unittest.TestCase):
 
     def test_ply_limit_is_not_treated_as_formal_result(self):
         with patch(
-            "chinese_chess.selfplay.search",
+            "chinese_chess.selfplay.Searcher.search",
             side_effect=fake_cycle_search,
         ):
             record = play_game(depth=1, max_plies=1)
@@ -389,7 +389,7 @@ class SelfPlayTests(unittest.TestCase):
 
     def test_node_limit_is_forwarded_to_the_search(self):
         with patch(
-            "chinese_chess.selfplay.search",
+            "chinese_chess.selfplay.Searcher.search",
             side_effect=fake_cycle_search,
         ) as mocked_search:
             play_game(depth=1, max_plies=2, node_limit=25)

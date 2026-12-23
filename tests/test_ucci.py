@@ -102,7 +102,10 @@ class UcciProcessTests(unittest.TestCase):
             on_iteration(IterationInfo(2, 8, 50, ()))
             return SearchResult(None, 8, 2, 150, (), ())
 
-        with patch("chinese_chess.ucci.search", side_effect=fake_search):
+        with patch(
+            "chinese_chess.ucci.Searcher.search",
+            side_effect=fake_search,
+        ):
             engine.start_search(["depth", "2"])
             engine.wait_for_search()
 
@@ -130,7 +133,10 @@ class UcciProcessTests(unittest.TestCase):
             self.assertEqual(mate_policy, "shortest")
             return SearchResult(None, 0, 1, 200, (), ())
 
-        with patch("chinese_chess.ucci.search", side_effect=fake_search):
+        with patch(
+            "chinese_chess.ucci.Searcher.search",
+            side_effect=fake_search,
+        ):
             engine.start_search(["depth", "8", "nodes", "200"])
             engine.wait_for_search()
 
@@ -155,7 +161,10 @@ class UcciProcessTests(unittest.TestCase):
             self.assertEqual(mate_policy, "first")
             return SearchResult(None, 0, 1, 1, (), ())
 
-        with patch("chinese_chess.ucci.search", side_effect=fake_search):
+        with patch(
+            "chinese_chess.ucci.Searcher.search",
+            side_effect=fake_search,
+        ):
             engine.start_search(["depth", "2", "matepolicy", "first"])
             engine.wait_for_search()
 
@@ -163,7 +172,9 @@ class UcciProcessTests(unittest.TestCase):
         engine = UcciEngine(io.StringIO(), io.StringIO())
         engine.handle("position startpos moves b0c2")
         self.assertEqual(engine.position.side_text, "b")
-        engine.handle("ucinewgame")
+        with patch.object(engine.searcher, "clear") as clear:
+            engine.handle("ucinewgame")
+        clear.assert_called_once_with()
         self.assertEqual(engine.position.fen(), START_FEN)
 
     def test_handshake_ready_and_depth_search(self):

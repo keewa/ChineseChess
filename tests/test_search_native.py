@@ -11,6 +11,7 @@ from chinese_chess.rules import RuleHistory
 from chinese_chess.search import (
     MATE_POLICY_FIRST,
     MATE_POLICY_SHORTEST,
+    Searcher,
     native_search_available,
     search,
 )
@@ -385,6 +386,102 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
             raw[6]["accumulator_refreshes"],
             raw[6]["orientation_flips"],
         )
+
+    def test_transposition_table_is_reused_until_explicitly_cleared(self):
+        from chinese_chess import _search_native
+
+        table = _search_native.NativeTranspositionTable(16)
+        position = Position.from_fen(START_FEN)
+        first = _search_native.search_native(
+            position,
+            5,
+            profile_nnue=True,
+            transposition_table=table,
+        )
+        second = _search_native.search_native(
+            position,
+            5,
+            profile_nnue=True,
+            transposition_table=table,
+        )
+
+        self.assertEqual(table.generation, 2)
+        self.assertEqual(second[1], first[1])
+        self.assertLess(second[3], first[3])
+
+        table.clear()
+        third = _search_native.search_native(
+            position,
+            5,
+            profile_nnue=True,
+            transposition_table=table,
+        )
+        self.assertEqual(table.generation, 1)
+        self.assertEqual(third[3], first[3])
+
+    def test_searcher_clears_for_new_game_and_evaluator_change(self):
+        searcher = Searcher(
+            backend="native",
+            transposition_size_log=20,
+        )
+        position = Position.from_fen(START_FEN)
+        searcher.search(position, 2)
+        self.assertEqual(searcher.transposition_generation, 1)
+        self.assertEqual(searcher.active_transposition_size, 1 << 18)
+
+        searcher.search(position, 3)
+        self.assertEqual(searcher.transposition_generation, 2)
+        self.assertEqual(searcher.active_transposition_size, 1 << 18)
+
+        searcher.clear()
+        self.assertEqual(searcher.transposition_generation, 0)
+
+        searcher.search(position, 2)
+        searcher.set_evaluator(
+            NNUEEvaluator(NNUEModel.random(29))
+        )
+        self.assertEqual(searcher.transposition_generation, 0)
+
+    def test_depth_selects_active_transposition_size_without_clearing(self):
+        from chinese_chess.search import _active_transposition_size_log
+
+        for depth in (6, 8, 9):
+            self.assertEqual(
+                _active_transposition_size_log(depth, None, 20),
+                18,
+            )
+        for depth in (10, 11, 12):
+            self.assertEqual(
+                _active_transposition_size_log(depth, None, 20),
+                20,
+            )
+        self.assertEqual(
+            _active_transposition_size_log(64, 100_000, 20),
+            18,
+        )
+
+        from chinese_chess import _search_native
+
+        table = _search_native.NativeTranspositionTable(20)
+        position = Position.from_fen(START_FEN)
+        shallow = _search_native.search_native(
+            position,
+            2,
+            profile_nnue=True,
+            transposition_table=table,
+            transposition_size_log=18,
+        )
+        deep = _search_native.search_native(
+            position,
+            2,
+            profile_nnue=True,
+            transposition_table=table,
+            transposition_size_log=20,
+        )
+        self.assertEqual(table.generation, 2)
+        self.assertEqual(shallow[6]["transposition_size"], 1 << 18)
+        self.assertEqual(deep[6]["transposition_size"], 1 << 20)
+        self.assertEqual(deep[6]["transposition_capacity"], 1 << 20)
 
 if __name__ == "__main__":
     unittest.main()
