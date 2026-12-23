@@ -12,7 +12,7 @@ import numpy as np
 from ..layout import BLACK, RED
 from .features import (
     FEATURE_VERSION,
-    RELATION_FEATURES_PER_PERSPECTIVE,
+    SUPPORTED_RELATION_FEATURES,
     SUPPORTED_FEATURE_VERSIONS,
     feature_block_count_for_version,
     feature_count_for_version,
@@ -67,7 +67,7 @@ class NNUEModel:
         if feature_version not in SUPPORTED_FEATURE_VERSIONS:
             raise ValueError("unsupported feature version")
         self.feature_version = int(feature_version)
-        if relation_features not in (0, RELATION_FEATURES_PER_PERSPECTIVE):
+        if relation_features not in SUPPORTED_RELATION_FEATURES:
             raise ValueError("invalid relation feature count")
         self.relation_features = int(relation_features)
         self._validate()

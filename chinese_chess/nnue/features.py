@@ -37,6 +37,28 @@ RELATION_COUNT_LEVELS = 3
 RELATION_FEATURES_PER_PERSPECTIVE = (
     RELATION_ROLE_COUNT * RELATION_COUNT_LEVELS
 )
+WEAK_RELATION_TARGET_GROUPS = (
+    (ROOK,),
+    (HORSE, CANNON),
+    (ADVISOR, ELEPHANT),
+    (PAWN,),
+)
+WEAK_RELATION_GROUP_COUNT = len(WEAK_RELATION_TARGET_GROUPS)
+WEAK_RELATION_ROLE_COUNT = 2
+WEAK_RELATION_FEATURES_PER_PERSPECTIVE = (
+    WEAK_RELATION_ROLE_COUNT
+    * WEAK_RELATION_GROUP_COUNT
+    * RELATION_COUNT_LEVELS
+)
+RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE = (
+    RELATION_FEATURES_PER_PERSPECTIVE
+    + WEAK_RELATION_FEATURES_PER_PERSPECTIVE
+)
+SUPPORTED_RELATION_FEATURES = (
+    0,
+    RELATION_FEATURES_PER_PERSPECTIVE,
+    RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
+)
 FEATURES_PER_PERSPECTIVE = COMPACT_FEATURES_PER_PERSPECTIVE
 FEATURE_COUNT = FEATURES_PER_PERSPECTIVE
 PERSPECTIVES = (RED, BLACK)
@@ -48,7 +70,7 @@ def _validate_feature_version(feature_version: int) -> None:
 
 
 def _validate_relation_features(relation_features: int) -> None:
-    if relation_features not in (0, RELATION_FEATURES_PER_PERSPECTIVE):
+    if relation_features not in SUPPORTED_RELATION_FEATURES:
         raise ValueError("invalid relation feature count")
 
 
@@ -87,6 +109,11 @@ def feature_layout_for_version(
 ) -> str:
     _validate_feature_version(feature_version)
     _validate_relation_features(relation_features)
+    if (
+        relation_features
+        == RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE
+    ):
+        return "reachable_with_weak_relations"
     return "reachable_with_relations" if relation_features else "reachable"
 
 
@@ -379,6 +406,168 @@ def relation_feature_index(
     )
 
 
+def _weak_relation_attack_mask(
+    position: Position,
+    color: int,
+    piece_type: int,
+    source: int,
+) -> int:
+    occupied = position.all_occupied
+    if piece_type == KING:
+        attacks = KING_TARGETS[color][source] & occupied
+        for direction in (0, 1):
+            for distance, target_square in enumerate(
+                RAYS[source][direction]
+            ):
+                target_piece = position.piece_at(target_square)
+                if target_piece is None:
+                    continue
+                if (
+                    distance > 0
+                    and target_piece
+                    == (color ^ 1) * PIECES_PER_SIDE + KING
+                ):
+                    attacks |= 1 << target_square
+                break
+        return attacks
+    if piece_type == ADVISOR:
+        return ADVISOR_TARGETS[color][source] & occupied
+    if piece_type == ELEPHANT:
+        attacks = 0
+        for entry in ELEPHANT_TARGETS[color][source]:
+            if position.piece_at(entry.blocker) is None:
+                attacks |= 1 << entry.target
+        return attacks & occupied
+    if piece_type == HORSE:
+        attacks = 0
+        for entry in HORSE_TARGETS[color][source]:
+            if position.piece_at(entry.blocker) is None:
+                attacks |= 1 << entry.target
+        return attacks & occupied
+    if piece_type == PAWN:
+        return PAWN_TARGETS[color][source] & occupied
+    if piece_type == ROOK:
+        attacks = 0
+        for ray in RAYS[source]:
+            for target_square in ray:
+                if position.piece_at(target_square) is not None:
+                    attacks |= 1 << target_square
+                    break
+        return attacks
+    if piece_type == CANNON:
+        attacks = 0
+        for ray in RAYS[source]:
+            screen_found = False
+            for target_square in ray:
+                if position.piece_at(target_square) is None:
+                    continue
+                if not screen_found:
+                    screen_found = True
+                    continue
+                attacks |= 1 << target_square
+                break
+        return attacks
+    raise ValueError("unsupported weak relation attacker")
+
+
+def weak_relation_counts(position: Position) -> Tuple[int, ...]:
+    """Count cross-color move attacks without legality or exchange filtering."""
+    counts = [0] * (2 * WEAK_RELATION_GROUP_COUNT)
+    for color in PERSPECTIVES:
+        target_masks = []
+        for group in WEAK_RELATION_TARGET_GROUPS:
+            mask = 0
+            for target_type in group:
+                mask |= position.pieces[
+                    (color ^ 1) * PIECES_PER_SIDE + target_type
+                ]
+            target_masks.append(mask)
+        for piece_type in range(PIECES_PER_SIDE):
+            pieces = position.pieces[
+                color * PIECES_PER_SIDE + piece_type
+            ]
+            for source in iter_bits(pieces):
+                attacks = _weak_relation_attack_mask(
+                    position,
+                    color,
+                    piece_type,
+                    source,
+                )
+                for group, target_mask in enumerate(target_masks):
+                    counts[color * WEAK_RELATION_GROUP_COUNT + group] += (
+                        attacks & target_mask
+                    ).bit_count()
+    return tuple(counts)
+
+
+def weak_relation_role_counts(
+    counts: Tuple[int, ...],
+    perspective: int,
+) -> Tuple[int, ...]:
+    if perspective not in PERSPECTIVES:
+        raise ValueError("invalid perspective")
+    if len(counts) != 2 * WEAK_RELATION_GROUP_COUNT:
+        raise ValueError("invalid weak relation count layout")
+    own = counts[
+        perspective * WEAK_RELATION_GROUP_COUNT :
+        (perspective + 1) * WEAK_RELATION_GROUP_COUNT
+    ]
+    enemy = counts[
+        (perspective ^ 1) * WEAK_RELATION_GROUP_COUNT :
+        ((perspective ^ 1) + 1) * WEAK_RELATION_GROUP_COUNT
+    ]
+    return tuple(own) + tuple(enemy)
+
+
+def weak_relation_feature_index(
+    perspective: int,
+    role: int,
+    group: int,
+    count: int,
+) -> int:
+    if perspective not in PERSPECTIVES:
+        raise ValueError("invalid perspective")
+    if role < 0 or role >= WEAK_RELATION_ROLE_COUNT:
+        raise ValueError("invalid weak relation role")
+    if group < 0 or group >= WEAK_RELATION_GROUP_COUNT:
+        raise ValueError("invalid weak relation target group")
+    if count <= 0:
+        return -1
+    level = min(count, RELATION_COUNT_LEVELS) - 1
+    return (
+        relation_feature_offset()
+        + RELATION_FEATURES_PER_PERSPECTIVE
+        + (
+            role * WEAK_RELATION_GROUP_COUNT + group
+        )
+        * RELATION_COUNT_LEVELS
+        + level
+    )
+
+
+def active_weak_relation_features(
+    position: Position,
+    perspective: int,
+) -> Tuple[int, ...]:
+    role_counts = weak_relation_role_counts(
+        weak_relation_counts(position),
+        perspective,
+    )
+    return tuple(
+        feature_id
+        for offset, count in enumerate(role_counts)
+        for feature_id in (
+            weak_relation_feature_index(
+                perspective,
+                offset // WEAK_RELATION_GROUP_COUNT,
+                offset % WEAK_RELATION_GROUP_COUNT,
+                count,
+            ),
+        )
+        if feature_id >= 0
+    )
+
+
 def active_relation_features(
     position: Position,
     perspective: int,
@@ -391,7 +580,7 @@ def active_relation_features(
         global_relation_counts(position),
         perspective,
     )
-    return tuple(
+    features = tuple(
         feature_id
         for role, count in enumerate(role_counts)
         for feature_id in (
@@ -399,6 +588,15 @@ def active_relation_features(
         )
         if feature_id >= 0
     )
+    if (
+        relation_features
+        == RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE
+    ):
+        return features + active_weak_relation_features(
+            position,
+            perspective,
+        )
+    return features
 
 
 def affected_relation_squares(
@@ -607,4 +805,25 @@ def full_accumulators(
             (0, 0, 0, 0),
             global_relation_counts(position),
         )
+        if (
+            relation_rows
+            == RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE
+        ):
+            weak_counts = weak_relation_counts(position)
+            for perspective in PERSPECTIVES:
+                role_counts = weak_relation_role_counts(
+                    weak_counts,
+                    perspective,
+                )
+                for offset, count in enumerate(role_counts):
+                    feature_id = weak_relation_feature_index(
+                        perspective,
+                        offset // WEAK_RELATION_GROUP_COUNT,
+                        offset % WEAK_RELATION_GROUP_COUNT,
+                        count,
+                    )
+                    if feature_id >= 0:
+                        accumulators[perspective] += feature_weights[
+                            feature_id
+                        ]
     return accumulators

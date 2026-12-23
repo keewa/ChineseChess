@@ -162,6 +162,11 @@ cdef enum:
     RELATION_AGGREGATE_FEATURES = 12
     RELATION_TARGET_FEATURES = 48
     RELATION_WITH_TARGET_FEATURES = 60
+    WEAK_RELATION_FEATURES = 24
+    RELATION_WITH_WEAK_FEATURES = 36
+    WEAK_RELATION_ROLE_COUNT = 2
+    WEAK_RELATION_GROUP_COUNT = 4
+    WEAK_RELATION_COUNT_WIDTH = 8
     RELATION_ROLE_COUNT = 4
     RELATION_TARGET_COUNT = 4
     RELATION_COUNT_LEVELS = 3
@@ -2113,6 +2118,289 @@ cdef void nnue_relation_counts_bitboard(
             counts[role] = split_counts[role]
 
 
+cdef void nnue_weak_relation_attack_bits(
+    Board* board,
+    int color,
+    int piece_type,
+    int source,
+    uint64_t* attacks_low,
+    uint64_t* attacks_high,
+) noexcept nogil:
+    cdef uint64_t occupancy_low = (
+        board.color_mask[RED][0] | board.color_mask[BLACK][0]
+    )
+    cdef uint64_t occupancy_high = (
+        board.color_mask[RED][1] | board.color_mask[BLACK][1]
+    )
+    cdef uint64_t low = 0
+    cdef uint64_t high = 0
+    cdef uint64_t ray_low
+    cdef uint64_t ray_high
+    cdef int direction
+    cdef int entry
+    cdef int first
+    cdef int second
+    cdef int target
+    if piece_type == KING:
+        low = KING_TARGETS[color][source][0]
+        high = KING_TARGETS[color][source][1]
+        for direction in range(2):
+            ray_low = occupancy_low & RAY_MASK[source][direction][0]
+            ray_high = occupancy_high & RAY_MASK[source][direction][1]
+            first = nnue_ray_nearest(
+                ray_low,
+                ray_high,
+                direction == 0,
+            )
+            if (
+                first >= 0
+                and first != RAY_SQUARE[source][direction][0]
+                and board.square_piece[first]
+                == (color ^ 1) * PIECES_PER_SIDE + KING
+            ):
+                nnue_set_attack_bit(&low, &high, first)
+    elif piece_type == ADVISOR:
+        low = ADVISOR_TARGETS[color][source][0]
+        high = ADVISOR_TARGETS[color][source][1]
+    elif piece_type == ELEPHANT:
+        for entry in range(ELEPHANT_COUNT[color][source]):
+            if board.square_piece[
+                ELEPHANT_BLOCKER[color][source][entry]
+            ] < 0:
+                nnue_set_attack_bit(
+                    &low,
+                    &high,
+                    ELEPHANT_TARGET[color][source][entry],
+                )
+    elif piece_type == HORSE:
+        for leg in range(HORSE_LEG_COUNT[source]):
+            if board.square_piece[HORSE_LEG_SQUARE[source][leg]] < 0:
+                low |= HORSE_LEG_ATTACKS[source][leg][0]
+                high |= HORSE_LEG_ATTACKS[source][leg][1]
+    elif piece_type == PAWN:
+        low = PAWN_TARGETS[color][source][0]
+        high = PAWN_TARGETS[color][source][1]
+    elif piece_type == ROOK:
+        for direction in range(4):
+            ray_low = occupancy_low & RAY_MASK[source][direction][0]
+            ray_high = occupancy_high & RAY_MASK[source][direction][1]
+            first = nnue_ray_nearest(
+                ray_low,
+                ray_high,
+                direction == 0 or direction == 2,
+            )
+            if first >= 0:
+                nnue_set_attack_bit(&low, &high, first)
+    elif piece_type == CANNON:
+        for direction in range(4):
+            ray_low = occupancy_low & RAY_MASK[source][direction][0]
+            ray_high = occupancy_high & RAY_MASK[source][direction][1]
+            first = nnue_ray_nearest(
+                ray_low,
+                ray_high,
+                direction == 0 or direction == 2,
+            )
+            if first < 0:
+                continue
+            if first < 64:
+                ray_low &= ~(<uint64_t>1 << first)
+            else:
+                ray_high &= ~(<uint64_t>1 << (first - 64))
+            second = nnue_ray_nearest(
+                ray_low,
+                ray_high,
+                direction == 0 or direction == 2,
+            )
+            if second >= 0:
+                nnue_set_attack_bit(&low, &high, second)
+    attacks_low[0] = low
+    attacks_high[0] = high
+
+
+cdef void nnue_weak_relation_counts(
+    Board* board,
+    int32_t* counts,
+) noexcept nogil:
+    cdef int color
+    cdef int enemy_color
+    cdef int piece_type
+    cdef int piece
+    cdef int word
+    cdef int source
+    cdef uint64_t mask
+    cdef uint64_t low
+    cdef uint64_t high
+    memset(
+        counts,
+        0,
+        WEAK_RELATION_COUNT_WIDTH * sizeof(int32_t),
+    )
+    for color in range(2):
+        enemy_color = color ^ 1
+        for piece_type in range(PIECES_PER_SIDE):
+            piece = color * PIECES_PER_SIDE + piece_type
+            for word in range(2):
+                mask = board.pieces[piece][word]
+                while mask:
+                    source = cc_ctz64(mask) + word * 64
+                    mask &= mask - 1
+                    if source >= SQUARE_COUNT:
+                        continue
+                    nnue_weak_relation_attack_bits(
+                        board,
+                        color,
+                        piece_type,
+                        source,
+                        &low,
+                        &high,
+                    )
+                    counts[color * WEAK_RELATION_GROUP_COUNT] += (
+                        cc_popcount64(
+                            low
+                            & board.pieces[
+                                enemy_color * PIECES_PER_SIDE + ROOK
+                            ][0]
+                        )
+                        + cc_popcount64(
+                            high
+                            & board.pieces[
+                                enemy_color * PIECES_PER_SIDE + ROOK
+                            ][1]
+                        )
+                    )
+                    counts[color * WEAK_RELATION_GROUP_COUNT + 1] += (
+                        cc_popcount64(
+                            low
+                            & (
+                                board.pieces[
+                                    enemy_color * PIECES_PER_SIDE + HORSE
+                                ][0]
+                                | board.pieces[
+                                    enemy_color * PIECES_PER_SIDE + CANNON
+                                ][0]
+                            )
+                        )
+                        + cc_popcount64(
+                            high
+                            & (
+                                board.pieces[
+                                    enemy_color * PIECES_PER_SIDE + HORSE
+                                ][1]
+                                | board.pieces[
+                                    enemy_color * PIECES_PER_SIDE + CANNON
+                                ][1]
+                            )
+                        )
+                    )
+                    counts[color * WEAK_RELATION_GROUP_COUNT + 2] += (
+                        cc_popcount64(
+                            low
+                            & (
+                                board.pieces[
+                                    enemy_color * PIECES_PER_SIDE + ADVISOR
+                                ][0]
+                                | board.pieces[
+                                    enemy_color * PIECES_PER_SIDE + ELEPHANT
+                                ][0]
+                            )
+                        )
+                        + cc_popcount64(
+                            high
+                            & (
+                                board.pieces[
+                                    enemy_color * PIECES_PER_SIDE + ADVISOR
+                                ][1]
+                                | board.pieces[
+                                    enemy_color * PIECES_PER_SIDE + ELEPHANT
+                                ][1]
+                            )
+                        )
+                    )
+                    counts[color * WEAK_RELATION_GROUP_COUNT + 3] += (
+                        cc_popcount64(
+                            low
+                            & board.pieces[
+                                enemy_color * PIECES_PER_SIDE + PAWN
+                            ][0]
+                        )
+                        + cc_popcount64(
+                            high
+                            & board.pieces[
+                                enemy_color * PIECES_PER_SIDE + PAWN
+                            ][1]
+                        )
+                    )
+
+
+cdef void nnue_add_weak_relation_hidden(
+    NNUEState* nnue,
+    Board* board,
+    int side,
+) noexcept nogil:
+    cdef int perspective
+    cdef int half
+    cdef int role
+    cdef int attacker_color
+    cdef int group
+    cdef int count
+    cdef int level
+    cdef int physical_role
+    cdef int local_row
+    cdef int32_t aggregate_counts[RELATION_ROLE_COUNT]
+    cdef int32_t counts[WEAK_RELATION_COUNT_WIDTH]
+    nnue_relation_counts_bitboard(
+        board,
+        RELATION_AGGREGATE_FEATURES,
+        aggregate_counts,
+    )
+    nnue_weak_relation_counts(board, counts)
+    for perspective in range(2):
+        half = 0 if perspective == side else 1
+        for role in range(RELATION_ROLE_COUNT):
+            physical_role = role if perspective == RED else role ^ 1
+            count = aggregate_counts[physical_role]
+            if count <= 0:
+                continue
+            level = (
+                count
+                if count < RELATION_COUNT_LEVELS
+                else RELATION_COUNT_LEVELS
+            )
+            local_row = role * RELATION_COUNT_LEVELS + level - 1
+            nnue_add_relation_projection_row(
+                nnue,
+                half,
+                local_row,
+            )
+        for role in range(WEAK_RELATION_ROLE_COUNT):
+            attacker_color = perspective if role == 0 else perspective ^ 1
+            for group in range(WEAK_RELATION_GROUP_COUNT):
+                count = counts[
+                    attacker_color * WEAK_RELATION_GROUP_COUNT + group
+                ]
+                if count <= 0:
+                    continue
+                level = (
+                    count
+                    if count < RELATION_COUNT_LEVELS
+                    else RELATION_COUNT_LEVELS
+                )
+                local_row = (
+                    RELATION_AGGREGATE_FEATURES
+                    + (
+                        role * WEAK_RELATION_GROUP_COUNT + group
+                    )
+                    * RELATION_COUNT_LEVELS
+                    + level
+                    - 1
+                )
+                nnue_add_relation_projection_row(
+                    nnue,
+                    half,
+                    local_row,
+                )
+
+
 cdef inline void nnue_add_relation_projection_row(
     NNUEState* nnue,
     int half,
@@ -2144,6 +2432,9 @@ cdef void nnue_add_relation_hidden(
     cdef int level
     cdef int local_row
     cdef int32_t counts[RELATION_MAX_COUNT_WIDTH]
+    if nnue.relation_features == RELATION_WITH_WEAK_FEATURES:
+        nnue_add_weak_relation_hidden(nnue, board, side)
+        return
     nnue_relation_counts_bitboard(
         board,
         nnue.relation_features,
@@ -2360,7 +2651,11 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
         raise ValueError("NNUE widths must be positive")
     if feature_version != COMPACT_FEATURE_VERSION:
         raise ValueError("unsupported NNUE feature version")
-    if relation_features not in (0, RELATION_AGGREGATE_FEATURES):
+    if relation_features not in (
+        0,
+        RELATION_AGGREGATE_FEATURES,
+        RELATION_WITH_WEAK_FEATURES,
+    ):
         raise ValueError("unsupported NNUE relation block")
     feature_count = COMPACT_FEATURE_COUNT + relation_features
     feature_buffer = nnue_model[3]
@@ -3619,6 +3914,23 @@ def evaluate_native(object position, object nnue_model):
         free(nnue.relation_projection)
         free(board)
         free(nnue)
+
+
+def weak_relation_counts_native(object position):
+    cdef Board* board = <Board*>calloc(1, sizeof(Board))
+    cdef int32_t counts[WEAK_RELATION_COUNT_WIDTH]
+    cdef int index
+    if board == NULL:
+        raise MemoryError()
+    try:
+        initialize_board(board, position)
+        nnue_weak_relation_counts(board, counts)
+        return tuple(
+            int(counts[index])
+            for index in range(WEAK_RELATION_COUNT_WIDTH)
+        )
+    finally:
+        free(board)
 
 
 _initialize_tables()

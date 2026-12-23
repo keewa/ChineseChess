@@ -12,6 +12,7 @@ from .nnue.features import (
     COMPACT_FEATURE_VERSION,
     COMPACT_SQUARES_BY_LOCAL_PIECE,
     RELATION_FEATURES_PER_PERSPECTIVE,
+    RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
     conditioning_values,
     feature_count_for_version,
 )
@@ -330,6 +331,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for relation_features in (
         0,
         RELATION_FEATURES_PER_PERSPECTIVE,
+        RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
     ):
         for kind in ("quiet", "capture", "orientation_flip"):
             cost = measure_inference_cost(
@@ -356,20 +358,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
     for kind in ("quiet", "capture", "orientation_flip"):
         base = costs[(0, kind)].nanoseconds_per_node
-        relations = costs[
-            (RELATION_FEATURES_PER_PERSPECTIVE, kind)
-        ].nanoseconds_per_node
-        print(
-            "{} relation-block overhead: {:+.1f}%".format(
-                kind,
-                (relations / base - 1.0) * 100.0,
+        for relation_features in (
+            RELATION_FEATURES_PER_PERSPECTIVE,
+            RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
+        ):
+            relations = costs[
+                (relation_features, kind)
+            ].nanoseconds_per_node
+            print(
+                "{} relations {} overhead: {:+.1f}%".format(
+                    kind,
+                    relation_features,
+                    (relations / base - 1.0) * 100.0,
+                )
             )
-        )
     if args.search_depth:
         search_costs = {}
         for relation_features in (
             0,
             RELATION_FEATURES_PER_PERSPECTIVE,
+            RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
         ):
             search_cost = measure_search_cost(
                 args.search_depth,
@@ -392,14 +400,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 )
             )
         base = search_costs[0].nanoseconds_per_node
-        relations = search_costs[
-            RELATION_FEATURES_PER_PERSPECTIVE
-        ].nanoseconds_per_node
-        print(
-            "native search relation-block overhead: {:+.1f}%".format(
-                (relations / base - 1.0) * 100.0
+        for relation_features in (
+            RELATION_FEATURES_PER_PERSPECTIVE,
+            RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
+        ):
+            relations = search_costs[
+                relation_features
+            ].nanoseconds_per_node
+            print(
+                "native search relations {} overhead: {:+.1f}%".format(
+                    relation_features,
+                    (relations / base - 1.0) * 100.0,
+                )
             )
-        )
     return 0
 
 

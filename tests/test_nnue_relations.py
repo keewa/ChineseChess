@@ -6,8 +6,10 @@ from pathlib import Path
 import numpy as np
 
 from chinese_chess.layout import (
+    ADVISOR,
     BLACK,
     CANNON,
+    ELEPHANT,
     HORSE,
     KING,
     PAWN,
@@ -21,21 +23,27 @@ from chinese_chess.nnue import (
     NNUEModel,
     NNUEEvaluator,
     RELATION_FEATURES_PER_PERSPECTIVE,
+    RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
     load_model,
     save_model,
 )
 from chinese_chess.nnue.features import (
     active_features,
+    active_weak_relation_features,
     feature_count_for_version,
     full_accumulators,
     global_relation_counts,
     relation_feature_offset,
+    weak_relation_counts,
+    weak_relation_feature_index,
+    weak_relation_role_counts,
 )
 from chinese_chess.nnue.diagnostics import diagnose_feature_coverage
 from chinese_chess.nnue.training import (
     _zero_gradients,
     accumulate_sample_gradients,
     initialize_relation_features,
+    initialize_weak_relation_features,
 )
 from chinese_chess.position import Position, START_FEN
 from chinese_chess.search import native_search_available, search
@@ -159,6 +167,128 @@ class RelationFeatureTests(unittest.TestCase):
         self.assertEqual(
             global_relation_counts(three_relations),
             (3, 3, 4, 4),
+        )
+
+    def test_weak_relation_counts_cover_all_attackers(self):
+        cases = (
+            (
+                "pawn crossing river",
+                make_position(
+                    (PAWN, (square(4, 5),)),
+                    (PIECES_PER_SIDE + ROOK, (square(4, 6),)),
+                    (PIECES_PER_SIDE + PAWN, (square(3, 5),)),
+                    (PIECES_PER_SIDE + ADVISOR, (square(5, 5),)),
+                ),
+                (1, 0, 1, 1, 0, 0, 0, 1),
+            ),
+            (
+                "advisor attack",
+                make_position(
+                    (ADVISOR, (square(4, 1),)),
+                    (PIECES_PER_SIDE + ROOK, (square(3, 0),)),
+                    (PIECES_PER_SIDE + HORSE, (square(5, 2),)),
+                ),
+                (1, 1, 0, 0, 0, 0, 0, 0),
+            ),
+            (
+                "elephant eye blocker",
+                make_position(
+                    (ELEPHANT, (square(4, 2),)),
+                    (
+                        PIECES_PER_SIDE + ROOK,
+                        (square(2, 0), square(6, 0)),
+                    ),
+                    (PIECES_PER_SIDE + PAWN, (square(3, 1),)),
+                ),
+                (1, 0, 0, 0, 0, 0, 0, 0),
+            ),
+            (
+                "horse leg blockers",
+                make_position(
+                    (HORSE, (square(4, 4),)),
+                    (PAWN, (square(3, 4), square(5, 4))),
+                    (
+                        PIECES_PER_SIDE + ROOK,
+                        (square(2, 3), square(6, 3)),
+                    ),
+                    (PIECES_PER_SIDE + CANNON, (square(3, 6),)),
+                ),
+                (0, 1, 0, 0, 0, 0, 0, 0),
+            ),
+            (
+                "rook nearest target and cannon screen",
+                make_position(
+                    (ROOK, (square(4, 5),)),
+                    (PIECES_PER_SIDE + ROOK, (square(4, 3),)),
+                    (PIECES_PER_SIDE + CANNON, (square(4, 1),)),
+                ),
+                (1, 0, 0, 0, 2, 0, 0, 0),
+            ),
+            (
+                "cannon screen",
+                make_position(
+                    (CANNON, (square(4, 5),)),
+                    (PAWN, (square(4, 4),)),
+                    (PIECES_PER_SIDE + ROOK, (square(4, 3),)),
+                ),
+                (1, 0, 0, 0, 0, 0, 0, 1),
+            ),
+            (
+                "king attacks adjacent targets",
+                make_position(
+                    (KING, (square(4, 0),)),
+                    (
+                        PIECES_PER_SIDE + PAWN,
+                        (square(3, 0), square(5, 0), square(4, 1)),
+                    ),
+                ),
+                (0, 0, 0, 3, 0, 0, 0, 0),
+            ),
+        )
+        for name, position, expected in cases:
+            with self.subTest(case=name):
+                self.assertEqual(weak_relation_counts(position), expected)
+
+    def test_weak_relation_rows_encode_value_groups_and_perspective(self):
+        position = make_position(
+            (PAWN, (square(4, 5),)),
+            (PIECES_PER_SIDE + ROOK, (square(4, 6),)),
+            (PIECES_PER_SIDE + PAWN, (square(3, 5),)),
+            (PIECES_PER_SIDE + ADVISOR, (square(5, 5),)),
+        )
+        counts = weak_relation_counts(position)
+        self.assertEqual(
+            weak_relation_role_counts(counts, RED),
+            (1, 0, 1, 1, 0, 0, 0, 1),
+        )
+        self.assertEqual(
+            active_weak_relation_features(position, RED),
+            (
+                weak_relation_feature_index(RED, 0, 0, 1),
+                weak_relation_feature_index(RED, 0, 2, 1),
+                weak_relation_feature_index(RED, 0, 3, 1),
+                weak_relation_feature_index(RED, 1, 3, 1),
+            ),
+        )
+        self.assertEqual(
+            active_weak_relation_features(position, BLACK),
+            (
+                weak_relation_feature_index(BLACK, 0, 3, 1),
+                weak_relation_feature_index(BLACK, 1, 0, 1),
+                weak_relation_feature_index(BLACK, 1, 2, 1),
+                weak_relation_feature_index(BLACK, 1, 3, 1),
+            ),
+        )
+        self.assertEqual(
+            weak_relation_feature_index(RED, 0, 0, 1),
+            relation_feature_offset()
+            + RELATION_FEATURES_PER_PERSPECTIVE,
+        )
+        self.assertEqual(
+            weak_relation_feature_index(BLACK, 1, 3, 99),
+            relation_feature_offset()
+            + RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE
+            - 1,
         )
 
     def test_relation_rows_encode_perspective_roles_and_nonzero_buckets(self):
@@ -322,6 +452,37 @@ class RelationIncrementalTests(unittest.TestCase):
         np.testing.assert_array_equal(context.accumulators, rebuilt)
 
 
+    def test_weak_relation_context_matches_full_rebuild(self):
+        model = integer_model(
+            42,
+            RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
+        )
+        position = Position.from_fen(START_FEN)
+        context = NNUEEvaluator(model).new_context(position)
+        generator = random.Random(19)
+        stack = []
+        for _ in range(30):
+            move = generator.choice(tuple(position.legal_moves()))
+            undo = position.push(move)
+            context.push(move, undo[1])
+            stack.append(undo)
+            rebuilt = full_accumulators(
+                model.feature_weights,
+                position,
+                model.feature_version,
+            )
+            np.testing.assert_array_equal(context.accumulators, rebuilt)
+        while stack:
+            context.pop()
+            position.pop(stack.pop())
+            rebuilt = full_accumulators(
+                model.feature_weights,
+                position,
+                model.feature_version,
+            )
+            np.testing.assert_array_equal(context.accumulators, rebuilt)
+
+
 class RelationMigrationTests(unittest.TestCase):
     def test_lossless_migration_adds_zero_relation_rows(self):
         positions = (
@@ -413,6 +574,82 @@ class RelationMigrationTests(unittest.TestCase):
             0.0,
         )
 
+    def test_weak_relation_migration_appends_zero_rows_without_changing_score(self):
+        source = integer_model(67, RELATION_FEATURES_PER_PERSPECTIVE)
+        migrated = initialize_weak_relation_features(source)
+        added_rows = (
+            RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE
+            - RELATION_FEATURES_PER_PERSPECTIVE
+        )
+        self.assertEqual(
+            migrated.relation_features,
+            RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
+        )
+        np.testing.assert_array_equal(
+            migrated.feature_weights[:704],
+            source.feature_weights,
+        )
+        self.assertTrue(
+            np.all(migrated.feature_weights[-added_rows:] == 0.0)
+        )
+        position = Position.from_fen(
+            "3k5/9/9/4r4/3pP4/9/9/9/9/4K4 w - - 0 1"
+        )
+        source_accumulators = full_accumulators(
+            source.feature_weights,
+            position,
+            source.feature_version,
+        )
+        migrated_accumulators = full_accumulators(
+            migrated.feature_weights,
+            position,
+            migrated.feature_version,
+        )
+        np.testing.assert_array_equal(
+            migrated_accumulators,
+            source_accumulators,
+        )
+        self.assertEqual(
+            migrated.score(migrated_accumulators, position.side),
+            source.score(source_accumulators, position.side),
+        )
+        sample = TrainingSample(
+            position,
+            1,
+            50,
+            4,
+            100,
+            0,
+            1,
+            2,
+            "opening-a",
+            "game-a",
+        )
+        gradients = _zero_gradients(migrated)
+        accumulate_sample_gradients(migrated, sample, gradients)
+        self.assertGreater(
+            float(
+                np.max(
+                    np.abs(
+                        gradients["feature_weights"][-added_rows:]
+                    )
+                )
+            ),
+            0.0,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "weak-relations.npz"
+            save_model(path, migrated)
+            loaded = load_model(path)
+        self.assertEqual(
+            loaded.relation_features,
+            RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
+        )
+        np.testing.assert_array_equal(
+            loaded.feature_weights,
+            migrated.feature_weights,
+        )
+
     def test_relation_model_round_trip_preserves_layout_metadata(self):
         model = initialize_relation_features(integer_model(
             59,
@@ -445,6 +682,65 @@ class RelationMigrationTests(unittest.TestCase):
     "optional native search extension is not built",
 )
 class NativeRelationTests(unittest.TestCase):
+    def test_native_weak_counts_match_python_along_play(self):
+        from chinese_chess import _search_native
+
+        position = Position.from_fen(START_FEN)
+        generator = random.Random(20261223)
+        for _ in range(120):
+            self.assertEqual(
+                _search_native.weak_relation_counts_native(position),
+                weak_relation_counts(position),
+                position.fen(),
+            )
+            legal = tuple(position.legal_moves())
+            if not legal:
+                break
+            position.push(generator.choice(legal))
+
+    def test_native_weak_relation_evaluation_and_search_match_python(self):
+        from chinese_chess import _search_native
+
+        model = integer_model(
+            63,
+            RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
+        )
+        evaluator = NNUEEvaluator(model)
+        arguments = native_arguments(model)
+        positions = (
+            Position.from_fen(START_FEN),
+            Position.from_fen(
+                "3a1k3/3a5/9/5p3/2R6/9/1N7/6r2/9/3A1K3 "
+                "w - - 0 1"
+            ),
+            Position.from_fen(
+                "3k5/9/9/4r4/3pP4/9/9/9/9/4K4 w - - 0 1"
+            ),
+        )
+        for position in positions:
+            with self.subTest(fen=position.fen()):
+                expected_score = evaluator.new_context(
+                    position
+                ).score_for_side(position)
+                actual_score = _search_native.evaluate_native(
+                    position,
+                    arguments,
+                )
+                self.assertEqual(actual_score, expected_score)
+                expected = search(
+                    Position.from_fen(position.fen()),
+                    2,
+                    evaluator=evaluator,
+                    backend="python",
+                )
+                actual = search(
+                    Position.from_fen(position.fen()),
+                    2,
+                    evaluator=evaluator,
+                    backend="native",
+                )
+                self.assertEqual(actual, expected)
+
     def test_native_relation_evaluation_and_search_match_python(self):
         from chinese_chess import _search_native
 

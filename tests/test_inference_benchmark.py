@@ -1,7 +1,10 @@
 import unittest
 
 from chinese_chess.inference_benchmark import measure_inference_cost
-from chinese_chess.nnue import RELATION_FEATURES_PER_PERSPECTIVE
+from chinese_chess.nnue import (
+    RELATION_FEATURES_PER_PERSPECTIVE,
+    RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
+)
 
 
 class InferenceBenchmarkTests(unittest.TestCase):
@@ -37,6 +40,23 @@ class InferenceBenchmarkTests(unittest.TestCase):
         self.assertEqual(
             cost.relation_features,
             RELATION_FEATURES_PER_PERSPECTIVE,
+        )
+        self.assertGreater(cost.nanoseconds_per_node, 0.0)
+
+    def test_weak_relation_benchmark_uses_extended_block(self):
+        cost = measure_inference_cost(
+            "quiet",
+            iterations=500,
+            repeats=1,
+            warmup_iterations=20,
+            relation_features=(
+                RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE
+            ),
+        )
+
+        self.assertEqual(
+            cost.relation_features,
+            RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
         )
         self.assertGreater(cost.nanoseconds_per_node, 0.0)
 

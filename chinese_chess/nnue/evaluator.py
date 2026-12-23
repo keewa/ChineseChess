@@ -9,6 +9,7 @@ from ..position import Move, Position
 from .features import (
     PERSPECTIVES,
     RELATION_PIECE_TYPES,
+    RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE,
     affected_relation_squares,
     conditioning_values,
     full_accumulators,
@@ -47,7 +48,11 @@ class _NNUEContext:
         self.root_relation_sources = None
         self.relation_counts = None
         self.relation_sources = None
-        if model.relation_features:
+        if (
+            model.relation_features
+            and model.relation_features
+            != RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE
+        ):
             self.root_relation_sources = relation_source_map(position)
             counts = [0, 0, 0, 0]
             for _, contribution in self.root_relation_sources.values():
@@ -117,6 +122,36 @@ class _NNUEContext:
         )
 
     def push(self, move: Move, captured: Optional[int]) -> None:
+        if (
+            self.model.relation_features
+            == RELATION_WITH_WEAK_FEATURES_PER_PERSPECTIVE
+        ):
+            old_mirrored = self.mirrored
+            snapshot = self.accumulators.copy()
+            self.mirrored = tuple(
+                perspective_is_mirrored(
+                    self.position,
+                    perspective,
+                    self.feature_version,
+                )
+                for perspective in PERSPECTIVES
+            )
+            self.accumulators[...] = full_accumulators(
+                self.model.feature_weights,
+                self.position,
+                self.feature_version,
+            )
+            self.history.append(
+                (
+                    move,
+                    captured,
+                    snapshot,
+                    old_mirrored,
+                    None,
+                    None,
+                )
+            )
+            return
         old_mirrored = self.mirrored
         new_mirrored = tuple(
             perspective_is_mirrored(
