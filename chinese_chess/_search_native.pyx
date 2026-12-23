@@ -129,6 +129,8 @@ cdef enum:
     OCC_MASK = OCC_SIZE - 1
     TT_SIZE = 1 << 18
     TT_MASK = TT_SIZE - 1
+    COUNTERMOVE_SIZE = 1 << 14
+    COUNTERMOVE_SHIFT = 18
     MATE_SCORE = 1_000_000
     INFINITY = 2_000_000
     MAX_HISTORY_SCORE = 10_000
@@ -137,6 +139,7 @@ cdef enum:
     CAPTURE_BONUS = 1_000_000
     KILLER_BONUS_0 = 900_000
     KILLER_BONUS_1 = 800_000
+    COUNTERMOVE_BONUS = 700_000
     MAX_QUIESCENCE_PLY = 8
     NULL_MOVE_MIN_DEPTH = 4
     NULL_MOVE_REDUCTION = 2
@@ -290,6 +293,7 @@ ctypedef struct Search:
     RuleState rule
     NNUEState nnue
     int64_t nodes
+    int64_t evaluations
     int64_t node_limit
     double deadline
     PyObject* stop_callback
@@ -300,6 +304,8 @@ ctypedef struct Search:
     int32_t overflow
     int32_t history_scores[PIECE_TYPE_COUNT * SQUARE_COUNT]
     int32_t killers[MAX_PLY][2]
+    uint32_t countermove_keys[COUNTERMOVE_SIZE]
+    int32_t countermove_moves[COUNTERMOVE_SIZE]
     uint64_t cycle_path[MAX_PLY]
     int32_t pv[MAX_PLY][MAX_PLY]
     int16_t pv_len[MAX_PLY]
@@ -2751,6 +2757,7 @@ cdef inline int32_t move_score(
     int ply,
     int32_t root_best,
     int32_t tt_move,
+    int32_t countermove,
 ) noexcept nogil:
     cdef int to_square = move_to(move)
     cdef int captured = search.board.square_piece[to_square]
@@ -2769,9 +2776,43 @@ cdef inline int32_t move_score(
         return KILLER_BONUS_0
     if move == search.killers[ply][1]:
         return KILLER_BONUS_1
+    if move == countermove:
+        return COUNTERMOVE_BONUS
     return search.history_scores[
         piece * SQUARE_COUNT + to_square
     ]
+
+
+cdef inline int32_t countermove_lookup(
+    Search* search,
+    int32_t previous_move,
+) noexcept nogil:
+    cdef uint32_t slot
+    if previous_move == NO_MOVE:
+        return NO_MOVE
+    slot = (
+        <uint32_t>previous_move * <uint32_t>2654435761
+    ) >> COUNTERMOVE_SHIFT
+    if search.countermove_keys[slot] != <uint32_t>previous_move + 1:
+        return NO_MOVE
+    return search.countermove_moves[slot]
+
+
+cdef void countermove_record(
+    Search* search,
+    int32_t previous_move,
+    int32_t move,
+) noexcept nogil:
+    cdef uint32_t slot
+    if previous_move == NO_MOVE or move == NO_MOVE:
+        return
+    if search.board.square_piece[move_to(move)] >= 0:
+        return
+    slot = (
+        <uint32_t>previous_move * <uint32_t>2654435761
+    ) >> COUNTERMOVE_SHIFT
+    search.countermove_keys[slot] = <uint32_t>previous_move + 1
+    search.countermove_moves[slot] = move
 
 
 cdef int order_moves(
@@ -2781,8 +2822,10 @@ cdef int order_moves(
     int ply,
     int32_t root_best,
     int32_t tt_move,
+    int32_t previous_move,
 ) noexcept nogil:
     cdef int32_t scores[MAX_MOVES]
+    cdef int32_t countermove = countermove_lookup(search, previous_move)
     cdef int32_t move
     cdef int32_t score
     cdef int32_t temp_move
@@ -2796,6 +2839,7 @@ cdef int order_moves(
             ply,
             root_best,
             tt_move,
+            countermove,
         )
     for index in range(1, count):
         move = moves[index]
@@ -2984,6 +3028,7 @@ cdef int32_t quiescence(
     clear_pv(search, ply)
     in_check = is_in_check(&search.board, search.board.side)
     if quiescence_ply >= MAX_QUIESCENCE_PLY and not in_check:
+        search.evaluations += 1
         return evaluate_board(&search.board)
     next_cycle_len = cycle_len
     if quiescence_ply >= MAX_QUIESCENCE_PLY:
@@ -2995,6 +3040,7 @@ cdef int32_t quiescence(
 
     best_score = -INFINITY
     if not in_check:
+        search.evaluations += 1
         best_score = evaluate_board(&search.board)
         if best_score >= beta:
             return best_score
@@ -3005,7 +3051,15 @@ cdef int32_t quiescence(
         move_count = generate_moves(search, moves, False)
     if search.overflow:
         return 0
-    order_moves(search, moves, move_count, ply, NO_MOVE, NO_MOVE)
+    order_moves(
+        search,
+        moves,
+        move_count,
+        ply,
+        NO_MOVE,
+        NO_MOVE,
+        NO_MOVE,
+    )
     moving_color = search.board.side
     enemy_king_square = king_square(&search.board, moving_color ^ 1)
     for index in range(move_count):
@@ -3056,6 +3110,7 @@ cdef int32_t negamax(
     int in_check,
     int recapture_square,
     bint previous_was_null,
+    int32_t previous_move,
 ) noexcept nogil:
     cdef int32_t moves[MAX_MOVES]
     cdef int move_count
@@ -3146,6 +3201,7 @@ cdef int32_t negamax(
             0,
             NO_SQUARE,
             True,
+            NO_MOVE,
         )
         history_pop(search)
         unmake_null(&search.board, &undo)
@@ -3170,7 +3226,15 @@ cdef int32_t negamax(
     else:
         node_in_check = in_check
     node_rule_critical = rule_critical(search)
-    order_moves(search, moves, move_count, ply, root_best, tt_move)
+    order_moves(
+        search,
+        moves,
+        move_count,
+        ply,
+        root_best,
+        tt_move,
+        previous_move,
+    )
 
     best_score = -INFINITY
     best_move = NO_MOVE
@@ -3238,6 +3302,7 @@ cdef int32_t negamax(
                 gives_check,
                 child_recapture,
                 False,
+                move,
             )
             score = -child_score
             if search.stopped or search.overflow:
@@ -3256,6 +3321,7 @@ cdef int32_t negamax(
                     gives_check,
                     child_recapture,
                     False,
+                    move,
                 )
                 score = -child_score
         elif first_legal_move:
@@ -3270,6 +3336,7 @@ cdef int32_t negamax(
                 gives_check,
                 child_recapture,
                 False,
+                move,
             )
             score = -child_score
         else:
@@ -3284,6 +3351,7 @@ cdef int32_t negamax(
                 gives_check,
                 child_recapture,
                 False,
+                move,
             )
             score = -child_score
             if search.stopped or search.overflow:
@@ -3302,6 +3370,7 @@ cdef int32_t negamax(
                     gives_check,
                     child_recapture,
                     False,
+                    move,
                 )
                 score = -child_score
 
@@ -3319,6 +3388,7 @@ cdef int32_t negamax(
             alpha = score
         if alpha >= beta:
             record_cutoff(search, move, depth, ply)
+            countermove_record(search, previous_move, move)
             break
 
     if not legal_move_found:
@@ -3469,6 +3539,7 @@ def search_native(
             return (None, -MATE_SCORE, 0, 0, (), ())
         _initialize_rule_state(search, &search.board, rule_history)
 
+        search.evaluations += 1
         last_score = evaluate_board(&search.board)
         completed_depth = 0
         for depth in range(1, max_depth + 1):
@@ -3499,6 +3570,7 @@ def search_native(
                     -1,
                     NO_SQUARE,
                     False,
+                    NO_MOVE,
                 )
             if search.callback_error:
                 raise RuntimeError("native search stop callback failed")
@@ -3565,6 +3637,7 @@ def search_native(
                 {
                     "orientation_flips": int(search.nnue.flips),
                     "accumulator_refreshes": int(search.nnue.refreshes),
+                    "evaluations": int(search.evaluations),
                 },
             )
         return result

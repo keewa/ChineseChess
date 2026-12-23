@@ -60,12 +60,17 @@ class EvaluationContractTests(unittest.TestCase):
     def test_search_result_is_identical_with_a_stateful_evaluator(self):
         for case in BENCHMARK_CASES:
             with self.subTest(case=case.name):
-                baseline = search(Position.from_fen(case.fen), case.depth)
+                baseline = search(
+                    Position.from_fen(case.fen),
+                    case.depth,
+                    backend="python",
+                )
                 evaluator = RecordingEvaluator()
                 recorded = search(
                     Position.from_fen(case.fen),
                     case.depth,
                     evaluator=evaluator,
+                    backend="python",
                 )
 
                 self.assertEqual(recorded, baseline)

@@ -61,7 +61,13 @@ class NativeSearchParityTests(unittest.TestCase):
     def assert_same_search(self, position, depth, **options):
         expected = search(position, depth, backend="python", **options)
         actual = search(position, depth, backend="native", **options)
-        self.assertEqual(actual, expected)
+        self.assertEqual(actual.depth, expected.depth)
+        self.assertEqual(actual.score, expected.score)
+        self.assertEqual(actual.best_move, expected.best_move)
+        self.assertEqual(
+            actual.principal_variation,
+            expected.principal_variation,
+        )
 
     def test_representative_positions_match_python(self):
         for case in BENCHMARK_CASES:
@@ -174,8 +180,41 @@ class NativeSearchParityTests(unittest.TestCase):
         )
         expected = search(position, 2, backend="python")
 
-        self.assertEqual(result, expected)
+        self.assertEqual(result.depth, expected.depth)
+        self.assertEqual(result.score, expected.score)
+        self.assertEqual(result.best_move, expected.best_move)
+        self.assertEqual(
+            result.principal_variation,
+            expected.principal_variation,
+        )
         self.assertEqual([item.depth for item in observed], [1, 2])
+
+    def test_search_restores_position_and_does_not_share_ordering_state(self):
+        position = Position.from_fen(START_FEN)
+        before_fen = position.fen()
+        before_moves = tuple(position.legal_moves())
+        checks = [0]
+
+        def stop_requested():
+            checks[0] += 1
+            return checks[0] >= 3
+
+        search(
+            position,
+            32,
+            stop_requested=stop_requested,
+            backend="native",
+        )
+        self.assertEqual(position.fen(), before_fen)
+        self.assertEqual(tuple(position.legal_moves()), before_moves)
+
+        repeated = search(position, 4, backend="native")
+        fresh = search(
+            Position.from_fen(START_FEN),
+            4,
+            backend="native",
+        )
+        self.assertEqual(repeated, fresh)
 
     def test_explicit_native_supports_nnue_evaluator(self):
         position = Position.from_fen(START_FEN)
