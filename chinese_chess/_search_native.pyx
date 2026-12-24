@@ -28,6 +28,9 @@ cdef extern from *:
     static inline int cc_popcount64(uint64_t value) {
         return (int)__popcnt64(value);
     }
+    static inline uint64_t cc_read_cycles(void) {
+        return __rdtsc();
+    }
     #else
     static inline int cc_ctz64(uint64_t value) {
         return __builtin_ctzll(value);
@@ -38,11 +41,18 @@ cdef extern from *:
     static inline int cc_popcount64(uint64_t value) {
         return __builtin_popcountll(value);
     }
+    static inline uint64_t cc_read_cycles(void) {
+        unsigned int low;
+        unsigned int high;
+        __asm__ volatile("rdtsc" : "=a"(low), "=d"(high));
+        return ((uint64_t)high << 32) | low;
+    }
     #endif
     """
     int cc_ctz64(uint64_t value) noexcept nogil
     int cc_msb64(uint64_t value) noexcept nogil
     int cc_popcount64(uint64_t value) noexcept nogil
+    uint64_t cc_read_cycles() noexcept nogil
 
 
 cdef extern from "Python.h":
@@ -245,6 +255,13 @@ ctypedef struct Board:
     int32_t fullmove_number
     int8_t side
     NNUEState* nnue
+    bint profiled
+    uint64_t prof_make_cycles
+    uint64_t prof_unmake_cycles
+    uint64_t prof_check_cycles
+    uint64_t prof_evaluate_cycles
+    uint64_t prof_forward_cycles
+    uint64_t prof_relation_cycles
 
 
 ctypedef struct Undo:
@@ -318,6 +335,17 @@ ctypedef struct Search:
     uint16_t* tt_age
     uint32_t tt_mask
     uint16_t tt_generation
+    bint profiled
+    uint64_t prof_generation_cycles
+    uint64_t prof_ordering_cycles
+    uint64_t prof_tt_probe_cycles
+    uint64_t prof_tt_store_cycles
+    uint64_t prof_quiescence_cycles
+    int64_t prof_quiescence_nodes
+    int64_t prof_generation_calls
+    int64_t prof_capture_generation_calls
+    int64_t prof_generated_moves
+    int64_t prof_generated_capture_moves
 
 
 cdef class NativeTranspositionTable:
@@ -1185,7 +1213,7 @@ cdef inline int king_square(Board* board, int color) noexcept nogil:
     return cc_msb64(board.pieces[color * PIECES_PER_SIDE + KING][0])
 
 
-cdef inline int is_in_check(Board* board, int color) noexcept nogil:
+cdef inline int _is_in_check_impl(Board* board, int color) noexcept nogil:
     cdef int king = king_square(board, color)
     cdef int enemy_king = king_square(board, color ^ 1)
     cdef int king_row = king // BOARD_WIDTH
@@ -1216,6 +1244,17 @@ cdef inline int is_in_check(Board* board, int color) noexcept nogil:
         == enemy_king
         else 0
     )
+
+
+cdef inline int is_in_check(Board* board, int color) noexcept nogil:
+    cdef uint64_t started = 0
+    cdef int result
+    if not board.profiled:
+        return _is_in_check_impl(board, color)
+    started = cc_read_cycles()
+    result = _is_in_check_impl(board, color)
+    board.prof_check_cycles += cc_read_cycles() - started
+    return result
 
 
 cdef inline void append_move(
@@ -1264,7 +1303,7 @@ cdef inline void append_move_bits(
             append_move(search, moves, count, piece, source, target)
 
 
-cdef int generate_moves(
+cdef int _generate_moves_impl(
     Search* search,
     int32_t* moves,
     bint captures_only,
@@ -1476,6 +1515,26 @@ cdef int generate_moves(
                         second,
                     )
 
+    return count
+
+
+cdef int generate_moves(
+    Search* search,
+    int32_t* moves,
+    bint captures_only,
+) noexcept nogil:
+    cdef uint64_t started = 0
+    cdef int count
+    if not search.profiled:
+        return _generate_moves_impl(search, moves, captures_only)
+    started = cc_read_cycles()
+    count = _generate_moves_impl(search, moves, captures_only)
+    search.prof_generation_cycles += cc_read_cycles() - started
+    search.prof_generation_calls += 1
+    search.prof_generated_moves += count
+    if captures_only:
+        search.prof_capture_generation_calls += 1
+        search.prof_generated_capture_moves += count
     return count
 
 
@@ -2401,7 +2460,7 @@ cdef inline void nnue_add_relation_projection_row(
         nnue.hidden1[output_index] += projection[output_index]
 
 
-cdef void nnue_add_relation_hidden(
+cdef void _nnue_add_relation_hidden_impl(
     NNUEState* nnue,
     Board* board,
     int side,
@@ -2481,6 +2540,20 @@ cdef void nnue_add_relation_hidden(
                 )
 
 
+cdef void nnue_add_relation_hidden(
+    NNUEState* nnue,
+    Board* board,
+    int side,
+) noexcept nogil:
+    cdef uint64_t started = 0
+    if not board.profiled:
+        _nnue_add_relation_hidden_impl(nnue, board, side)
+        return
+    started = cc_read_cycles()
+    _nnue_add_relation_hidden_impl(nnue, board, side)
+    board.prof_relation_cycles += cc_read_cycles() - started
+
+
 cdef inline void nnue_add_piece(
     NNUEState* nnue,
     int piece,
@@ -2545,7 +2618,7 @@ cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
                 mask &= mask - 1
 
 
-cdef float nnue_forward(
+cdef float _nnue_forward_impl(
     NNUEState* nnue,
     Board* board,
     int side,
@@ -2597,6 +2670,21 @@ cdef float nnue_forward(
     for index in range(hidden2_width):
         total += nnue.hidden2[index] * nnue.output_weights[index]
     return total
+
+
+cdef float nnue_forward(
+    NNUEState* nnue,
+    Board* board,
+    int side,
+) noexcept nogil:
+    cdef uint64_t started = 0
+    cdef float result
+    if not board.profiled:
+        return _nnue_forward_impl(nnue, board, side)
+    started = cc_read_cycles()
+    result = _nnue_forward_impl(nnue, board, side)
+    board.prof_forward_cycles += cc_read_cycles() - started
+    return result
 
 
 cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
@@ -2709,7 +2797,7 @@ cdef void nnue_configure(NNUEState* nnue, object nnue_model) except *:
                     ] = total
 
 
-cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogil:
+cdef inline void _make_move_impl(Board* board, int32_t move, Undo* undo) noexcept nogil:
     cdef int piece = move_piece(move)
     cdef int from_square = move_from(move)
     cdef int to_square = move_to(move)
@@ -2779,7 +2867,17 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
         board.nnue.refreshes += 1
 
 
-cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
+cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogil:
+    cdef uint64_t started = 0
+    if not board.profiled:
+        _make_move_impl(board, move, undo)
+        return
+    started = cc_read_cycles()
+    _make_move_impl(board, move, undo)
+    board.prof_make_cycles += cc_read_cycles() - started
+
+
+cdef inline void _unmake_move_impl(Board* board, Undo* undo) noexcept nogil:
     cdef int piece = move_piece(undo.move)
     cdef int from_square = move_from(undo.move)
     cdef int to_square = move_to(undo.move)
@@ -2810,6 +2908,16 @@ cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
     if board.nnue != NULL and undo.nnue_flip:
         nnue_refresh(board.nnue, board)
         board.nnue.refreshes += 1
+
+
+cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
+    cdef uint64_t started = 0
+    if not board.profiled:
+        _unmake_move_impl(board, undo)
+        return
+    started = cc_read_cycles()
+    _unmake_move_impl(board, undo)
+    board.prof_unmake_cycles += cc_read_cycles() - started
 
 
 cdef inline void make_null(Board* board, Undo* undo) noexcept nogil:
@@ -2878,7 +2986,7 @@ cdef inline int _rook_open_directions(Board* board, int color) noexcept nogil:
     return total
 
 
-cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
+cdef inline int32_t _evaluate_board_impl(Board* board) noexcept nogil:
     cdef int piece
     cdef int word
     cdef int square_index
@@ -2934,6 +3042,17 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
     return -total
 
 
+cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
+    cdef uint64_t started = 0
+    cdef int32_t result
+    if not board.profiled:
+        return _evaluate_board_impl(board)
+    started = cc_read_cycles()
+    result = _evaluate_board_impl(board)
+    board.prof_evaluate_cycles += cc_read_cycles() - started
+    return result
+
+
 cdef inline int32_t score_from_table(int32_t score, int ply) noexcept nogil:
     if score >= MATE_DISTANCE_THRESHOLD:
         return score - ply
@@ -2950,7 +3069,7 @@ cdef inline int32_t score_to_table(int32_t score, int ply) noexcept nogil:
     return score
 
 
-cdef inline bint tt_probe(Search* search, uint64_t key, TTEntry* entry) noexcept nogil:
+cdef inline bint _tt_probe_impl(Search* search, uint64_t key, TTEntry* entry) noexcept nogil:
     cdef int index
     cdef uint8_t meta
     if rule_critical(search):
@@ -2971,7 +3090,22 @@ cdef inline bint tt_probe(Search* search, uint64_t key, TTEntry* entry) noexcept
     return True
 
 
-cdef inline void tt_store(
+cdef inline bint tt_probe(
+    Search* search,
+    uint64_t key,
+    TTEntry* entry,
+) noexcept nogil:
+    cdef uint64_t started = 0
+    cdef bint result
+    if not search.profiled:
+        return _tt_probe_impl(search, key, entry)
+    started = cc_read_cycles()
+    result = _tt_probe_impl(search, key, entry)
+    search.prof_tt_probe_cycles += cc_read_cycles() - started
+    return result
+
+
+cdef inline void _tt_store_impl(
     Search* search,
     int32_t depth,
     int32_t score,
@@ -3025,6 +3159,43 @@ cdef inline void tt_store(
     )
 
 
+cdef inline void tt_store(
+    Search* search,
+    int32_t depth,
+    int32_t score,
+    int32_t bound,
+    int32_t best_move,
+    int ply,
+    int extensions_left,
+    int recapture_square,
+) noexcept nogil:
+    cdef uint64_t started = 0
+    if not search.profiled:
+        _tt_store_impl(
+            search,
+            depth,
+            score,
+            bound,
+            best_move,
+            ply,
+            extensions_left,
+            recapture_square,
+        )
+        return
+    started = cc_read_cycles()
+    _tt_store_impl(
+        search,
+        depth,
+        score,
+        bound,
+        best_move,
+        ply,
+        extensions_left,
+        recapture_square,
+    )
+    search.prof_tt_store_cycles += cc_read_cycles() - started
+
+
 cdef inline int32_t move_score(
     Search* search,
     int32_t move,
@@ -3054,7 +3225,7 @@ cdef inline int32_t move_score(
     ]
 
 
-cdef int order_moves(
+cdef int _order_moves_impl(
     Search* search,
     int32_t* moves,
     int count,
@@ -3088,6 +3259,31 @@ cdef int order_moves(
         moves[current] = move
         scores[current] = score
     return count
+
+
+cdef int order_moves(
+    Search* search,
+    int32_t* moves,
+    int count,
+    int ply,
+    int32_t root_best,
+    int32_t tt_move,
+) noexcept nogil:
+    cdef uint64_t started = 0
+    cdef int result
+    if not search.profiled:
+        return _order_moves_impl(search, moves, count, ply, root_best, tt_move)
+    started = cc_read_cycles()
+    result = _order_moves_impl(
+        search,
+        moves,
+        count,
+        ply,
+        root_best,
+        tt_move,
+    )
+    search.prof_ordering_cycles += cc_read_cycles() - started
+    return result
 
 
 cdef void record_cutoff(
@@ -3259,6 +3455,8 @@ cdef int32_t quiescence(
         search.overflow = 1
         return 0
     search.nodes += 1
+    if search.profiled:
+        search.prof_quiescence_nodes += 1
     if not check_stop_nogil(search):
         return 0
     clear_pv(search, ply)
@@ -3366,6 +3564,7 @@ cdef int32_t negamax(
     cdef Undo undo
     cdef int32_t rule_score
     cdef bint node_rule_critical
+    cdef uint64_t q_started = 0
 
     if ply >= MAX_PLY:
         search.overflow = 1
@@ -3378,6 +3577,11 @@ cdef int32_t negamax(
     if rule_score != INFINITY + 1:
         return rule_score
     if depth == 0:
+        if search.profiled:
+            q_started = cc_read_cycles()
+            score = quiescence(search, alpha, beta, ply, 0, 0)
+            search.prof_quiescence_cycles += cc_read_cycles() - q_started
+            return score
         return quiescence(search, alpha, beta, ply, 0, 0)
 
     original_alpha = alpha
@@ -3668,6 +3872,7 @@ def search_native(
     object nnue_model=None,
     object mate_policy="shortest",
     object profile_nnue=False,
+    object profile_performance=False,
     object transposition_table=None,
     object transposition_size_log=None,
 ):
@@ -3689,6 +3894,9 @@ def search_native(
     cdef object pv
     cdef object last_variation = ()
     cdef object iterations = []
+    cdef object profile_stats = None
+    cdef uint64_t total_started = 0
+    cdef uint64_t total_cycles = 0
 
     if mate_policy not in ("first", "shortest"):
         raise ValueError("unknown mate policy: {}".format(mate_policy))
@@ -3736,6 +3944,10 @@ def search_native(
             nnue_refresh(&search.nnue, &search.board)
             search.nnue.flips = 0
             search.nnue.refreshes = 0
+        search.profiled = profile_performance
+        search.board.profiled = profile_performance
+        if profile_performance:
+            total_started = cc_read_cycles()
         search.node_limit = <int64_t>node_limit if node_limit is not None else -1
         search.has_deadline = deadline is not None
         search.deadline = <double>deadline if deadline is not None else 0.0
@@ -3855,8 +4067,36 @@ def search_native(
             pv,
             tuple(iterations),
         )
+        if profile_performance:
+            total_cycles = cc_read_cycles() - total_started
+            profile_stats = {
+                "total_cycles": int(total_cycles),
+                "nodes": int(search.nodes),
+                "quiescence_nodes": int(search.prof_quiescence_nodes),
+                "make_cycles": int(search.board.prof_make_cycles),
+                "unmake_cycles": int(search.board.prof_unmake_cycles),
+                "check_cycles": int(search.board.prof_check_cycles),
+                "evaluate_cycles": int(search.board.prof_evaluate_cycles),
+                "forward_cycles": int(search.board.prof_forward_cycles),
+                "relation_cycles": int(search.board.prof_relation_cycles),
+                "generation_cycles": int(search.prof_generation_cycles),
+                "generation_calls": int(search.prof_generation_calls),
+                "capture_generation_calls": int(
+                    search.prof_capture_generation_calls
+                ),
+                "generated_moves": int(search.prof_generated_moves),
+                "generated_capture_moves": int(
+                    search.prof_generated_capture_moves
+                ),
+                "ordering_cycles": int(search.prof_ordering_cycles),
+                "tt_probe_cycles": int(search.prof_tt_probe_cycles),
+                "tt_store_cycles": int(search.prof_tt_store_cycles),
+                "quiescence_cycles": int(search.prof_quiescence_cycles),
+            }
         if profile_nnue:
-            return result + (
+            if profile_stats is None:
+                profile_stats = {}
+            profile_stats.update(
                 {
                     "orientation_flips": int(search.nnue.flips),
                     "accumulator_refreshes": int(search.nnue.refreshes),
@@ -3865,8 +4105,10 @@ def search_native(
                     "transposition_generation": int(
                         table.current_generation
                     ),
-                },
+                }
             )
+        if profile_stats is not None:
+            return result + (profile_stats,)
         return result
     finally:
         free(search.nnue.accumulators)

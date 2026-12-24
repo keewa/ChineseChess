@@ -387,6 +387,31 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
             raw[6]["orientation_flips"],
         )
 
+    def test_native_search_can_report_performance_cycles_without_changing_result(self):
+        from chinese_chess import _search_native
+
+        position = Position.from_fen(START_FEN)
+        plain = _search_native.search_native(
+            position,
+            3,
+            transposition_table=_search_native.NativeTranspositionTable(18),
+        )
+        profiled = _search_native.search_native(
+            position,
+            3,
+            profile_performance=True,
+            transposition_table=_search_native.NativeTranspositionTable(18),
+        )
+
+        self.assertEqual(profiled[:6], plain)
+        self.assertEqual(len(plain), 6)
+        self.assertEqual(len(profiled), 7)
+        stats = profiled[6]
+        self.assertGreater(stats["total_cycles"], 0)
+        self.assertEqual(stats["nodes"], plain[3])
+        self.assertGreater(stats["generation_calls"], 0)
+        self.assertGreater(stats["quiescence_nodes"], 0)
+
     def test_transposition_table_is_reused_until_explicitly_cleared(self):
         from chinese_chess import _search_native
 
