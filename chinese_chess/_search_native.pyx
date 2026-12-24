@@ -187,12 +187,16 @@ cdef uint8_t HORSE_LEG[2][SQUARE_COUNT][4]
 cdef uint8_t ELEPHANT_ATTACKER_COUNT[2][SQUARE_COUNT]
 cdef uint8_t ELEPHANT_ATTACKER_SOURCE[2][SQUARE_COUNT][4]
 cdef uint8_t ELEPHANT_ATTACKER_BLOCKER[2][SQUARE_COUNT][4]
+cdef uint64_t ELEPHANT_ATTACKER_MASK[2][SQUARE_COUNT][2]
 cdef uint8_t HORSE_ATTACKER_COUNT[2][SQUARE_COUNT]
 cdef uint8_t HORSE_ATTACKER_SOURCE[2][SQUARE_COUNT][8]
 cdef uint8_t HORSE_ATTACKER_BLOCKER[2][SQUARE_COUNT][8]
+cdef uint64_t HORSE_ATTACKER_MASK[2][SQUARE_COUNT][2]
 cdef uint8_t RAY_COUNT[SQUARE_COUNT][4]
 cdef uint8_t RAY_SQUARE[SQUARE_COUNT][4][9]
 cdef uint64_t RAY_MASK[SQUARE_COUNT][4][2]
+cdef uint64_t RAY_PREFIX_MASK[SQUARE_COUNT][4][BOARD_HEIGHT + 1][2]
+cdef uint8_t RAY_SQUARE_INDEX[SQUARE_COUNT][4][SQUARE_COUNT]
 cdef uint64_t HORSE_RELATION_SOURCES[SQUARE_COUNT][2]
 cdef uint8_t HORSE_LEG_COUNT[SQUARE_COUNT]
 cdef uint8_t HORSE_LEG_SQUARE[SQUARE_COUNT][4]
@@ -448,6 +452,8 @@ def _initialize_tables():
     cdef bint found
     cdef object item
     cdef object mask_value
+    cdef uint64_t prefix_low
+    cdef uint64_t prefix_high
 
     from . import evaluation as evaluation_module
     from . import layout as layout_module
@@ -514,6 +520,9 @@ def _initialize_tables():
                 item = entries[entry]
                 ELEPHANT_ATTACKER_SOURCE[color][source][entry] = item.target
                 ELEPHANT_ATTACKER_BLOCKER[color][source][entry] = item.blocker
+                ELEPHANT_ATTACKER_MASK[color][source][
+                    item.target >> 6
+                ] |= <uint64_t>1 << (item.target & 63)
 
             entries = layout_module.HORSE_ATTACKERS[color][source]
             HORSE_ATTACKER_COUNT[color][source] = len(entries)
@@ -521,20 +530,36 @@ def _initialize_tables():
                 item = entries[entry]
                 HORSE_ATTACKER_SOURCE[color][source][entry] = item.target
                 HORSE_ATTACKER_BLOCKER[color][source][entry] = item.blocker
+                HORSE_ATTACKER_MASK[color][source][
+                    item.target >> 6
+                ] |= <uint64_t>1 << (item.target & 63)
 
     for source in range(SQUARE_COUNT):
         rays = layout_module.RAYS[source]
         for direction in range(4):
             RAY_MASK[source][direction][0] = 0
             RAY_MASK[source][direction][1] = 0
+            RAY_PREFIX_MASK[source][direction][0][0] = 0
+            RAY_PREFIX_MASK[source][direction][0][1] = 0
+            prefix_low = 0
+            prefix_high = 0
             ray = rays[direction]
             RAY_COUNT[source][direction] = len(ray)
             for ray_index in range(len(ray)):
                 square_index = int(ray[ray_index])
                 RAY_SQUARE[source][direction][ray_index] = square_index
+                RAY_SQUARE_INDEX[source][direction][
+                    square_index
+                ] = ray_index + 1
                 RAY_MASK[source][direction][square_index >> 6] |= (
                     <uint64_t>1 << (square_index & 63)
                 )
+                if square_index < 64:
+                    prefix_low |= <uint64_t>1 << square_index
+                else:
+                    prefix_high |= <uint64_t>1 << (square_index - 64)
+                RAY_PREFIX_MASK[source][direction][ray_index + 1][0] = prefix_low
+                RAY_PREFIX_MASK[source][direction][ray_index + 1][1] = prefix_high
 
         HORSE_LEG_COUNT[source] = 0
         for direction in range(4):
@@ -1048,14 +1073,36 @@ cdef bint board_matches_key(Board* board, object key) except *:
     return True
 
 
+cdef inline int ray_nearest_square(
+    uint64_t low,
+    uint64_t high,
+    bint high_first,
+) noexcept nogil:
+    if high_first:
+        if high:
+            return 64 + cc_msb64(high)
+        if low:
+            return cc_msb64(low)
+        return -1
+    if low:
+        return cc_ctz64(low)
+    if high:
+        return 64 + cc_ctz64(high)
+    return -1
+
+
 cdef inline int is_attacked(Board* board, int target, int by_color) noexcept nogil:
     cdef int base = by_color * PIECES_PER_SIDE
     cdef int index
     cdef int source
     cdef int blocker
     cdef int direction
-    cdef int first_blocker
-    cdef int square
+    cdef int first
+    cdef int second
+    cdef uint64_t occupancy_low
+    cdef uint64_t occupancy_high
+    cdef uint64_t ray_low
+    cdef uint64_t ray_high
     if (
         PAWN_ATTACKERS[by_color][target][0] & board.pieces[base + PAWN][0]
         or PAWN_ATTACKERS[by_color][target][1] & board.pieces[base + PAWN][1]
@@ -1071,36 +1118,63 @@ cdef inline int is_attacked(Board* board, int target, int by_color) noexcept nog
         or ADVISOR_ATTACKERS[by_color][target][1] & board.pieces[base + ADVISOR][1]
     ):
         return 1
-    for index in range(ELEPHANT_ATTACKER_COUNT[by_color][target]):
-        source = ELEPHANT_ATTACKER_SOURCE[by_color][target][index]
-        blocker = ELEPHANT_ATTACKER_BLOCKER[by_color][target][index]
-        if (
-            board.square_piece[source] == base + ELEPHANT
-            and board.square_piece[blocker] < 0
-        ):
-            return 1
-    for index in range(HORSE_ATTACKER_COUNT[by_color][target]):
-        source = HORSE_ATTACKER_SOURCE[by_color][target][index]
-        blocker = HORSE_ATTACKER_BLOCKER[by_color][target][index]
-        if (
-            board.square_piece[source] == base + HORSE
-            and board.square_piece[blocker] < 0
-        ):
-            return 1
-    for direction in range(4):
-        first_blocker = -1
-        for index in range(RAY_COUNT[target][direction]):
-            square = RAY_SQUARE[target][direction][index]
-            if board.square_piece[square] < 0:
-                continue
-            if first_blocker < 0:
-                if board.square_piece[square] == base + ROOK:
-                    return 1
-                first_blocker = 1
-                continue
-            if board.square_piece[square] == base + CANNON:
+    if (
+        ELEPHANT_ATTACKER_MASK[by_color][target][0]
+        & board.pieces[base + ELEPHANT][0]
+        or ELEPHANT_ATTACKER_MASK[by_color][target][1]
+        & board.pieces[base + ELEPHANT][1]
+    ):
+        for index in range(ELEPHANT_ATTACKER_COUNT[by_color][target]):
+            source = ELEPHANT_ATTACKER_SOURCE[by_color][target][index]
+            blocker = ELEPHANT_ATTACKER_BLOCKER[by_color][target][index]
+            if (
+                board.square_piece[source] == base + ELEPHANT
+                and board.square_piece[blocker] < 0
+            ):
                 return 1
-            break
+    if (
+        HORSE_ATTACKER_MASK[by_color][target][0]
+        & board.pieces[base + HORSE][0]
+        or HORSE_ATTACKER_MASK[by_color][target][1]
+        & board.pieces[base + HORSE][1]
+    ):
+        for index in range(HORSE_ATTACKER_COUNT[by_color][target]):
+            source = HORSE_ATTACKER_SOURCE[by_color][target][index]
+            blocker = HORSE_ATTACKER_BLOCKER[by_color][target][index]
+            if (
+                board.square_piece[source] == base + HORSE
+                and board.square_piece[blocker] < 0
+            ):
+                return 1
+    occupancy_low = (
+        board.color_mask[RED][0] | board.color_mask[BLACK][0]
+    )
+    occupancy_high = (
+        board.color_mask[RED][1] | board.color_mask[BLACK][1]
+    )
+    for direction in range(4):
+        ray_low = occupancy_low & RAY_MASK[target][direction][0]
+        ray_high = occupancy_high & RAY_MASK[target][direction][1]
+        first = ray_nearest_square(
+            ray_low,
+            ray_high,
+            direction == 0 or direction == 2,
+        )
+        if first < 0:
+            continue
+        if board.square_piece[first] == base + ROOK:
+            return 1
+        if first < 64:
+            ray_low &= ~(<uint64_t>1 << first)
+        else:
+            ray_high &= ~(<uint64_t>1 << (first - 64))
+        second = ray_nearest_square(
+            ray_low,
+            ray_high,
+            direction == 0 or direction == 2,
+        )
+        if second >= 0 and board.square_piece[second] == base + CANNON:
+            return 1
     return 0
 
 
@@ -1118,21 +1192,30 @@ cdef inline int is_in_check(Board* board, int color) noexcept nogil:
     cdef int king_col = king % BOARD_WIDTH
     cdef int enemy_row = enemy_king // BOARD_WIDTH
     cdef int enemy_col = enemy_king % BOARD_WIDTH
-    cdef int low
-    cdef int high
-    cdef int row
-    cdef int occupied_between = 0
+    cdef int direction
+    cdef uint64_t occupancy_low
+    cdef uint64_t occupancy_high
     if is_attacked(board, king, color ^ 1):
         return 1
     if king_col != enemy_col:
         return 0
-    low = (king_row if king_row < enemy_row else enemy_row) + 1
-    high = enemy_row if enemy_row > king_row else king_row
-    for row in range(low, high):
-        if board.square_piece[row * BOARD_WIDTH + king_col] >= 0:
-            occupied_between = 1
-            break
-    return 0 if occupied_between else 1
+    direction = 1 if enemy_row > king_row else 0
+    occupancy_low = (
+        board.color_mask[RED][0] | board.color_mask[BLACK][0]
+    )
+    occupancy_high = (
+        board.color_mask[RED][1] | board.color_mask[BLACK][1]
+    )
+    return (
+        1
+        if ray_nearest_square(
+            occupancy_low & RAY_MASK[king][direction][0],
+            occupancy_high & RAY_MASK[king][direction][1],
+            direction == 0,
+        )
+        == enemy_king
+        else 0
+    )
 
 
 cdef inline void append_move(
@@ -1150,6 +1233,37 @@ cdef inline void append_move(
     count[0] += 1
 
 
+cdef inline void append_move_bits(
+    Search* search,
+    int32_t* moves,
+    int* count,
+    int piece,
+    int source,
+    uint64_t low,
+    uint64_t high,
+    bint high_first,
+) noexcept nogil:
+    cdef int target
+    if high_first:
+        while high:
+            target = 64 + cc_msb64(high)
+            high ^= <uint64_t>1 << (target - 64)
+            append_move(search, moves, count, piece, source, target)
+        while low:
+            target = cc_msb64(low)
+            low ^= <uint64_t>1 << target
+            append_move(search, moves, count, piece, source, target)
+    else:
+        while low:
+            target = cc_ctz64(low)
+            low &= low - 1
+            append_move(search, moves, count, piece, source, target)
+        while high:
+            target = 64 + cc_ctz64(high)
+            high &= high - 1
+            append_move(search, moves, count, piece, source, target)
+
+
 cdef int generate_moves(
     Search* search,
     int32_t* moves,
@@ -1160,16 +1274,25 @@ cdef int generate_moves(
     cdef int base = side * PIECES_PER_SIDE
     cdef uint64_t mask
     cdef uint64_t targets
+    cdef uint64_t targets_low
+    cdef uint64_t targets_high
+    cdef uint64_t occupancy_low
+    cdef uint64_t occupancy_high
+    cdef uint64_t ray_low
+    cdef uint64_t ray_high
     cdef int source
     cdef int target
     cdef int word
     cdef int target_word
     cdef int index
     cdef int direction
-    cdef int ray_index
-    cdef int screen_found
+    cdef int first
+    cdef int second
+    cdef int distance
     cdef int count = 0
     cdef int occupied_piece
+    occupancy_low = board.color_mask[RED][0] | board.color_mask[BLACK][0]
+    occupancy_high = board.color_mask[RED][1] | board.color_mask[BLACK][1]
 
     for word in range(2):
         mask = board.pieces[base + KING][word]
@@ -1254,16 +1377,50 @@ cdef int generate_moves(
             source = cc_ctz64(mask) + word * 64
             mask &= mask - 1
             for direction in range(4):
-                for ray_index in range(RAY_COUNT[source][direction]):
-                    target = RAY_SQUARE[source][direction][ray_index]
-                    occupied_piece = board.square_piece[target]
-                    if occupied_piece < 0:
-                        if not captures_only:
-                            append_move(search, moves, &count, base + ROOK, source, target)
+                ray_low = occupancy_low & RAY_MASK[source][direction][0]
+                ray_high = occupancy_high & RAY_MASK[source][direction][1]
+                first = ray_nearest_square(
+                    ray_low,
+                    ray_high,
+                    direction == 0 or direction == 2,
+                )
+                if captures_only:
+                    if (
+                        first < 0
+                        or board.square_piece[first] // PIECES_PER_SIDE == side
+                    ):
                         continue
-                    if occupied_piece // PIECES_PER_SIDE != side:
-                        append_move(search, moves, &count, base + ROOK, source, target)
-                    break
+                    if first < 64:
+                        targets_low = <uint64_t>1 << first
+                        targets_high = 0
+                    else:
+                        targets_low = 0
+                        targets_high = <uint64_t>1 << (first - 64)
+                else:
+                    if first < 0:
+                        distance = RAY_COUNT[source][direction]
+                    else:
+                        distance = RAY_SQUARE_INDEX[source][direction][first]
+                    targets_low = RAY_PREFIX_MASK[source][direction][distance][0]
+                    targets_high = RAY_PREFIX_MASK[source][direction][distance][1]
+                    if (
+                        first >= 0
+                        and board.square_piece[first] // PIECES_PER_SIDE == side
+                    ):
+                        if first < 64:
+                            targets_low &= ~(<uint64_t>1 << first)
+                        else:
+                            targets_high &= ~(<uint64_t>1 << (first - 64))
+                append_move_bits(
+                    search,
+                    moves,
+                    &count,
+                    base + ROOK,
+                    source,
+                    targets_low,
+                    targets_high,
+                    direction == 0 or direction == 2,
+                )
 
     for word in range(2):
         mask = board.pieces[base + CANNON][word]
@@ -1271,21 +1428,53 @@ cdef int generate_moves(
             source = cc_ctz64(mask) + word * 64
             mask &= mask - 1
             for direction in range(4):
-                screen_found = 0
-                for ray_index in range(RAY_COUNT[source][direction]):
-                    target = RAY_SQUARE[source][direction][ray_index]
-                    occupied_piece = board.square_piece[target]
-                    if not screen_found:
-                        if occupied_piece < 0:
-                            if not captures_only:
-                                append_move(search, moves, &count, base + CANNON, source, target)
-                        else:
-                            screen_found = 1
-                        continue
-                    if occupied_piece >= 0:
-                        if occupied_piece // PIECES_PER_SIDE != side:
-                            append_move(search, moves, &count, base + CANNON, source, target)
-                        break
+                ray_low = occupancy_low & RAY_MASK[source][direction][0]
+                ray_high = occupancy_high & RAY_MASK[source][direction][1]
+                first = ray_nearest_square(
+                    ray_low,
+                    ray_high,
+                    direction == 0 or direction == 2,
+                )
+                if not captures_only:
+                    if first < 0:
+                        distance = RAY_COUNT[source][direction]
+                    else:
+                        distance = (
+                            RAY_SQUARE_INDEX[source][direction][first] - 1
+                        )
+                    append_move_bits(
+                        search,
+                        moves,
+                        &count,
+                        base + CANNON,
+                        source,
+                        RAY_PREFIX_MASK[source][direction][distance][0],
+                        RAY_PREFIX_MASK[source][direction][distance][1],
+                        direction == 0 or direction == 2,
+                    )
+                if first < 0:
+                    continue
+                if first < 64:
+                    ray_low &= ~(<uint64_t>1 << first)
+                else:
+                    ray_high &= ~(<uint64_t>1 << (first - 64))
+                second = ray_nearest_square(
+                    ray_low,
+                    ray_high,
+                    direction == 0 or direction == 2,
+                )
+                if (
+                    second >= 0
+                    and board.square_piece[second] // PIECES_PER_SIDE != side
+                ):
+                    append_move(
+                        search,
+                        moves,
+                        &count,
+                        base + CANNON,
+                        source,
+                        second,
+                    )
 
     return count
 
@@ -2001,24 +2190,6 @@ cdef inline bint nnue_bit_is_set(
     return (high & (<uint64_t>1 << (square_index - 64))) != 0
 
 
-cdef inline int nnue_ray_nearest(
-    uint64_t low,
-    uint64_t high,
-    bint high_first,
-) noexcept nogil:
-    if high_first:
-        if high:
-            return 64 + cc_msb64(high)
-        if low:
-            return cc_msb64(low)
-        return -1
-    if low:
-        return cc_ctz64(low)
-    if high:
-        return 64 + cc_ctz64(high)
-    return -1
-
-
 cdef inline void nnue_set_attack_bit(
     uint64_t* attacks_low,
     uint64_t* attacks_high,
@@ -2068,7 +2239,7 @@ cdef void nnue_relation_source_bitboard(
         for direction in range(2):
             ray_low = occupancy_low & RAY_MASK[source][direction][0]
             ray_high = occupancy_high & RAY_MASK[source][direction][1]
-            first = nnue_ray_nearest(
+            first = ray_nearest_square(
                 ray_low,
                 ray_high,
                 direction == 0,
@@ -2095,7 +2266,7 @@ cdef void nnue_relation_source_bitboard(
         for direction in range(4):
             ray_low = occupancy_low & RAY_MASK[source][direction][0]
             ray_high = occupancy_high & RAY_MASK[source][direction][1]
-            first = nnue_ray_nearest(
+            first = ray_nearest_square(
                 ray_low,
                 ray_high,
                 direction == 0 or direction == 2,
@@ -2110,7 +2281,7 @@ cdef void nnue_relation_source_bitboard(
         for direction in range(4):
             ray_low = occupancy_low & RAY_MASK[source][direction][0]
             ray_high = occupancy_high & RAY_MASK[source][direction][1]
-            first = nnue_ray_nearest(
+            first = ray_nearest_square(
                 ray_low,
                 ray_high,
                 direction == 0 or direction == 2,
@@ -2121,7 +2292,7 @@ cdef void nnue_relation_source_bitboard(
                 ray_low &= ~(<uint64_t>1 << first)
             else:
                 ray_high &= ~(<uint64_t>1 << (first - 64))
-            second = nnue_ray_nearest(
+            second = ray_nearest_square(
                 ray_low,
                 ray_high,
                 direction == 0 or direction == 2,
