@@ -49,6 +49,7 @@ SHALLOW_TRANSPOSITION_SIZE_LOG = 18
 DEEP_TRANSPOSITION_SIZE_LOG = 20
 DEEP_TRANSPOSITION_DEPTH_THRESHOLD = 10
 MATE_DISTANCE_THRESHOLD = MATE_SCORE - 1_000
+SEE_PRUNE_MARGIN = PIECE_VALUES[1]
 TT_EXACT = 0
 TT_LOWER = 1
 TT_UPPER = 2
@@ -178,6 +179,7 @@ class _Search:
         ply: int,
         root_best: Optional[Move],
         tt_move: Optional[Move],
+        use_see: bool = False,
     ) -> int:
         if move == root_best:
             return ROOT_MOVE_BONUS
@@ -188,6 +190,31 @@ class _Search:
         if captured is not None:
             victim_value = PIECE_VALUES[captured % PIECES_PER_SIDE]
             attacker_value = PIECE_VALUES[move.piece % PIECES_PER_SIDE]
+            if use_see:
+                moving_color = position.side
+                if captured % PIECES_PER_SIDE == 0:
+                    see_score = -MATE_SCORE
+                else:
+                    undo = position.push(move)
+                    try:
+                        if position.is_in_check(moving_color):
+                            see_score = -MATE_SCORE
+                        else:
+                            see_score = (
+                                victim_value
+                                - self._see_recapture(
+                                    position,
+                                    move.to_square,
+                                )
+                            )
+                    finally:
+                        position.pop(undo)
+                return (
+                    CAPTURE_BONUS
+                    + see_score * 100
+                    + victim_value * 10
+                    - attacker_value
+                )
             return CAPTURE_BONUS + victim_value * 10 - attacker_value
 
         killers = self._killer_moves(ply)
@@ -204,6 +231,7 @@ class _Search:
         ply: int,
         root_best: Optional[Move] = None,
         tt_move: Optional[Move] = None,
+        use_see: bool = False,
     ) -> List[Move]:
         return sorted(
             moves,
@@ -213,6 +241,7 @@ class _Search:
                 ply,
                 root_best,
                 tt_move,
+                use_see,
             ),
             reverse=True,
         )
@@ -371,6 +400,34 @@ class _Search:
             MAX_HISTORY_SCORE,
         )
 
+    def _see_recapture(
+        self,
+        position: Position,
+        target_square: int,
+    ) -> int:
+        target_piece = position.piece_at(target_square)
+        if target_piece is None:
+            return 0
+        target_value = PIECE_VALUES[target_piece % PIECES_PER_SIDE]
+        moving_color = position.side
+        best_gain = 0
+        for move in position.pseudo_legal_capture_moves():
+            if move.to_square != target_square:
+                continue
+            undo = position.push(move)
+            try:
+                if position.is_in_check(moving_color):
+                    continue
+                gain = target_value - self._see_recapture(
+                    position,
+                    target_square,
+                )
+            finally:
+                position.pop(undo)
+            if gain > best_gain:
+                best_gain = gain
+        return best_gain
+
     def quiescence(
         self,
         position: Position,
@@ -425,6 +482,19 @@ class _Search:
                 if position.is_in_check(moving_color):
                     continue
                 legal_move_found = True
+                if (
+                    not in_check
+                    and not self._rule_critical()
+                    and abs(best_score) < MATE_DISTANCE_THRESHOLD
+                    and abs(alpha) < MATE_DISTANCE_THRESHOLD
+                    and abs(beta) < MATE_DISTANCE_THRESHOLD
+                    and undo[1] is not None
+                    and PIECE_VALUES[undo[1] % PIECES_PER_SIDE]
+                    - self._see_recapture(position, move.to_square)
+                    <= -SEE_PRUNE_MARGIN
+                    and not position.is_in_check(position.side)
+                ):
+                    continue
                 child_score, child_variation = self.quiescence(
                     position,
                     -beta,
@@ -555,6 +625,7 @@ class _Search:
             ply,
             root_best,
             tt_move,
+            use_see=True,
         )
 
         best_score = -INFINITY

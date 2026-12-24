@@ -147,6 +147,7 @@ cdef enum:
     LATE_MOVE_REDUCTION_MIN_INDEX = 4
     LATE_MOVE_REDUCTION_PLIES = 1
     MATE_DISTANCE_THRESHOLD = 999_000
+    SEE_PRUNE_MARGIN = 100
     TT_EXACT = 0
     TT_LOWER = 1
     TT_UPPER = 2
@@ -2663,6 +2664,163 @@ cdef inline void unmake_null(Board* board, Undo* undo) noexcept nogil:
     board.hash = undo.hash
 
 
+cdef int collect_see_attackers(
+    Board* board,
+    int target,
+    int color,
+    int32_t* moves,
+) noexcept nogil:
+    cdef int base = color * PIECES_PER_SIDE
+    cdef int count = 0
+    cdef int index
+    cdef int source
+    cdef int direction
+    cdef int first
+    cdef int second
+    cdef uint64_t mask
+    cdef uint64_t occupancy_low
+    cdef uint64_t occupancy_high
+    cdef uint64_t ray_low
+    cdef uint64_t ray_high
+    cdef int piece
+
+    for piece in range(PIECES_PER_SIDE):
+        if piece != KING and piece != ADVISOR and piece != PAWN:
+            continue
+        mask = (
+            KING_ATTACKERS[color][target][0]
+            if piece == KING
+            else ADVISOR_ATTACKERS[color][target][0]
+            if piece == ADVISOR
+            else PAWN_ATTACKERS[color][target][0]
+        ) & board.pieces[base + piece][0]
+        while mask:
+            source = cc_ctz64(mask)
+            mask &= mask - 1
+            moves[count] = encode_move(base + piece, source, target)
+            count += 1
+        mask = (
+            KING_ATTACKERS[color][target][1]
+            if piece == KING
+            else ADVISOR_ATTACKERS[color][target][1]
+            if piece == ADVISOR
+            else PAWN_ATTACKERS[color][target][1]
+        ) & board.pieces[base + piece][1]
+        while mask:
+            source = 64 + cc_ctz64(mask)
+            mask &= mask - 1
+            moves[count] = encode_move(base + piece, source, target)
+            count += 1
+
+    for index in range(ELEPHANT_ATTACKER_COUNT[color][target]):
+        source = ELEPHANT_ATTACKER_SOURCE[color][target][index]
+        if (
+            board.square_piece[source] == base + ELEPHANT
+            and board.square_piece[
+                ELEPHANT_ATTACKER_BLOCKER[color][target][index]
+            ]
+            < 0
+        ):
+            moves[count] = encode_move(base + ELEPHANT, source, target)
+            count += 1
+    for index in range(HORSE_ATTACKER_COUNT[color][target]):
+        source = HORSE_ATTACKER_SOURCE[color][target][index]
+        if (
+            board.square_piece[source] == base + HORSE
+            and board.square_piece[
+                HORSE_ATTACKER_BLOCKER[color][target][index]
+            ]
+            < 0
+        ):
+            moves[count] = encode_move(base + HORSE, source, target)
+            count += 1
+
+    occupancy_low = board.color_mask[RED][0] | board.color_mask[BLACK][0]
+    occupancy_high = board.color_mask[RED][1] | board.color_mask[BLACK][1]
+    for direction in range(4):
+        ray_low = occupancy_low & RAY_MASK[target][direction][0]
+        ray_high = occupancy_high & RAY_MASK[target][direction][1]
+        first = nnue_ray_nearest(
+            ray_low,
+            ray_high,
+            direction == 0 or direction == 2,
+        )
+        if first < 0:
+            continue
+        if board.square_piece[first] == base + ROOK:
+            moves[count] = encode_move(base + ROOK, first, target)
+            count += 1
+        if first < 64:
+            ray_low &= ~(<uint64_t>1 << first)
+        else:
+            ray_high &= ~(<uint64_t>1 << (first - 64))
+        second = nnue_ray_nearest(
+            ray_low,
+            ray_high,
+            direction == 0 or direction == 2,
+        )
+        if second >= 0 and board.square_piece[second] == base + CANNON:
+            moves[count] = encode_move(base + CANNON, second, target)
+            count += 1
+    return count
+
+
+cdef int32_t see_recapture(Search* search, int target) noexcept nogil:
+    cdef int32_t moves[32]
+    cdef Board* board = &search.board
+    cdef int target_piece = board.square_piece[target]
+    cdef int32_t target_value
+    cdef int moving_color = board.side
+    cdef int move_count
+    cdef int index
+    cdef int32_t move
+    cdef int32_t best_gain = 0
+    cdef int32_t gain
+    cdef Undo undo
+    if target_piece < 0 or target_piece % PIECES_PER_SIDE == KING:
+        return 0
+    target_value = PIECE_VALUE[target_piece % PIECES_PER_SIDE]
+    move_count = collect_see_attackers(
+        board,
+        target,
+        moving_color,
+        moves,
+    )
+    for index in range(move_count):
+        move = moves[index]
+        make_move(board, move, &undo)
+        if is_in_check(board, moving_color):
+            unmake_move(board, &undo)
+            continue
+        gain = target_value - see_recapture(search, target)
+        unmake_move(board, &undo)
+        if gain > best_gain:
+            best_gain = gain
+    return best_gain
+
+
+cdef int32_t see_capture(Search* search, int32_t move) noexcept nogil:
+    cdef Board* board = &search.board
+    cdef NNUEState* saved_nnue = board.nnue
+    cdef int moving_color = board.side
+    cdef int32_t result
+    cdef Undo undo
+    if board.square_piece[move_to(move)] % PIECES_PER_SIDE == KING:
+        return -MATE_SCORE
+    board.nnue = NULL
+    make_move(board, move, &undo)
+    if is_in_check(board, moving_color):
+        result = -MATE_SCORE
+    else:
+        result = (
+            PIECE_VALUE[undo.captured % PIECES_PER_SIDE]
+            - see_recapture(search, move_to(move))
+        )
+    unmake_move(board, &undo)
+    board.nnue = saved_nnue
+    return result
+
+
 cdef inline int _unblocked_horse_legs(Board* board, int color) noexcept nogil:
     cdef uint64_t horses
     cdef int word
@@ -2860,6 +3018,7 @@ cdef inline int32_t move_score(
     int ply,
     int32_t root_best,
     int32_t tt_move,
+    bint use_see,
 ) noexcept nogil:
     cdef int to_square = move_to(move)
     cdef int captured = search.board.square_piece[to_square]
@@ -2869,6 +3028,13 @@ cdef inline int32_t move_score(
     if move == tt_move:
         return TT_MOVE_BONUS
     if captured >= 0:
+        if use_see:
+            return (
+                CAPTURE_BONUS
+                + see_capture(search, move) * 100
+                + PIECE_VALUE[captured % PIECES_PER_SIDE] * 10
+                - PIECE_VALUE[piece % PIECES_PER_SIDE]
+            )
         return (
             CAPTURE_BONUS
             + PIECE_VALUE[captured % PIECES_PER_SIDE] * 10
@@ -2890,6 +3056,7 @@ cdef int order_moves(
     int ply,
     int32_t root_best,
     int32_t tt_move,
+    bint use_see,
 ) noexcept nogil:
     cdef int32_t scores[MAX_MOVES]
     cdef int32_t move
@@ -2905,6 +3072,7 @@ cdef int order_moves(
             ply,
             root_best,
             tt_move,
+            use_see,
         )
     for index in range(1, count):
         move = moves[index]
@@ -3079,8 +3247,10 @@ cdef int32_t quiescence(
     cdef int32_t best_score
     cdef int32_t score
     cdef int32_t child_score
+    cdef int32_t see_gain
     cdef int32_t move
     cdef Undo undo
+    cdef NNUEState* saved_nnue
     cdef bint legal_move_found = False
     cdef int path_index
 
@@ -3114,7 +3284,15 @@ cdef int32_t quiescence(
         move_count = generate_moves(search, moves, False)
     if search.overflow:
         return 0
-    order_moves(search, moves, move_count, ply, NO_MOVE, NO_MOVE)
+    order_moves(
+        search,
+        moves,
+        move_count,
+        ply,
+        NO_MOVE,
+        NO_MOVE,
+        False,
+    )
     moving_color = search.board.side
     enemy_king_square = king_square(&search.board, moving_color ^ 1)
     for index in range(move_count):
@@ -3126,6 +3304,30 @@ cdef int32_t quiescence(
             unmake_move(&search.board, &undo)
             continue
         legal_move_found = True
+        if (
+            not in_check
+            and not rule_critical(search)
+            and best_score > -MATE_DISTANCE_THRESHOLD
+            and best_score < MATE_DISTANCE_THRESHOLD
+            and alpha > -MATE_DISTANCE_THRESHOLD
+            and alpha < MATE_DISTANCE_THRESHOLD
+            and beta > -MATE_DISTANCE_THRESHOLD
+            and beta < MATE_DISTANCE_THRESHOLD
+            and undo.captured >= 0
+        ):
+            saved_nnue = search.board.nnue
+            search.board.nnue = NULL
+            see_gain = (
+                PIECE_VALUE[undo.captured % PIECES_PER_SIDE]
+                - see_recapture(search, move_to(move))
+            )
+            search.board.nnue = saved_nnue
+            if (
+                see_gain <= -SEE_PRUNE_MARGIN
+                and not is_in_check(&search.board, search.board.side)
+            ):
+                unmake_move(&search.board, &undo)
+                continue
         child_score = quiescence(
             search,
             -beta,
@@ -3279,7 +3481,15 @@ cdef int32_t negamax(
     else:
         node_in_check = in_check
     node_rule_critical = rule_critical(search)
-    order_moves(search, moves, move_count, ply, root_best, tt_move)
+    order_moves(
+        search,
+        moves,
+        move_count,
+        ply,
+        root_best,
+        tt_move,
+        True,
+    )
 
     best_score = -INFINITY
     best_move = NO_MOVE
