@@ -407,6 +407,14 @@ class _Search:
             moves = position.pseudo_legal_moves()
 
         moves = self.order_moves(position, moves, ply)
+        static_score = best_score if not in_check else None
+        delta_enabled = (
+            static_score is not None
+            and not self._rule_critical()
+            and abs(static_score) < MATE_DISTANCE_THRESHOLD
+            and abs(alpha) < MATE_DISTANCE_THRESHOLD
+            and abs(beta) < MATE_DISTANCE_THRESHOLD
+        )
         legal_move_found = False
         moving_color = position.side
         enemy_king_bit = 1 << position.king_square(moving_color ^ 1)
@@ -425,6 +433,18 @@ class _Search:
                 if position.is_in_check(moving_color):
                     continue
                 legal_move_found = True
+                captured = undo[1]
+                if (
+                    delta_enabled
+                    and captured is not None
+                    and abs(alpha) < MATE_DISTANCE_THRESHOLD
+                    and static_score + PIECE_VALUES[
+                        captured % PIECES_PER_SIDE
+                    ]
+                    < alpha
+                    and not position.is_in_check(position.side)
+                ):
+                    continue
                 child_score, child_variation = self.quiescence(
                     position,
                     -beta,

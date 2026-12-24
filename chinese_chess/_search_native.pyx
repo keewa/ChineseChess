@@ -3077,11 +3077,13 @@ cdef int32_t quiescence(
     cdef int in_check
     cdef int next_cycle_len
     cdef int32_t best_score
+    cdef int32_t static_score = 0
     cdef int32_t score
     cdef int32_t child_score
     cdef int32_t move
     cdef Undo undo
     cdef bint legal_move_found = False
+    cdef bint delta_enabled = False
     cdef int path_index
 
     if ply >= MAX_PLY or cycle_len >= MAX_PLY:
@@ -3105,6 +3107,7 @@ cdef int32_t quiescence(
     best_score = -INFINITY
     if not in_check:
         best_score = evaluate_board(&search.board)
+        static_score = best_score
         if best_score >= beta:
             return best_score
         if best_score > alpha:
@@ -3115,6 +3118,16 @@ cdef int32_t quiescence(
     if search.overflow:
         return 0
     order_moves(search, moves, move_count, ply, NO_MOVE, NO_MOVE)
+    delta_enabled = (
+        not in_check
+        and not rule_critical(search)
+        and static_score > -MATE_DISTANCE_THRESHOLD
+        and static_score < MATE_DISTANCE_THRESHOLD
+        and alpha > -MATE_DISTANCE_THRESHOLD
+        and alpha < MATE_DISTANCE_THRESHOLD
+        and beta > -MATE_DISTANCE_THRESHOLD
+        and beta < MATE_DISTANCE_THRESHOLD
+    )
     moving_color = search.board.side
     enemy_king_square = king_square(&search.board, moving_color ^ 1)
     for index in range(move_count):
@@ -3126,6 +3139,18 @@ cdef int32_t quiescence(
             unmake_move(&search.board, &undo)
             continue
         legal_move_found = True
+        if (
+            delta_enabled
+            and alpha > -MATE_DISTANCE_THRESHOLD
+            and alpha < MATE_DISTANCE_THRESHOLD
+            and undo.captured >= 0
+            and static_score
+            + PIECE_VALUE[undo.captured % PIECES_PER_SIDE]
+            < alpha
+            and not is_in_check(&search.board, search.board.side)
+        ):
+            unmake_move(&search.board, &undo)
+            continue
         child_score = quiescence(
             search,
             -beta,
