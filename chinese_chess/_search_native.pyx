@@ -92,6 +92,33 @@ cdef extern from *:
             }
         }
     }
+
+    static void cc_nnue_add_row(
+        float *CC_NNUE_RESTRICT accumulator,
+        const float *CC_NNUE_RESTRICT weights,
+        int count,
+        float direction
+    ) {
+        int index;
+        for (index = 0; index < count; ++index) {
+            accumulator[index] += direction * weights[index];
+        }
+    }
+
+    static void cc_nnue_add_two_rows(
+        float *CC_NNUE_RESTRICT first_accumulator,
+        const float *CC_NNUE_RESTRICT first_weights,
+        float *CC_NNUE_RESTRICT second_accumulator,
+        const float *CC_NNUE_RESTRICT second_weights,
+        int count,
+        float direction
+    ) {
+        int index;
+        for (index = 0; index < count; ++index) {
+            first_accumulator[index] += direction * first_weights[index];
+            second_accumulator[index] += direction * second_weights[index];
+        }
+    }
     """
     void cc_nnue_initialize(
         float* output,
@@ -104,6 +131,20 @@ cdef extern from *:
         const float* weights,
         int input_count,
         int output_count,
+    ) noexcept nogil
+    void cc_nnue_add_row(
+        float* accumulator,
+        const float* weights,
+        int count,
+        float direction,
+    ) noexcept nogil
+    void cc_nnue_add_two_rows(
+        float* first_accumulator,
+        const float* first_weights,
+        float* second_accumulator,
+        const float* second_weights,
+        int count,
+        float direction,
     ) noexcept nogil
 
 
@@ -2508,23 +2549,35 @@ cdef inline void nnue_add_piece(
     cdef const float* black_weights
     cdef float* red_accumulator = nnue.accumulators
     cdef float* black_accumulator = nnue.accumulators + width
-    cdef int index
     red_row = NNUE_COMPACT_INDEX[red_local_piece][red_local_square]
     black_row = NNUE_COMPACT_INDEX[black_local_piece][black_local_square]
     if red_row >= 0 and black_row >= 0:
         red_weights = nnue.feature_weights + red_row * width
         black_weights = nnue.feature_weights + black_row * width
-        for index in range(width):
-            red_accumulator[index] += direction * red_weights[index]
-            black_accumulator[index] += direction * black_weights[index]
+        cc_nnue_add_two_rows(
+            red_accumulator,
+            red_weights,
+            black_accumulator,
+            black_weights,
+            width,
+            direction,
+        )
     elif red_row >= 0:
         red_weights = nnue.feature_weights + red_row * width
-        for index in range(width):
-            red_accumulator[index] += direction * red_weights[index]
+        cc_nnue_add_row(
+            red_accumulator,
+            red_weights,
+            width,
+            direction,
+        )
     elif black_row >= 0:
         black_weights = nnue.feature_weights + black_row * width
-        for index in range(width):
-            black_accumulator[index] += direction * black_weights[index]
+        cc_nnue_add_row(
+            black_accumulator,
+            black_weights,
+            width,
+            direction,
+        )
 
 
 cdef void nnue_refresh(NNUEState* nnue, Board* board) noexcept nogil:
