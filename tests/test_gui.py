@@ -45,6 +45,10 @@ from chinese_chess.rules import (
     RuleDecision,
     RuleHistory,
 )
+from chinese_chess.root_perturbation import (
+    RootPerturbationConfig,
+    RootPerturbationEvent,
+)
 
 
 REAL_OPENING_PATH = (
@@ -67,6 +71,8 @@ class FakeEngine:
         self.evaluators = []
         self.evaluator = None
         self.mate_policies = []
+        self.candidate_requests = []
+        self.defer_variation = False
 
     def start_search(
         self,
@@ -93,6 +99,28 @@ class FakeEngine:
         self.evaluator = nnue_model
         self.evaluators.append(nnue_model)
         self.searching = False
+
+    def request_root_candidates(
+        self,
+        seed,
+        margin,
+        candidate_limit,
+        start_ply,
+        end_ply,
+        opening_scatter,
+    ):
+        self.candidate_requests.append(
+            (
+                seed,
+                margin,
+                candidate_limit,
+                start_ply,
+                end_ply,
+                opening_scatter,
+            )
+        )
+        if not self.defer_variation:
+            raise RuntimeError("test engine does not defer variation")
 
     def poll_events(self):
         events = self.events
@@ -2101,6 +2129,100 @@ class GuiTests(unittest.TestCase):
             self.assertIsNone(app.rule_decision)
             self.assertEqual(app.history, ["e3e4"])
             self.assertTrue(app.legal_moves)
+        finally:
+            app.engine.close()
+
+    def test_variation_is_enabled_by_default_and_can_be_toggled(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            self.assertTrue(app.variation_enabled)
+            app.handle_event(
+                pygame.event.Event(
+                    pygame.MOUSEBUTTONDOWN,
+                    button=1,
+                    pos=app.variation_button.center,
+                )
+            )
+            self.assertFalse(app.variation_enabled)
+            app.toggle_variation()
+            self.assertTrue(app.variation_enabled)
+        finally:
+            app.engine.close()
+
+    def test_gui_requests_candidates_and_applies_selected_variation(self):
+        engine = FakeEngine()
+        app = ChessApp(engine, show_window=False)
+        try:
+            engine.defer_variation = True
+            app.variation_config = RootPerturbationConfig(
+                enabled=True,
+                seed=17,
+                score_margin_cp=20,
+            )
+            legal = app.position.legal_moves()
+            best = legal[0]
+            selected = legal[1]
+            app.set_side_controller(RED, True)
+            search_id = engine.search_calls
+            engine.events = [
+                EngineEvent(
+                    "info",
+                    "info depth 4 score 0 nodes 100 time 1 pv {}".format(
+                        best.coordinate()
+                    ),
+                    search_id,
+                ),
+                EngineEvent(
+                    "bestmove",
+                    "bestmove {}".format(best.coordinate()),
+                    search_id,
+                ),
+            ]
+
+            app.process_engine_events()
+
+            self.assertEqual(app.history, [])
+            self.assertEqual(len(engine.candidate_requests), 1)
+            event = RootPerturbationEvent(
+                ply=1,
+                best_move=best.coordinate(),
+                selected_move=selected.coordinate(),
+                search_score=0,
+                anchor_score=10,
+                selected_score=8,
+                score_gap_cp=2,
+                roll=0.05,
+                candidate_depth=6,
+                candidate_limit=8,
+                margin_cp=20,
+                candidate_source="hot_tt_depth6",
+                candidates=(
+                    (best.coordinate(), 10, 0),
+                    (selected.coordinate(), 8, 2),
+                ),
+            )
+            engine.events = [
+                EngineEvent(
+                    "rootcandidate",
+                    "rootcandidate "
+                    + json.dumps(
+                        event.as_dict(),
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                ),
+                EngineEvent("rootcandidates", "rootcandidatesok"),
+            ]
+
+            app.process_engine_events()
+
+            self.assertEqual(app.history, [selected.coordinate()])
+            self.assertEqual(len(app.variation_events), 1)
+            self.assertEqual(
+                app.variation_events[0].selected_move,
+                selected.coordinate(),
+            )
         finally:
             app.engine.close()
 

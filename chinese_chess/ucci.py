@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import threading
 import time
@@ -10,6 +11,16 @@ from typing import IO, List, Optional, Sequence, Tuple
 from .evaluation import BASELINE_EVALUATOR, Evaluator
 from .nnue import NNUEEvaluator, load_model
 from .position import Move, Position, START_FEN
+from .root_perturbation import (
+    DEFAULT_ROOT_PERTURBATION_CANDIDATES,
+    DEFAULT_ROOT_PERTURBATION_END_PLY,
+    DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+    DEFAULT_ROOT_PERTURBATION_SEED,
+    DEFAULT_ROOT_PERTURBATION_START_PLY,
+    RootPerturbationConfig,
+    choose_root_candidate,
+    score_root_moves,
+)
 from .rules import RuleHistory
 from .search import (
     MATE_POLICIES,
@@ -38,6 +49,9 @@ class UcciEngine:
         self.search_thread: Optional[threading.Thread] = None
         self.search_active = False
         self.search_started = 0.0
+        self.last_best_move: Optional[Move] = None
+        self.last_score = 0
+        self.last_depth = 0
         self.output_lock = threading.Lock()
         self.quitting = False
 
@@ -82,6 +96,11 @@ class UcciEngine:
             if self.search_active:
                 return
             self.start_search(parts[1:])
+        elif command == "rootcandidates":
+            if self.search_active:
+                self.write("rootcandidatesok")
+                return
+            self.handle_root_candidates(parts[1:])
         elif command == "stop":
             if self.search_active:
                 self.stop_search()
@@ -245,6 +264,9 @@ class UcciEngine:
                 node_limit=node_limit,
                 mate_policy=mate_policy,
             )
+            self.last_best_move = result.best_move
+            self.last_score = result.score
+            self.last_depth = result.depth
             self.search_active = False
             self.write_bestmove(result)
 
@@ -256,6 +278,81 @@ class UcciEngine:
             self.write("nobestmove")
         else:
             self.write("bestmove {}".format(result.best_move.coordinate()))
+
+    def handle_root_candidates(self, args: Sequence[str]) -> None:
+        seed = DEFAULT_ROOT_PERTURBATION_SEED
+        margin = DEFAULT_ROOT_PERTURBATION_MARGIN_CP
+        candidate_limit = DEFAULT_ROOT_PERTURBATION_CANDIDATES
+        start_ply = DEFAULT_ROOT_PERTURBATION_START_PLY
+        end_ply = DEFAULT_ROOT_PERTURBATION_END_PLY
+        opening_scatter = True
+        index = 0
+        while index + 1 < len(args):
+            token = args[index].lower()
+            value = args[index + 1]
+            try:
+                if token == "seed":
+                    seed = int(value)
+                elif token == "margin":
+                    margin = int(value)
+                elif token == "limit":
+                    candidate_limit = int(value)
+                elif token == "scatter":
+                    opening_scatter = bool(int(value))
+                elif token == "start":
+                    start_ply = int(value)
+                elif token == "end":
+                    end_ply = int(value)
+                else:
+                    index += 1
+                    continue
+            except ValueError:
+                self.write("info string error: invalid rootcandidates value")
+                self.write("rootcandidatesok")
+                return
+            index += 2
+        config = RootPerturbationConfig(
+            enabled=True,
+            seed=seed,
+            score_margin_cp=margin,
+            candidate_limit=candidate_limit,
+            start_ply=start_ply,
+            end_ply=end_ply,
+            opening_scatter=opening_scatter,
+        )
+        try:
+            config.validate()
+        except ValueError as exc:
+            self.write("info string error: {}".format(exc))
+            self.write("rootcandidatesok")
+            return
+        selected, event = choose_root_candidate(
+            config,
+            seed,
+            self.position,
+            self.rule_history,
+            self.last_best_move,
+            self.last_score,
+            self.last_depth,
+            lambda position, history, moves, depth: score_root_moves(
+                self.searcher,
+                position,
+                history,
+                moves,
+                depth,
+            ),
+        )
+        if selected is not None and event is not None:
+            self.write(
+                "rootcandidate "
+                + json.dumps(
+                    event.as_dict(),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    sort_keys=True,
+                )
+            )
+        self.write("rootcandidatesok")
 
     def stop_search(self) -> None:
         self.stop_event.set()

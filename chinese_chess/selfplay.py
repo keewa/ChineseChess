@@ -29,6 +29,16 @@ from .label_audit import audit_label_consistency
 from .nnue import FEATURE_VERSION, NNUEEvaluator, load_model
 from .openings import Opening, load_openings, opening_position
 from .position import Move, Position, START_FEN
+from .root_perturbation import (
+    DEFAULT_ROOT_PERTURBATION_CANDIDATES,
+    DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+    DEFAULT_ROOT_PERTURBATION_SEED,
+    RootPerturbationAudit,
+    RootPerturbationConfig,
+    RootPerturbationEvent,
+    choose_root_candidate,
+    derive_game_seed,
+)
 from .rules import (
     GAME_REPETITION_LIMIT,
     NO_LEGAL_MOVES,
@@ -143,6 +153,7 @@ class GameRecord:
         "red_engine",
         "black_engine",
         "move_records",
+        "root_perturbation",
     )
 
     def __init__(
@@ -165,6 +176,7 @@ class GameRecord:
         red_engine: str = DEFAULT_ENGINE.identifier,
         black_engine: str = DEFAULT_ENGINE.identifier,
         move_records: Sequence[MoveRecord] = (),
+        root_perturbation: Optional[RootPerturbationAudit] = None,
     ) -> None:
         self.moves = tuple(moves)
         self.winner = winner
@@ -184,9 +196,10 @@ class GameRecord:
         self.red_engine = red_engine
         self.black_engine = black_engine
         self.move_records = tuple(move_records)
+        self.root_perturbation = root_perturbation
 
     def as_dict(self) -> dict:
-        return {
+        result = {
             "game_id": self.game_id,
             "opening": self.opening,
             "opening_source": self.opening_source,
@@ -211,6 +224,9 @@ class GameRecord:
                 "black": self.black_engine,
             },
         }
+        if self.root_perturbation is not None:
+            result["root_perturbation"] = self.root_perturbation.as_dict()
+        return result
 
 
 def _side_name(side: Optional[int]) -> Optional[str]:
@@ -429,6 +445,15 @@ class Player:
     ) -> MoveDecision:
         raise NotImplementedError
 
+    def score_root_moves(
+        self,
+        position: Position,
+        history: RuleHistory,
+        moves: Sequence[Move],
+        depth: int,
+    ) -> Dict[Move, int]:
+        return {}
+
     def close(self) -> None:
         pass
 
@@ -481,6 +506,28 @@ class _SearchPlayer(Player):
             self.config.identifier,
         )
         return MoveDecision(result.best_move, record)
+
+    def score_root_moves(
+        self,
+        position: Position,
+        history: RuleHistory,
+        moves: Sequence[Move],
+        depth: int,
+    ) -> Dict[Move, int]:
+        scores = {}
+        for move in moves:
+            child = Position.from_fen(position.fen())
+            child_history = history.copy()
+            captured = child.piece_at(move.to_square)
+            child.push(move)
+            child_history.record_move(child, move, captured)
+            result = self.searcher.search(
+                child,
+                depth,
+                rule_history=child_history,
+            )
+            scores[move] = -int(result.score)
+        return scores
 
 
 class _UcciPlayer(Player):
@@ -648,6 +695,7 @@ def _record_decision(
     red_engine: str = DEFAULT_ENGINE.identifier,
     black_engine: str = DEFAULT_ENGINE.identifier,
     move_records: Sequence[MoveRecord] = (),
+    root_perturbation: Optional[RootPerturbationAudit] = None,
 ) -> GameRecord:
     reason = decision.reason
     if reason == NO_LEGAL_MOVES:
@@ -676,6 +724,7 @@ def _record_decision(
         red_engine=red_engine,
         black_engine=black_engine,
         move_records=move_records,
+        root_perturbation=root_perturbation,
     )
 
 
@@ -689,6 +738,7 @@ def play_game(
     node_limit: Optional[int] = None,
     red_depth: Optional[int] = None,
     black_depth: Optional[int] = None,
+    root_perturbation: Optional[RootPerturbationConfig] = None,
 ) -> GameRecord:
     if depth < 1:
         raise ValueError("depth must be at least 1")
@@ -700,6 +750,8 @@ def play_game(
         raise ValueError("red depth must be at least 1")
     if black_depth is not None and black_depth < 1:
         raise ValueError("black depth must be at least 1")
+    if root_perturbation is not None:
+        root_perturbation.validate()
 
     created_red = red_player is None
     created_black = black_player is None
@@ -714,6 +766,21 @@ def play_game(
     )
     history = RuleHistory(position)
     move_records: List[MoveRecord] = []
+    perturbation_events: List[RootPerturbationEvent] = []
+    perturbation_seed = (
+        derive_game_seed(root_perturbation.seed, setup.game_id)
+        if root_perturbation is not None and root_perturbation.enabled
+        else None
+    )
+
+    def perturbation_audit() -> Optional[RootPerturbationAudit]:
+        if perturbation_seed is None:
+            return None
+        return RootPerturbationAudit(
+            perturbation_seed,
+            tuple(perturbation_events),
+        )
+
     try:
         red_player.reset()
         if black_player is not red_player:
@@ -729,6 +796,7 @@ def play_game(
                     red_engine=red_player.config.identifier,
                     black_engine=black_player.config.identifier,
                     move_records=move_records,
+                    root_perturbation=perturbation_audit(),
                 )
             player = red_player if position.side == RED else black_player
             move_depth = (
@@ -744,6 +812,31 @@ def play_game(
                 move_depth,
                 node_limit,
             )
+            if (
+                root_perturbation is not None
+                and root_perturbation.enabled
+                and perturbation_seed is not None
+                and decision.move is not None
+                and decision.record is not None
+            ):
+                selected, event = choose_root_candidate(
+                    root_perturbation,
+                    perturbation_seed,
+                    position,
+                    history,
+                    decision.move,
+                    decision.record.score,
+                    decision.record.depth,
+                    player.score_root_moves,
+                )
+                if selected is not None and event is not None:
+                    perturbation_events.append(event)
+                    decision = MoveDecision(
+                        selected,
+                        decision.record._replace(
+                            coordinate=selected.coordinate()
+                        ),
+                    )
             if decision.move is None or decision.record is None:
                 return _record_decision(
                     position,
@@ -753,6 +846,7 @@ def play_game(
                     red_engine=red_player.config.identifier,
                     black_engine=black_player.config.identifier,
                     move_records=move_records,
+                    root_perturbation=perturbation_audit(),
                 )
             if decision.move not in legal_moves:
                 raise RuntimeError(
@@ -776,6 +870,7 @@ def play_game(
                     red_engine=red_player.config.identifier,
                     black_engine=black_player.config.identifier,
                     move_records=move_records,
+                    root_perturbation=perturbation_audit(),
                 )
 
         return GameRecord(
@@ -796,6 +891,7 @@ def play_game(
             red_engine=red_player.config.identifier,
             black_engine=black_player.config.identifier,
             move_records=move_records,
+            root_perturbation=perturbation_audit(),
         )
     finally:
         if created_red and red_player is not None:
@@ -817,6 +913,7 @@ def play_games(
     openings: Sequence[Opening] = BUILTIN_OPENINGS,
     node_limit: Optional[int] = None,
     paired: bool = True,
+    root_perturbation: Optional[RootPerturbationConfig] = None,
 ) -> Tuple[GameRecord, ...]:
     configs = {red_config, black_config}
     players = {config: create_player(config) for config in configs}
@@ -830,6 +927,7 @@ def play_games(
                 players[scheduled.red_config],
                 players[scheduled.black_config],
                 node_limit,
+                root_perturbation=root_perturbation,
             )
             for scheduled in build_game_schedule(
                 games,
@@ -851,6 +949,7 @@ class _WorkerSettings(NamedTuple):
     red_config: EngineConfig
     black_config: EngineConfig
     training_directory: Optional[str]
+    root_perturbation: Optional[RootPerturbationConfig] = None
 
 
 _WORKER_SETTINGS: Optional[_WorkerSettings] = None
@@ -892,6 +991,7 @@ def _play_worker_chunk(
             _WORKER_PLAYERS[scheduled.red_config],
             _WORKER_PLAYERS[scheduled.black_config],
             settings.node_limit,
+            root_perturbation=settings.root_perturbation,
         )
         records.append(record)
 
@@ -910,6 +1010,7 @@ def _play_worker_chunk(
             settings.black_config.identifier,
             records,
             sample_count,
+            root_perturbation=settings.root_perturbation,
         )
         write_training_data(
             path,
@@ -951,6 +1052,7 @@ def play_games_parallel(
     required_coverage_families: Optional[Sequence[str]] = None,
     min_valid_games_per_family: int = 0,
     min_unique_positions_per_family: int = 0,
+    root_perturbation: Optional[RootPerturbationConfig] = None,
 ) -> Tuple[GameRecord, ...]:
     if workers < 1:
         raise ValueError("workers must be at least 1")
@@ -958,6 +1060,8 @@ def play_games_parallel(
         raise ValueError("unsupported dataset role")
     if training_output is not None and dataset_role is None:
         raise ValueError("training output requires a dataset role")
+    if root_perturbation is not None:
+        root_perturbation.validate()
     if (
         min_valid_games_per_family > 0
         or min_unique_positions_per_family > 0
@@ -980,6 +1084,7 @@ def play_games_parallel(
             openings,
             node_limit,
             paired_schedule,
+            root_perturbation=root_perturbation,
         )
         coverage = (
             training_coverage(records)
@@ -1010,6 +1115,7 @@ def play_games_parallel(
                 sample_count,
                 dataset_role,
                 coverage,
+                root_perturbation=root_perturbation,
             )
             write_training_data(
                 training_output,
@@ -1057,6 +1163,7 @@ def play_games_parallel(
         red_config,
         black_config,
         training_directory,
+        root_perturbation,
     )
     try:
         with ProcessPoolExecutor(
@@ -1106,6 +1213,7 @@ def play_games_parallel(
                 sample_count,
                 dataset_role,
                 coverage,
+                root_perturbation=root_perturbation,
             )
             _merge_training_shards(
                 shard_paths,
@@ -1140,7 +1248,7 @@ def summarize(records: Sequence[GameRecord]) -> dict:
         else _side_name(record.winner)
         for record in records
     )
-    return {
+    summary = {
         "games": len(records),
         "unique_start_positions": len(
             {record.start_fen for record in records}
@@ -1159,6 +1267,22 @@ def summarize(records: Sequence[GameRecord]) -> dict:
         "reasons": dict(sorted(reasons.items())),
         "results": dict(sorted(results.items())),
     }
+    audits = [
+        record.root_perturbation
+        for record in records
+        if record.root_perturbation is not None
+    ]
+    if audits:
+        event_count = sum(audit.trigger_count for audit in audits)
+        summary["root_perturbation"] = {
+            "games": len(audits),
+            "triggered_games": sum(
+                audit.trigger_count > 0 for audit in audits
+            ),
+            "events": event_count,
+            "mean_events_per_game": event_count / len(audits),
+        }
+    return summary
 
 
 def summarize_report_data(report: dict) -> dict:
@@ -1227,6 +1351,7 @@ def build_report(
     node_limit: Optional[int] = None,
     mode: str = "comparison",
     dataset_role: Optional[str] = None,
+    root_perturbation: Optional[RootPerturbationConfig] = None,
 ) -> dict:
     settings = {
         "mode": mode,
@@ -1238,6 +1363,9 @@ def build_report(
         if dataset_role not in DATASET_ROLES:
             raise ValueError("unsupported dataset role")
         settings["dataset_role"] = dataset_role
+    if root_perturbation is not None and root_perturbation.enabled:
+        root_perturbation.validate()
+        settings["root_perturbation"] = root_perturbation.as_dict()
     return {
         "settings": settings,
         "summary": summarize(records),
@@ -1253,6 +1381,7 @@ def write_report(
     node_limit: Optional[int] = None,
     mode: str = "comparison",
     dataset_role: Optional[str] = None,
+    root_perturbation: Optional[RootPerturbationConfig] = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as stream:
@@ -1264,6 +1393,7 @@ def write_report(
                 node_limit,
                 mode,
                 dataset_role,
+                root_perturbation,
             ),
             stream,
             ensure_ascii=False,
@@ -1425,6 +1555,7 @@ def training_metadata(
     sample_count: int,
     dataset_role: Optional[str] = None,
     coverage: Optional[dict] = None,
+    root_perturbation: Optional[RootPerturbationConfig] = None,
 ) -> dict:
     if dataset_role is not None and dataset_role not in DATASET_ROLES:
         raise ValueError("unsupported dataset role")
@@ -1460,6 +1591,25 @@ def training_metadata(
         metadata["dataset_role"] = dataset_role
     if coverage is not None:
         metadata["coverage"] = coverage
+    if root_perturbation is not None and root_perturbation.enabled:
+        root_perturbation.validate()
+        metadata["root_perturbation"] = root_perturbation.as_dict()
+        audits = [
+            record.root_perturbation
+            for record in records
+            if record.root_perturbation is not None
+        ]
+        event_count = sum(audit.trigger_count for audit in audits)
+        metadata["root_perturbation_summary"] = {
+            "games": len(audits),
+            "triggered_games": sum(
+                audit.trigger_count > 0 for audit in audits
+            ),
+            "events": event_count,
+            "mean_events_per_game": (
+                event_count / len(audits) if audits else 0.0
+            ),
+        }
     return metadata
 
 
@@ -1518,6 +1668,26 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--games", type=int)
     parser.add_argument("--depth", type=int, default=3)
     parser.add_argument("--nodes-per-move", type=int)
+    parser.add_argument(
+        "--root-perturbation",
+        action="store_true",
+        help="enable bounded root-move perturbation for generated games",
+    )
+    parser.add_argument(
+        "--root-perturbation-seed",
+        type=int,
+        default=DEFAULT_ROOT_PERTURBATION_SEED,
+    )
+    parser.add_argument(
+        "--root-perturbation-margin-cp",
+        type=int,
+        default=DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+    )
+    parser.add_argument(
+        "--root-perturbation-candidates",
+        type=int,
+        default=DEFAULT_ROOT_PERTURBATION_CANDIDATES,
+    )
     parser.add_argument("--max-plies", type=int, default=DEFAULT_MAX_PLIES)
     parser.add_argument(
         "--openings-file",
@@ -1725,6 +1895,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "training data export currently requires the baseline "
                 "evaluator"
             )
+        root_perturbation = RootPerturbationConfig(
+            enabled=args.root_perturbation,
+            seed=args.root_perturbation_seed,
+            score_margin_cp=args.root_perturbation_margin_cp,
+            candidate_limit=args.root_perturbation_candidates,
+        )
+        root_perturbation.validate()
         records = play_games_parallel(
             games,
             args.depth,
@@ -1744,6 +1921,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             min_unique_positions_per_family=(
                 args.require_unique_positions_per_family
             ),
+            root_perturbation=root_perturbation,
         )
         if args.output is not None:
             write_report(
@@ -1754,6 +1932,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.nodes_per_move,
                 args.mode,
                 args.dataset_role,
+                root_perturbation=root_perturbation,
             )
         sample_count = None
         training_report = None

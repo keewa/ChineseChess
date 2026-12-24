@@ -179,6 +179,9 @@ def diagnose_packets(packets: Iterable[dict]) -> dict:
     occurrences = 0
     outcome_labeled_samples = 0
     rule_sensitive_samples = 0
+    perturbation_audited_games = 0
+    perturbation_triggered_games = 0
+    perturbation_events = 0
     for task_id in sorted(unique_packets):
         packet = unique_packets[task_id]
         reason = str(packet.get("reason", "unknown"))
@@ -198,6 +201,13 @@ def diagnose_packets(packets: Iterable[dict]) -> dict:
         )
         if packet.get("formal_data_eligible") and packet.get("winner") is not None:
             eligible_games_by_family[family] += 1
+        perturbation = packet.get("root_perturbation")
+        if isinstance(perturbation, dict):
+            perturbation_audited_games += 1
+            trigger_count = int(perturbation.get("trigger_count", 0))
+            perturbation_events += trigger_count
+            if trigger_count > 0:
+                perturbation_triggered_games += 1
         for sample in samples:
             occurrences += 1
             if outcome_labeled:
@@ -224,7 +234,7 @@ def diagnose_packets(packets: Iterable[dict]) -> dict:
         entry["count"] for entry in labels.values() if entry["count"] > 1
     )
     families = sorted(raw_games_by_family)
-    return {
+    diagnostics = {
         "task_records": len(unique_packets) + duplicate_task_records,
         "unique_tasks": len(unique_packets),
         "accidental_duplicate_task_records": duplicate_task_records,
@@ -258,6 +268,16 @@ def diagnose_packets(packets: Iterable[dict]) -> dict:
             "and only its first complete packet is used for training."
         ),
     }
+    if perturbation_audited_games:
+        diagnostics["root_perturbation"] = {
+            "audited_games": perturbation_audited_games,
+            "triggered_games": perturbation_triggered_games,
+            "events": perturbation_events,
+            "mean_events_per_game": (
+                perturbation_events / perturbation_audited_games
+            ),
+        }
+    return diagnostics
 
 
 def build_catalog_document(
@@ -265,19 +285,22 @@ def build_catalog_document(
     shard_entries: Sequence[Mapping],
     diagnostics: Mapping,
 ) -> dict:
+    settings = {
+        "depth": job["depth"],
+        "max_plies": job["max_plies"],
+        "nodes_per_move": job["nodes_per_move"],
+        "engines": job["engines"],
+        "search_profile": job["search_profile"],
+        "ruleset": job["ruleset"],
+    }
+    if job.get("root_perturbation"):
+        settings["root_perturbation"] = job["root_perturbation"]
     return {
         "format": CATALOG_FORMAT,
         "version": CATALOG_VERSION,
         "dataset_role": job["dataset_role"],
         "job_fingerprint": job["fingerprint"],
-        "settings": {
-            "depth": job["depth"],
-            "max_plies": job["max_plies"],
-            "nodes_per_move": job["nodes_per_move"],
-            "engines": job["engines"],
-            "search_profile": job["search_profile"],
-            "ruleset": job["ruleset"],
-        },
+        "settings": settings,
         "shards": list(shard_entries),
         "diagnostics": dict(diagnostics),
         "training_policy": (

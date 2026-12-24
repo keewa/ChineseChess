@@ -38,6 +38,12 @@ from .resumable_selfplay import (
     run_job as run_selfplay_job,
     set_worker_count,
 )
+from .root_perturbation import (
+    DEFAULT_ROOT_PERTURBATION_CANDIDATES,
+    DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+    DEFAULT_ROOT_PERTURBATION_SEED,
+    RootPerturbationConfig,
+)
 from .selfplay import (
     _ScheduledGame,
     _WorkerSettings,
@@ -544,6 +550,26 @@ def _build_parser() -> argparse.ArgumentParser:
     data.add_argument("--depth", type=_positive, default=4)
     data.add_argument("--max-plies", type=_positive, default=300)
     data.add_argument("--workers", type=int, default=40)
+    data.add_argument(
+        "--root-perturbation",
+        action="store_true",
+        help="enable bounded root-move perturbation for generated games",
+    )
+    data.add_argument(
+        "--root-perturbation-seed",
+        type=int,
+        default=DEFAULT_ROOT_PERTURBATION_SEED,
+    )
+    data.add_argument(
+        "--root-perturbation-margin-cp",
+        type=int,
+        default=DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+    )
+    data.add_argument(
+        "--root-perturbation-candidates",
+        type=int,
+        default=DEFAULT_ROOT_PERTURBATION_CANDIDATES,
+    )
     return parser
 
 
@@ -562,6 +588,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         result = run_job(args.job_dir)
     elif args.command == "data":
+        root_perturbation = RootPerturbationConfig(
+            enabled=args.root_perturbation,
+            seed=args.root_perturbation_seed,
+            score_margin_cp=args.root_perturbation_margin_cp,
+            candidate_limit=args.root_perturbation_candidates,
+        )
+        root_perturbation.validate()
         initialize_selfplay_job(
             args.job_dir,
             args.openings_file,
@@ -570,6 +603,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.max_plies,
             None,
             args.workers,
+            root_perturbation,
         )
         result = run_selfplay_job(args.job_dir)
     elif args.command == "training":

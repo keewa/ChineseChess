@@ -11,6 +11,12 @@ from typing import List, Optional, Sequence
 
 from .openings import Opening, load_openings, opening_position
 from .position import Position
+from .root_perturbation import (
+    DEFAULT_ROOT_PERTURBATION_CANDIDATES,
+    DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+    DEFAULT_ROOT_PERTURBATION_SEED,
+    RootPerturbationConfig,
+)
 from .rules import RULESET_SIMPLIFIED
 from .selfplay import (
     _ScheduledGame,
@@ -111,6 +117,7 @@ def initialize_job(
     max_plies: int,
     nodes_per_move: Optional[int],
     workers: int,
+    root_perturbation: Optional[RootPerturbationConfig] = None,
 ) -> dict:
     if depth < 1 or max_plies < 1 or workers < 0:
         raise ValueError("depth, max_plies and workers are out of range")
@@ -118,6 +125,8 @@ def initialize_job(
         raise ValueError("nodes_per_move must be positive")
     if dataset_role not in DATASET_ROLES:
         raise ValueError("unsupported dataset role")
+    if root_perturbation is not None:
+        root_perturbation.validate()
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
     job_path = job_dir / "job.json"
@@ -148,6 +157,8 @@ def initialize_job(
         "ruleset": RULESET_SIMPLIFIED,
         "max_attempts": 3,
     }
+    if root_perturbation is not None and root_perturbation.enabled:
+        config["root_perturbation"] = root_perturbation.as_dict()
     fingerprint = _job_fingerprint(config)
     job = {
         "format": JOB_FORMAT,
@@ -348,7 +359,7 @@ def _packet_for_record(task_id: int, opening: Opening, record) -> dict:
         result = "red"
     else:
         result = "black"
-    return {
+    packet = {
         "task_id": task_id,
         "opening_id": opening.name,
         "opening_family": opening.family or "unclassified",
@@ -369,6 +380,9 @@ def _packet_for_record(task_id: int, opening: Opening, record) -> dict:
             sample_to_dict(sample) for sample in samples
         ],
     }
+    if record.root_perturbation is not None:
+        packet["root_perturbation"] = record.root_perturbation.as_dict()
+    return packet
 
 
 def _worker_main(
@@ -380,6 +394,9 @@ def _worker_main(
     job_dir = Path(job_dir_text)
     job = _load_job(job_dir)
     openings = [_opening_from_dict(value) for value in job["selected_openings"]]
+    root_perturbation = RootPerturbationConfig.from_dict(
+        job.get("root_perturbation")
+    )
     settings = _WorkerSettings(
         int(job["depth"]),
         int(job["max_plies"]),
@@ -387,6 +404,7 @@ def _worker_main(
         DEFAULT_ENGINE,
         DEFAULT_ENGINE,
         None,
+        root_perturbation,
     )
     _initialize_worker(settings)
     create_shard(Path(shard_text))
@@ -437,6 +455,7 @@ def _worker_main(
                 player,
                 player,
                 settings.node_limit,
+                root_perturbation=settings.root_perturbation,
             )
             packet = _packet_for_record(task_id, opening, record)
             append_packet(stream, packet)
@@ -667,6 +686,26 @@ def _build_parser() -> argparse.ArgumentParser:
     start.add_argument("--depth", type=_positive_int, default=4)
     start.add_argument("--max-plies", type=_positive_int, default=300)
     start.add_argument("--nodes-per-move", type=_positive_int)
+    start.add_argument(
+        "--root-perturbation",
+        action="store_true",
+        help="enable bounded root-move perturbation for generated games",
+    )
+    start.add_argument(
+        "--root-perturbation-seed",
+        type=int,
+        default=DEFAULT_ROOT_PERTURBATION_SEED,
+    )
+    start.add_argument(
+        "--root-perturbation-margin-cp",
+        type=int,
+        default=DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+    )
+    start.add_argument(
+        "--root-perturbation-candidates",
+        type=int,
+        default=DEFAULT_ROOT_PERTURBATION_CANDIDATES,
+    )
     start.add_argument("--workers", type=_worker_count, default=40)
     resume = commands.add_parser("resume")
     resume.add_argument("job_dir", type=Path)
@@ -684,6 +723,13 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command == "start":
+        root_perturbation = RootPerturbationConfig(
+            enabled=args.root_perturbation,
+            seed=args.root_perturbation_seed,
+            score_margin_cp=args.root_perturbation_margin_cp,
+            candidate_limit=args.root_perturbation_candidates,
+        )
+        root_perturbation.validate()
         initialize_job(
             args.job_dir,
             args.openings_file,
@@ -692,6 +738,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.max_plies,
             args.nodes_per_move,
             args.workers,
+            root_perturbation,
         )
         result = run_job(args.job_dir)
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))

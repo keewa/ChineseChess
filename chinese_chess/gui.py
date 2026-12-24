@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import json
 import math
 import random
 import sys
@@ -18,6 +19,14 @@ from .notation import ChineseMove, translate_move, translate_move_sequence
 from .openings import Opening, load_single_opening
 from .play_book import DEFAULT_PLAY_BOOK_PATH, PlayBook, PlayBookChoice
 from .position import Move, Position, START_FEN
+from .root_perturbation import (
+    BOOK_EXIT_ROOT_PERTURBATION_PLIES,
+    DEFAULT_ROOT_PERTURBATION_END_PLY,
+    DEFAULT_ROOT_PERTURBATION_START_PLY,
+    RootPerturbationConfig,
+    RootPerturbationEvent,
+    should_trigger,
+)
 from .rules import (
     GAME_REPETITION_LIMIT,
     LONG_CHECK_LOSS,
@@ -504,6 +513,7 @@ class _GameSnapshot(NamedTuple):
     side_elapsed: Dict[int, float]
     side_time_checkpoints: Tuple[Tuple[float, float], ...]
     redo_steps: Tuple["_MoveStep", ...]
+    variation_events: Tuple[RootPerturbationEvent, ...] = ()
 
 
 class _CalloutStyle(NamedTuple):
@@ -762,6 +772,16 @@ class ChessApp:
                 except (OSError, ValueError):
                     self.opening_book = None
         self.opening_book_enabled = self.opening_book is not None
+        self.variation_enabled = True
+        self.variation_config = RootPerturbationConfig(enabled=True)
+        self.variation_seed = random.SystemRandom().getrandbits(64)
+        self.variation_events: List[RootPerturbationEvent] = []
+        self._pending_variation_move: Optional[Move] = None
+        self._pending_variation_event: Optional[RootPerturbationEvent] = None
+        self._pending_variation_side: Optional[int] = None
+        self._variation_window_start: Optional[int] = None
+        self._variation_window_end: Optional[int] = None
+        self._opening_book_used = False
 
         self.time_label_x = DEBUG_PANEL_LEFT
         self.time_minus_button = pygame.Rect(
@@ -855,6 +875,12 @@ class ChessApp:
             62,
             CONTROL_HEIGHT,
         )
+        self.variation_button = pygame.Rect(
+            self.opening_book_button.right + 4,
+            CONTROL_TOP,
+            44,
+            CONTROL_HEIGHT,
+        )
         seat_width = (inner_width - SEAT_GAP) // 2
         self.seat_cards = {
             RED: pygame.Rect(PANEL_LEFT, SEAT_TOP, seat_width, SEAT_HEIGHT),
@@ -946,6 +972,12 @@ class ChessApp:
         self.awaiting_engine = False
         self._engine_search_id = None
         self._active_engine_side = None
+        self._pending_variation_move = None
+        self._pending_variation_event = None
+        self._pending_variation_side = None
+        self._variation_window_start = None
+        self._variation_window_end = None
+        self._opening_book_used = False
         self.current_search_trace = None
         self.engine_info = {}
 
@@ -1339,6 +1371,13 @@ class ChessApp:
             started_ms,
         )
 
+    def _reset_variation_state(self) -> None:
+        self.variation_seed = random.SystemRandom().getrandbits(64)
+        self.variation_events = []
+        self._pending_variation_move = None
+        self._pending_variation_event = None
+        self._pending_variation_side = None
+
     def reset_game(self) -> None:
         self._cancel_current_search()
         for engine in self.engines.values():
@@ -1377,6 +1416,7 @@ class ChessApp:
         self.side_time_checkpoints = [(0.0, 0.0)]
         self.turn_started_at = None
         self.game_timer_started = False
+        self._reset_variation_state()
         self._reset_history_view()
         self._maybe_start_computer_search()
 
@@ -1468,6 +1508,7 @@ class ChessApp:
         ]
         self.turn_started_at = None
         self.game_timer_started = False
+        self._reset_variation_state()
         self._reset_history_view()
         if decision is not None:
             self.status = self._rule_status(decision)
@@ -1583,6 +1624,11 @@ class ChessApp:
         self.game_over = False
         self.legal_moves = position.legal_moves()
         self.history = history
+        self.variation_events = [
+            event
+            for event in self.variation_events
+            if event.ply <= len(history)
+        ]
         self.history_notation = notation
         self.selected = None
         self.selected_targets = []
@@ -1634,6 +1680,7 @@ class ChessApp:
             dict(self.side_elapsed),
             tuple(self.side_time_checkpoints),
             tuple(redo_steps),
+            tuple(self.variation_events),
         )
 
     def redo_move(self) -> None:
@@ -1671,6 +1718,7 @@ class ChessApp:
         self.game_over = snapshot.game_over
         self.legal_moves = self.position.legal_moves()
         self.history = list(snapshot.history)
+        self.variation_events = list(snapshot.variation_events)
         self.history_notation = list(snapshot.notation)
         self.selected = None
         self.selected_targets = []
@@ -1840,6 +1888,34 @@ class ChessApp:
         if self.opening_book is not None:
             self.opening_book_enabled = not self.opening_book_enabled
 
+    def toggle_variation(self) -> None:
+        self.variation_enabled = not self.variation_enabled
+
+    @staticmethod
+    def _root_event_from_dict(value: dict) -> RootPerturbationEvent:
+        return RootPerturbationEvent(
+            ply=int(value["ply"]),
+            best_move=str(value["best_move"]),
+            selected_move=str(value["selected_move"]),
+            search_score=int(value["search_score"]),
+            anchor_score=int(value["anchor_score"]),
+            selected_score=int(value["selected_score"]),
+            score_gap_cp=int(value["score_gap_cp"]),
+            roll=float(value["roll"]),
+            candidate_depth=int(value["candidate_depth"]),
+            candidate_limit=int(value["candidate_limit"]),
+            margin_cp=int(value["margin_cp"]),
+            candidate_source=str(value["candidate_source"]),
+            candidates=tuple(
+                (
+                    str(item["move"]),
+                    int(item["score"]),
+                    int(item["score_gap_cp"]),
+                )
+                for item in value.get("candidates", ())
+            ),
+        )
+
     def _try_opening_book_move(self) -> bool:
         if not self.opening_book_enabled or self.opening_book is None:
             return False
@@ -1850,6 +1926,7 @@ class ChessApp:
         )
         if choice is None:
             return False
+        self._opening_book_used = True
         self._play_opening_book_move(choice)
         return True
 
@@ -1899,6 +1976,20 @@ class ChessApp:
         if mode == "nnue" and self.nnue_model is None:
             self.status = "切换评估失败：缺少网络模型"
             return
+        if self._variation_window_start is None:
+            if self._opening_book_used:
+                self._variation_window_start = len(self.history) + 1
+                self._variation_window_end = (
+                    len(self.history)
+                    + BOOK_EXIT_ROOT_PERTURBATION_PLIES
+                )
+            else:
+                self._variation_window_start = (
+                    DEFAULT_ROOT_PERTURBATION_START_PLY
+                )
+                self._variation_window_end = (
+                    DEFAULT_ROOT_PERTURBATION_END_PLY
+                )
         engine = self._engine_for(side)
         if self._applied_evaluator.get(side) != mode:
             model = self.nnue_model if mode == "nnue" else None
@@ -1949,6 +2040,34 @@ class ChessApp:
                 pending.append((engine, event))
 
         for engine, event in pending:
+            if event.kind in ("rootcandidate", "rootcandidates"):
+                if (
+                    self._pending_variation_move is None
+                    or self._pending_variation_side is None
+                    or engine is not self.engines.get(
+                        self._pending_variation_side
+                    )
+                ):
+                    continue
+                if event.kind == "rootcandidate":
+                    try:
+                        payload = json.loads(
+                            event.line.split(" ", 1)[1]
+                        )
+                        self._pending_variation_event = (
+                            self._root_event_from_dict(payload)
+                        )
+                    except (
+                        OSError,
+                        ValueError,
+                        TypeError,
+                        KeyError,
+                        json.JSONDecodeError,
+                    ):
+                        self._pending_variation_event = None
+                else:
+                    self._finish_root_candidates()
+                continue
             if not self.awaiting_engine:
                 continue
             active = self.engines.get(self._active_engine_side)
@@ -2027,6 +2146,80 @@ class ChessApp:
             self.status = "引擎返回了非法着法：{}".format(coordinate)
             return
 
+        score = self.engine_info.get("score")
+        completed_depth = self.engine_info.get("depth")
+        if (
+            self.variation_enabled
+            and score is not None
+            and completed_depth is not None
+            and self._variation_window_start is not None
+            and self._variation_window_end is not None
+        ):
+            config = self.variation_config._replace(
+                enabled=True,
+                seed=self.variation_seed,
+                start_ply=self._variation_window_start,
+                end_ply=self._variation_window_end,
+                opening_scatter=not self._opening_book_used,
+            )
+            if should_trigger(
+                config,
+                self.variation_seed,
+                self.position,
+                self.rule_history,
+                move,
+                int(score),
+                int(completed_depth),
+            ):
+                side = self._active_engine_side
+                engine = self.engines.get(side) if side is not None else None
+                request = getattr(engine, "request_root_candidates", None)
+                if request is not None:
+                    try:
+                        request(
+                            self.variation_seed,
+                            config.score_margin_cp,
+                            config.candidate_limit,
+                            config.start_ply,
+                            config.end_ply,
+                            config.opening_scatter,
+                        )
+                    except (AttributeError, RuntimeError):
+                        pass
+                    else:
+                        self._pending_variation_move = move
+                        self._pending_variation_event = None
+                        self._pending_variation_side = side
+                        self.awaiting_engine = False
+                        self._active_engine_side = None
+                        self._engine_search_id = None
+                        return
+
+        self._commit_engine_move(move, coordinate)
+
+    def _finish_root_candidates(self) -> None:
+        move = self._pending_variation_move
+        event = self._pending_variation_event
+        self._pending_variation_move = None
+        self._pending_variation_event = None
+        self._pending_variation_side = None
+        if move is None:
+            return
+        if event is not None:
+            selected = next(
+                (
+                    candidate
+                    for candidate in self.legal_moves
+                    if candidate.coordinate() == event.selected_move
+                ),
+                None,
+            )
+            if selected is not None:
+                move = selected
+                self.variation_events.append(event)
+        self._commit_engine_move(move, move.coordinate())
+
+    def _commit_engine_move(self, move: Move, coordinate: str) -> None:
         self.redo_stack.clear()
         self._freeze_turn_timer()
         before_position = Position.from_fen(self.position.fen())
@@ -2458,6 +2651,9 @@ class ChessApp:
                 return
             if self.opening_book_button.collidepoint(event.pos):
                 self.toggle_opening_book()
+                return
+            if self.variation_button.collidepoint(event.pos):
+                self.toggle_variation()
                 return
             if (
                 not self.history_follow_latest
@@ -3553,6 +3749,11 @@ class ChessApp:
             "开局库",
             enabled=self.opening_book is not None,
             selected=self.opening_book_enabled,
+        )
+        self._draw_button(
+            self.variation_button,
+            "变化",
+            selected=self.variation_enabled,
         )
         self._draw_sound_control()
         self._draw_seat_cards()

@@ -205,6 +205,31 @@ class EngineClient:
         if not self._closed:
             self.send("ucinewgame")
 
+    def request_root_candidates(
+        self,
+        seed: int,
+        margin: int,
+        candidate_limit: int,
+        start_ply: int,
+        end_ply: int,
+        opening_scatter: bool,
+    ) -> None:
+        if self._closed:
+            raise RuntimeError("engine process is closed")
+        if self._state != _IDLE:
+            raise RuntimeError("engine is busy")
+        self.send(
+            "rootcandidates seed {} margin {} limit {} start {} end {} "
+            "scatter {}".format(
+                int(seed),
+                int(margin),
+                int(candidate_limit),
+                int(start_ply),
+                int(end_ply),
+                1 if opening_scatter else 0,
+            )
+        )
+
     def set_evaluator(self, nnue_model: Optional[Path]) -> None:
         if self._closed:
             raise RuntimeError("engine process is closed")
@@ -268,6 +293,10 @@ class EngineClient:
                     )
             elif line.startswith("info string error:"):
                 events.append(EngineEvent("error", line))
+            elif line.startswith("rootcandidate "):
+                events.append(EngineEvent("rootcandidate", line))
+            elif line == "rootcandidatesok":
+                events.append(EngineEvent("rootcandidates", line))
         return events
 
     def _stop_process(self) -> None:
