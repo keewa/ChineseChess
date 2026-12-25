@@ -443,7 +443,7 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
         self.assertEqual(searcher.transposition_generation, 0)
 
     def test_depth_selects_active_transposition_size_without_clearing(self):
-        from chinese_chess.search import _active_transposition_size_log
+        from chinese_chess.search.searcher import _active_transposition_size_log
 
         for depth in (6, 8, 9):
             self.assertEqual(

@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import inspect
+import os
+from functools import lru_cache
+from typing import Callable, List, Optional, Tuple
+
+import numpy as np
+
+from ..evaluation import BASELINE_EVALUATOR, Evaluator
+from ..nnue import NNUEEvaluator
+from ..nnue.model import PARAMETER_NAMES
+from ..position import Position
+from ..rules import RuleHistory
+from .results import *
+
+@lru_cache(maxsize=1)
+def _load_native_backend():
+    try:
+        from .. import _search_native
+    except ImportError:
+        return None
+    return _search_native
+
+def _resolve_search_backend(backend: Optional[str]) -> str:
+    if backend is None:
+        backend = os.environ.get("CHINESE_CHESS_SEARCH_BACKEND", "auto")
+    if backend not in ("auto", "python", "native"):
+        raise ValueError("search backend must be auto, python, or native")
+    return backend
+
+def _native_unsupported_reason(
+    *,
+    evaluator: Evaluator,
+) -> Optional[str]:
+    if evaluator is BASELINE_EVALUATOR or isinstance(evaluator, NNUEEvaluator):
+        return None
+    return "non-baseline evaluators"
+
+def _native_nnue_arguments(evaluator: Evaluator) -> Optional[Tuple]:
+    if not isinstance(evaluator, NNUEEvaluator):
+        return None
+    model = evaluator.model
+    buffers = tuple(
+        np.ascontiguousarray(getattr(model, name), dtype=np.float32).reshape(-1)
+        for name in PARAMETER_NAMES
+    )
+    return (
+        model.feature_width,
+        model.hidden1_width,
+        model.hidden2_width,
+    ) + buffers + (
+        model.feature_version,
+        model.relation_features,
+    )
+
+def native_search_available() -> bool:
+    return _load_native_backend() is not None
+
+@lru_cache(maxsize=1)
+def _native_supports_mate_policy(native) -> bool:
+    try:
+        parameters = inspect.signature(native.search_native).parameters
+    except (TypeError, ValueError):
+        return False
+    return "mate_policy" in parameters
+
+def _search_native_legacy(
+    native,
+    position: Position,
+    max_depth: int,
+    rule_history: Optional[RuleHistory],
+    node_limit: Optional[int],
+    deadline: Optional[float],
+    stop_requested: Optional[Callable[[], bool]],
+    on_iteration: Optional[Callable[[IterationInfo], None]],
+    evaluator: Evaluator,
+    mate_policy: str,
+) -> SearchResult:
+    iterations: List[IterationInfo] = []
+    shortest_win: Optional[int] = None
+
+    def legacy_callback(raw) -> None:
+        nonlocal shortest_win
+        depth, score, nodes, variation = raw
+        info = IterationInfo(depth, score, nodes, tuple(variation))
+        iterations.append(info)
+        if on_iteration is not None:
+            on_iteration(info)
+        mate_plies = info.mate_plies
+        if mate_policy == MATE_POLICY_FIRST and mate_plies is not None:
+            raise _StopNativeSearch
+        shortest_win = (
+            mate_plies
+            if mate_policy == MATE_POLICY_SHORTEST
+            and mate_plies is not None
+            and score > 0
+            else None
+        )
+        if (
+            mate_policy == MATE_POLICY_SHORTEST
+            and shortest_win is not None
+            and depth + 1 >= shortest_win
+        ):
+            raise _StopNativeSearch
+
+    try:
+        raw = native.search_native(
+            position,
+            max_depth,
+            rule_history,
+            node_limit,
+            deadline,
+            stop_requested,
+            legacy_callback,
+            nnue_model=_native_nnue_arguments(evaluator),
+        )
+    except _StopNativeSearch:
+        last = iterations[-1]
+        return SearchResult(
+            last.principal_variation[0] if last.principal_variation else None,
+            last.score,
+            len(iterations),
+            sum(item.nodes for item in iterations),
+            last.principal_variation,
+            tuple(iterations),
+        )
+
+    return SearchResult(
+        raw[0],
+        raw[1],
+        raw[2],
+        raw[3],
+        tuple(raw[4]),
+        tuple(iterations),
+    )
+

@@ -1,4 +1,6 @@
-from ._core import (
+from .cli import main
+from .native_backend import native_search_available
+from .results import (
     CAPTURE_BONUS,
     DEEP_TRANSPOSITION_DEPTH_THRESHOLD,
     DEEP_TRANSPOSITION_SIZE_LOG,
@@ -22,17 +24,14 @@ from ._core import (
     SHALLOW_TRANSPOSITION_SIZE_LOG,
     STOP_CHECK_INTERVAL,
     SearchResult,
-    Searcher,
     TRANSPOSITION_TABLE_SIZE,
     TT_EXACT,
     TT_LOWER,
     TT_MOVE_BONUS,
     TT_UPPER,
-    main,
     mate_distance,
-    native_search_available,
-    search,
 )
+from .searcher import Searcher, search
 
 __all__ = [
     "CAPTURE_BONUS",
