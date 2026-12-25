@@ -20,12 +20,13 @@ class WindowShell:
         show_window: bool,
         on_scale_changed: Callable[[Drawing], None],
         time_source: Optional[Callable[[], float]] = None,
+        caption: str = "中国象棋",
     ) -> None:
         enable_dpi_awareness()
         pygame.init()
         if icon_path.exists():
             pygame.display.set_icon(pygame.image.load(str(icon_path)))
-        pygame.display.set_caption("中国象棋")
+        pygame.display.set_caption(caption)
         self.logical_size = logical_size
         self.flags = 0 if show_window else pygame.HIDDEN
         self._show_window = show_window
