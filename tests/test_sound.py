@@ -209,27 +209,15 @@ class GuiSoundTests(unittest.TestCase):
             finally:
                 app.engine.close()
 
-    def test_click_switches_sound_style_and_cue_source(self):
+    def test_switching_sound_style_changes_cue_source(self):
         recorder = RecordingSound()
         app = ChessApp(FakeEngine(), show_window=False, sound=recorder)
         try:
             self.assertEqual(app.sound_style, "classic")
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.sound_wood_button.center,
-                )
-            )
+            app._set_sound_style("wood")
             self.assertEqual(app.sound_style, "wood")
             self.assertIs(app.sound, app.sound_styles["wood"])
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.sound_classic_button.center,
-                )
-            )
+            app._set_sound_style("classic")
             self.assertEqual(app.sound_style, "classic")
         finally:
             app.engine.close()

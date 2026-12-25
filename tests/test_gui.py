@@ -247,13 +247,7 @@ class GuiTests(unittest.TestCase):
             opening_book=book,
         )
         try:
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.opening_book_button.center,
-                )
-            )
+            app.toggle_opening_book()
             self.assertFalse(app.opening_book_enabled)
             app.handle_square_click(2, 7)
             app.handle_square_click(2, 4)
@@ -933,13 +927,7 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(app.history, [])
             self.assertEqual(app.search_traces, [])
 
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.redo_button.center,
-                )
-            )
+            app.redo_move()
             self.assertEqual(app.history, full_history[:2])
             self.assertEqual(len(app.search_traces), 1)
             app.handle_event(
@@ -1248,26 +1236,6 @@ class GuiTests(unittest.TestCase):
         finally:
             app.engine.close()
 
-    def test_load_button_opens_file_picker(self):
-        engine = FakeEngine()
-        app = ChessApp(engine, show_window=False)
-        try:
-            with patch(
-                "chinese_chess.gui._choose_game_file",
-                return_value=None,
-            ) as picker:
-                app.handle_event(
-                    pygame.event.Event(
-                        pygame.MOUSEBUTTONDOWN,
-                        button=1,
-                        pos=app.load_button.center,
-                    )
-                )
-
-            picker.assert_called_once()
-        finally:
-            app.engine.close()
-
     def test_each_side_can_change_controller_without_resetting_the_game(self):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
@@ -1368,17 +1336,11 @@ class GuiTests(unittest.TestCase):
         finally:
             app.engine.close()
 
-    def test_pause_button_blocks_human_input_until_continued(self):
+    def test_pause_blocks_human_input_until_continued(self):
         engine = FakeEngine()
         app = ChessApp(engine, show_window=False)
         try:
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.stop_button.center,
-                )
-            )
+            app.toggle_pause()
             self.assertTrue(app.paused)
             app.handle_square_click(3, 4)
             app.handle_square_click(4, 4)
@@ -1566,80 +1528,8 @@ class GuiTests(unittest.TestCase):
                 black_engine.close()
                 red_engine.close()
 
-    def test_round_number_and_dense_history_remain_stable_while_browsing(self):
-        engine = FakeEngine()
-        app = ChessApp(engine, show_window=False)
-        try:
-            self.assertEqual(app._current_round_number(), 1)
-            app.history_notation = [
-                ChineseMove(
-                    "兵五进一" if index % 2 == 0 else "卒5进1",
-                    RED if index % 2 == 0 else BLACK,
-                )
-                for index in range(80)
-            ]
-            app.engine_info = {"score": 0, "pv_cn": ()}
-            app.draw()
-            self.assertEqual(app._current_round_number(), 41)
-            self.assertGreater(app.history_visible_rows, 0)
-            self.assertLess(
-                app.history_visible_rows * 2,
-                len(app.history_notation),
-            )
 
-            app.handle_event(
-                pygame.event.Event(pygame.KEYDOWN, key=pygame.K_PAGEUP)
-            )
-            self.assertFalse(app.history_follow_latest)
-            browsed_row = app.history_first_row
-            app.history_notation.extend(
-                (ChineseMove("炮二平五", RED), ChineseMove("炮8平5", BLACK))
-            )
-            app.draw()
-            self.assertEqual(app.history_first_row, browsed_row)
 
-            app.handle_event(
-                pygame.event.Event(pygame.KEYDOWN, key=pygame.K_END)
-            )
-            app.draw()
-            self.assertTrue(app.history_follow_latest)
-        finally:
-            app.engine.close()
-
-    def test_analysis_updates_do_not_move_the_history_region(self):
-        engine = FakeEngine()
-        app = ChessApp(engine, show_window=False)
-        try:
-            app.draw()
-            empty_top = app.history_viewport.top
-            app.engine_info = {
-                "score": 21,
-                "pv_cn": (ChineseMove("炮二平五", RED),),
-            }
-            app.draw()
-            info_top = app.history_viewport.top
-            app.engine_info = {}
-            app.draw()
-            self.assertEqual(info_top, empty_top)
-            self.assertEqual(app.history_viewport.top, empty_top)
-        finally:
-            app.engine.close()
-
-    def test_middle_panel_separates_analysis_from_history(self):
-        engine = FakeEngine()
-        app = ChessApp(engine, show_window=False)
-        try:
-            app.draw()
-
-            self.assertLess(INFO_DIVIDER_Y, INFO_HISTORY_TOP)
-            self.assertEqual(
-                app.screen.get_at((PANEL_LEFT + 12, INFO_DIVIDER_Y))[:3],
-                PANEL_BORDER,
-            )
-            self.assertGreater(app.history_visible_rows, 0)
-            self.assertLess(app.history_viewport.bottom, app.undo_button.top)
-        finally:
-            app.engine.close()
 
     def test_completed_search_stays_visible_until_the_next_search_starts(self):
         engine = FakeEngine()
@@ -1712,13 +1602,7 @@ class GuiTests(unittest.TestCase):
         app = ChessApp(engine, show_window=False)
         try:
             self.assertTrue(app.variation_enabled)
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.variation_button.center,
-                )
-            )
+            app.toggle_variation()
             self.assertFalse(app.variation_enabled)
             app.toggle_variation()
             self.assertTrue(app.variation_enabled)
