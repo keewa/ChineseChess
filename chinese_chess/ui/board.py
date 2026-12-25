@@ -21,10 +21,13 @@ from .drawing import Drawing
 
 CELL_SIZE = 60
 BOARD_LEFT = 34
-BOARD_TOP = 34
+BOARD_TOP = 62
 BOARD_RIGHT = BOARD_LEFT + (BOARD_WIDTH - 1) * CELL_SIZE
 BOARD_BOTTOM = BOARD_TOP + (BOARD_HEIGHT - 1) * CELL_SIZE
 BOARD_FRAME_MARGIN = 34
+BOARD_SURFACE_WIDTH = BOARD_RIGHT - BOARD_LEFT + BOARD_FRAME_MARGIN * 2
+BOARD_SURFACE_HEIGHT = 676
+FILE_LABEL_FONT_SIZE = 24
 PIECE_RADIUS = 25
 PIECE_SUPERSAMPLE = 4
 PIECE_SPRITE_PADDING = 4
@@ -237,11 +240,14 @@ class BoardView:
         self.drawing = drawing
         self.ui_scale = drawing.scale
         self.river_font = drawing.font(30, bold=True)
+        self.file_label_font = drawing.font(FILE_LABEL_FONT_SIZE, bold=True)
         self.piece_highres_font = drawing.font(32 * PIECE_SUPERSAMPLE, bold=True)
         self.callout_surfaces = self._build_callout_surfaces()
         self.piece_sprites = self._build_piece_sprites()
         self.attention_marker = self._build_attention_marker()
-        self.surface = self._new_surface((BOARD_RIGHT - BOARD_LEFT + BOARD_FRAME_MARGIN * 2, BOARD_BOTTOM - BOARD_TOP + BOARD_FRAME_MARGIN * 2))
+        self.surface = self._new_surface(
+            (BOARD_SURFACE_WIDTH, BOARD_SURFACE_HEIGHT)
+        )
         self.effect_layer = self._new_surface(self.surface.get_size(), pygame.SRCALPHA)
 
     def present(self, picture: BoardPicture) -> None:
@@ -761,6 +767,7 @@ class BoardView:
                 )
                 x += width + spacing
 
+        self._draw_file_labels()
         animation_ms = now_ms
         self._refresh_capture_effects(animation_ms)
         self._refresh_landing_effects(animation_ms)
@@ -819,6 +826,31 @@ class BoardView:
                 attention_marks,
             )
         self._draw_board_callout(animation_ms)
+
+    def _draw_file_labels(self) -> None:
+        red_labels = ("九", "八", "七", "六", "五", "四", "三", "二", "一")
+        black_labels = tuple(str(number) for number in range(1, 10))
+        if self.board_flipped:
+            top_labels, top_color = red_labels[::-1], RED_COLOR
+            bottom_labels, bottom_color = black_labels[::-1], BLACK_COLOR
+        else:
+            top_labels, top_color = black_labels, BLACK_COLOR
+            bottom_labels, bottom_color = red_labels, RED_COLOR
+        top_y = BOARD_TOP - 40
+        bottom_y = BOARD_BOTTOM + 48
+        for col, (top_text, bottom_text) in enumerate(
+            zip(top_labels, bottom_labels)
+        ):
+            x = BOARD_LEFT + col * CELL_SIZE
+            for text, color, y in (
+                (top_text, top_color, top_y),
+                (bottom_text, bottom_color, bottom_y),
+            ):
+                self._blit_centered(
+                    self.screen,
+                    self.file_label_font.render(text, True, color),
+                    (x, y),
+                )
 
     def _sync_attention_marks(
         self,

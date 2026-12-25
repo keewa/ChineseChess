@@ -16,7 +16,7 @@ DEBUG_PANEL_LEFT = PANEL_MARGIN
 DEBUG_PANEL_TOP = 0
 DEBUG_PANEL_WIDTH = 400
 DEBUG_PANEL_RIGHT = DEBUG_PANEL_LEFT + DEBUG_PANEL_WIDTH
-PANEL_BOTTOM = 608
+PANEL_BOTTOM = 676
 PANEL = (216, 210, 200)
 PANEL_ELEVATED = (232, 226, 215)
 PANEL_BORDER = (179, 173, 164)
@@ -37,9 +37,9 @@ DEBUG_ROW_HEIGHT = 26
 DEBUG_NUMBER_FONT_SIZE = 15
 DEBUG_CONTROL_NUMBER_FONT_SIZE = 24
 DEPTH_NUMBER_FONT_SIZE = 18
-DEBUG_SUMMARY_SEPARATOR_Y = 537
-DEBUG_SUMMARY_LABEL_Y = 549
-DEBUG_SUMMARY_TEXT_Y = 573
+DEBUG_SUMMARY_SEPARATOR_Y = 605
+DEBUG_SUMMARY_LABEL_Y = 617
+DEBUG_SUMMARY_TEXT_Y = 641
 
 
 @dataclass(frozen=True)
@@ -400,13 +400,13 @@ class DebugPanel:
         self._draw_line(
             self.screen,
             PANEL_BORDER,
-            (DEBUG_PANEL_LEFT, 158),
-            (DEBUG_PANEL_RIGHT - 16, 158),
+            (DEBUG_PANEL_LEFT, 137),
+            (DEBUG_PANEL_RIGHT - 16, 137),
         )
         self._blit(
             self.screen,
             self.small_font.render("逐层结果", True, MUTED),
-            (DEBUG_PANEL_LEFT, 174),
+            (DEBUG_PANEL_LEFT, 153),
         )
         columns = (
             ("层数", 0, 32, True),
