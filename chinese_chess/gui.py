@@ -57,6 +57,7 @@ from .ui.board import (
 from .ui.info_panel import InfoPanel, InfoPanelState
 from .ui.debug_panel import DebugPanel, DebugPanelState
 from .match_session import MatchSession
+from .ui.shell import WindowShell
 
 _DEFAULT_OPENING_BOOK = object()
 
@@ -366,39 +367,21 @@ class ChessApp:
         opening_book_path: object = _DEFAULT_OPENING_BOOK,
         opening_book: Optional[PlayBook] = None,
     ) -> None:
-        enable_dpi_awareness()
-        pygame.init()
-        if APP_ICON_PATH.exists():
-            pygame.display.set_icon(pygame.image.load(str(APP_ICON_PATH)))
-        pygame.display.set_caption("中国象棋")
-        flags = 0 if show_window else pygame.HIDDEN
-        self._show_window = show_window
-        self._window_flags = flags
-        self.ui_scale = dpi_scale(window_dpi()) if show_window else 1.0
-        self.drawing = Drawing(self.ui_scale)
+        self.shell = WindowShell(
+            (WINDOW_WIDTH, WINDOW_HEIGHT),
+            APP_ICON_PATH,
+            show_window,
+            self._on_scale_changed,
+        )
         self.info_panel = InfoPanel(self.drawing)
         self.debug_panel = DebugPanel(self.drawing)
-        self.screen = pygame.display.set_mode(
-            self._size_px((WINDOW_WIDTH, WINDOW_HEIGHT)),
-            flags,
-        )
-        self._window_handle = 0
-        try:
-            self._window_handle = int(
-                pygame.display.get_wm_info().get("window", 0)
-            )
-        except (AttributeError, pygame.error):
-            pass
-        self.clock = pygame.time.Clock()
         self.board = BoardView(self.drawing)
-        self._build_render_resources()
         self.sound_styles = {
             "classic": sound if sound is not None else SoundBank(),
             "wood": sound if sound is not None else WoodSoundBank(),
         }
         self.sound_style = sound_style if sound_style in self.sound_styles else "classic"
         self.sound = self.sound_styles[self.sound_style]
-        self.running = True
         requested_book = (
             DEFAULT_PLAY_BOOK_PATH
             if opening_book_path is _DEFAULT_OPENING_BOOK
@@ -411,6 +394,22 @@ class ChessApp:
             opening_book_path=requested_book,
             opening_book=opening_book,
         )
+
+    @property
+    def drawing(self) -> Drawing:
+        return self.shell.drawing
+
+    @property
+    def screen(self) -> pygame.Surface:
+        return self.shell.screen
+
+    @property
+    def ui_scale(self) -> float:
+        return self.shell.ui_scale
+
+    @property
+    def running(self) -> bool:
+        return self.shell.running
 
     def __getattr__(self, name: str) -> object:
         session = self.__dict__.get("session")
@@ -509,35 +508,10 @@ class ChessApp:
         self.sound = self.sound_styles[style]
         self.sound.play("move")
 
-    def _build_render_resources(self) -> None:
-        self.title_font = self.drawing.font(26, bold=True)
-        self.body_font = self.drawing.font(20)
-        self.small_font = self.drawing.font(16)
-        self.number_font = self.drawing.tabular_font(DEBUG_NUMBER_FONT_SIZE)
-        self.control_number_font = self.drawing.tabular_font(
-            DEBUG_CONTROL_NUMBER_FONT_SIZE
-        )
-        self.depth_number_font = self.drawing.tabular_font(
-            DEPTH_NUMBER_FONT_SIZE
-        )
-        self.evaluation_text_font = self.drawing.font(18, bold=True)
-
-    def _refresh_ui_scale(self) -> None:
-        if not self._show_window or sys.platform != "win32":
-            return
-        new_scale = dpi_scale(window_dpi(self._window_handle))
-        if abs(new_scale - self.ui_scale) < 0.001:
-            return
-        self.ui_scale = new_scale
-        self.drawing = Drawing(new_scale)
-        self.board.update_drawing(self.drawing)
-        self.info_panel.update_drawing(self.drawing)
-        self.debug_panel.update_drawing(self.drawing)
-        self.screen = pygame.display.set_mode(
-            self._size_px((WINDOW_WIDTH, WINDOW_HEIGHT)),
-            self._window_flags,
-        )
-        self._build_render_resources()
+    def _on_scale_changed(self, drawing: Drawing) -> None:
+        self.board.update_drawing(drawing)
+        self.info_panel.update_drawing(drawing)
+        self.debug_panel.update_drawing(drawing)
 
     def _px(self, value: float) -> int:
         return self.drawing.px(value)
@@ -682,16 +656,11 @@ class ChessApp:
         return True
 
     def handle_event(self, event: pygame.event.Event) -> None:
-        if event.type in (
-            pygame.WINDOWDISPLAYCHANGED,
-            pygame.WINDOWMOVED,
-        ):
-            self._refresh_ui_scale()
         if event.type == pygame.QUIT:
-            self.running = False
+            self.shell.close()
         elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                self.running = False
+                self.shell.close()
             elif event.key == pygame.K_r:
                 self.reset_game()
             elif event.key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
@@ -861,13 +830,7 @@ class ChessApp:
 
     def run(self) -> None:
         try:
-            while self.running:
-                for event in pygame.event.get():
-                    self.handle_event(event)
-                self.process_engine_events()
-                self.draw()
-                pygame.display.flip()
-                self.clock.tick(60)
+            self.shell.run(self.handle_event, self._frame)
         finally:
             seen = set()
             for engine in tuple(self.engines.values()):
@@ -875,7 +838,12 @@ class ChessApp:
                     continue
                 seen.add(id(engine))
                 engine.close()
+            self.shell.close()
             pygame.quit()
+
+    def _frame(self) -> None:
+        self.process_engine_events()
+        self.draw()
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
