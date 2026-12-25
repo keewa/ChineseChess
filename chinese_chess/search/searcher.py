@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from typing import Callable, Optional, Tuple
 
-from ..evaluation import BASELINE_EVALUATOR, Evaluator
-from ..position import Position
-from ..rules import RuleHistory
+from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator
+from chinese_chess.core.position import Position
+from chinese_chess.core.rules import RuleHistory
 from .native_backend import _load_native_backend, _native_nnue_arguments, _native_supports_mate_policy, _native_unsupported_reason, _resolve_search_backend, _search_native_legacy
 from .python_backend import _search_python
 from .results import *

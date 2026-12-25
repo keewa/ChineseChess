@@ -7,11 +7,11 @@ from typing import Callable, List, Optional, Tuple
 
 import numpy as np
 
-from ..evaluation import BASELINE_EVALUATOR, Evaluator
+from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator
 from ..nnue import NNUEEvaluator
 from ..nnue.model import PARAMETER_NAMES
-from ..position import Position
-from ..rules import RuleHistory
+from chinese_chess.core.position import Position
+from chinese_chess.core.rules import RuleHistory
 from .results import *
 
 @lru_cache(maxsize=1)

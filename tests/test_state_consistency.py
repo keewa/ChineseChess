@@ -2,7 +2,7 @@ import random
 import time
 import unittest
 
-from chinese_chess.position import Position, START_FEN
+from chinese_chess.core.position import Position, START_FEN
 from chinese_chess.search import search
 
 

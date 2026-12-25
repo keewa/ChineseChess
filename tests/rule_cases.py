@@ -1,6 +1,6 @@
 from typing import NamedTuple, Optional, Tuple
 
-from chinese_chess.layout import RED
+from chinese_chess.core.layout import RED
 
 
 class RuleCase(NamedTuple):

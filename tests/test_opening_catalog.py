@@ -3,14 +3,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from chinese_chess.opening_catalog import (
+from chinese_chess.openings.catalog import (
     REQUIRED_PLIES,
     classify_opening,
     iter_iccs_games,
     sample_weighted_catalog,
     select_wxf_catalog,
 )
-from chinese_chess.openings import load_openings
+from chinese_chess.openings.game_file import load_openings
 
 
 ROOT = Path(__file__).resolve().parent.parent

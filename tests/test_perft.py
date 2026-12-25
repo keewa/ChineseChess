@@ -1,7 +1,7 @@
 import unittest
 
-from chinese_chess.perft import perft
-from chinese_chess.position import Position, START_FEN
+from chinese_chess.tools.perft import perft
+from chinese_chess.core.position import Position, START_FEN
 from tests.perft_cases import ADDITIONAL_CPW_POSITIONS, START_POSITION_COUNTS
 
 

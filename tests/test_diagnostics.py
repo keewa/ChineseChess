@@ -1,9 +1,9 @@
 import unittest
 
-from chinese_chess.diagnostics import SearchTrace, build_diagnostic_report
-from chinese_chess.layout import BLACK
-from chinese_chess.notation import ChineseMove
-from chinese_chess.position import Position, START_FEN
+from chinese_chess.match.diagnostics import SearchTrace, build_diagnostic_report
+from chinese_chess.core.layout import BLACK
+from chinese_chess.core.notation import ChineseMove
+from chinese_chess.core.position import Position, START_FEN
 
 
 class DiagnosticReportTests(unittest.TestCase):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 from typing import List, NamedTuple, Optional, Tuple
 
-from .layout import (
+from chinese_chess.core.layout import (
     ADVISOR,
     ADVISOR_ATTACKERS,
     ADVISOR_TARGETS,

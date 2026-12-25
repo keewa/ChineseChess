@@ -2,7 +2,7 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from chinese_chess.engine_client import EngineClient
+from chinese_chess.match.engine_client import EngineClient
 from chinese_chess.nnue import NNUEModel, save_model
 
 

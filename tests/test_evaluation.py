@@ -1,14 +1,14 @@
 import unittest
 
-from chinese_chess.evaluation import (
+from chinese_chess.core.evaluation import (
     _cannon_phase_adjustment,
     _rook_open_directions,
     _unblocked_horse_legs,
     evaluate,
     evaluate_for_side,
 )
-from chinese_chess.layout import BLACK, RED
-from chinese_chess.position import Position, START_FEN
+from chinese_chess.core.layout import BLACK, RED
+from chinese_chess.core.position import Position, START_FEN
 
 
 class EvaluationTests(unittest.TestCase):

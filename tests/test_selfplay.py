@@ -7,21 +7,21 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from chinese_chess.layout import RED
-from chinese_chess.openings import (
+from chinese_chess.core.layout import RED
+from chinese_chess.openings.game_file import (
     load_openings,
     load_single_opening,
     opening_position,
 )
-from chinese_chess.position import Position, START_FEN
-from chinese_chess.rules import (
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.core.rules import (
     LONG_CHECK_LOSS,
     NATURAL_LIMIT_DRAW,
     NO_LEGAL_MOVES,
     RuleDecision,
     RuleHistory,
 )
-from chinese_chess.selfplay import (
+from chinese_chess.training.selfplay import (
     BUILTIN_OPENINGS,
     DEFAULT_MAX_PLIES,
     UNRESOLVED,
@@ -124,7 +124,7 @@ class SelfPlayTests(unittest.TestCase):
 
     def test_repetition_game_is_excluded_from_formal_data(self):
         with patch(
-            "chinese_chess.selfplay.Searcher.search",
+            "chinese_chess.training.selfplay.Searcher.search",
             side_effect=fake_cycle_search,
         ):
             record = play_game(depth=1, max_plies=8)
@@ -137,7 +137,7 @@ class SelfPlayTests(unittest.TestCase):
 
     def test_ply_limit_is_not_treated_as_formal_result(self):
         with patch(
-            "chinese_chess.selfplay.Searcher.search",
+            "chinese_chess.training.selfplay.Searcher.search",
             side_effect=fake_cycle_search,
         ):
             record = play_game(depth=1, max_plies=1)
@@ -389,7 +389,7 @@ class SelfPlayTests(unittest.TestCase):
 
     def test_node_limit_is_forwarded_to_the_search(self):
         with patch(
-            "chinese_chess.selfplay.Searcher.search",
+            "chinese_chess.training.selfplay.Searcher.search",
             side_effect=fake_cycle_search,
         ) as mocked_search:
             play_game(depth=1, max_plies=2, node_limit=25)

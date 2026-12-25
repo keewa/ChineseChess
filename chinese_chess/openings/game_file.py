@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple, Tuple, Union
 
-from .position import Move, Position, START_FEN
+from chinese_chess.core.position import Move, Position, START_FEN
 
 
 class Opening(NamedTuple):

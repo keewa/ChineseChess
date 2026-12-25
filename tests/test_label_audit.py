@@ -1,8 +1,8 @@
 import unittest
 
-from chinese_chess.label_audit import audit_label_consistency
-from chinese_chess.position import Position, START_FEN
-from chinese_chess.training_data import TrainingSample
+from chinese_chess.training.label_audit import audit_label_consistency
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.training.training_data import TrainingSample
 
 
 def sample(outcome, game_id, opening="opening"):

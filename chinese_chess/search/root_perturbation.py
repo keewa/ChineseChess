@@ -4,8 +4,8 @@ import hashlib
 import random
 from typing import Callable, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from .position import Move, Position, START_FEN
-from .rules import RuleHistory
+from chinese_chess.core.position import Move, Position, START_FEN
+from chinese_chess.core.rules import RuleHistory
 
 
 DEFAULT_ROOT_PERTURBATION_SEED = 20261224

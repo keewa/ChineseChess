@@ -1,6 +1,6 @@
 import unittest
 
-from chinese_chess.inference_benchmark import measure_inference_cost
+from chinese_chess.tools.inference_benchmark import measure_inference_cost
 from chinese_chess.nnue import RELATION_FEATURES_PER_PERSPECTIVE
 
 

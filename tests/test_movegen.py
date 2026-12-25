@@ -1,6 +1,6 @@
 import unittest
 
-from chinese_chess.position import Position
+from chinese_chess.core.position import Position
 
 
 def move_names_from(position, source):

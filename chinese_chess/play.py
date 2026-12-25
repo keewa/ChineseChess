@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from .gui import ChessApp
+from chinese_chess.ui.play_window import ChessApp
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

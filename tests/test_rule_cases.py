@@ -1,6 +1,6 @@
 import unittest
 
-from chinese_chess.rules import RuleHistory, judge_simplified_rules
+from chinese_chess.core.rules import RuleHistory, judge_simplified_rules
 from rule_cases import RULE_CASES
 
 

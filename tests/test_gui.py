@@ -10,7 +10,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
 import pygame
 
-from chinese_chess.gui import (
+from chinese_chess.ui.play_window import (
     APP_ICON_PATH,
     DEBUG_PANEL_LEFT,
     DEBUG_PANEL_RIGHT,
@@ -30,14 +30,14 @@ from chinese_chess.gui import (
     _screen_to_square,
     _square_center,
 )
-from chinese_chess.diagnostics import SearchTrace
-from chinese_chess.layout import BLACK, BOARD_WIDTH, PIECES_PER_SIDE, RED
-from chinese_chess.engine_client import EngineEvent
-from chinese_chess.notation import ChineseMove
-from chinese_chess.openings import load_single_opening, opening_position
-from chinese_chess.play_book import PlayBook
-from chinese_chess.position import Position, START_FEN
-from chinese_chess.rules import (
+from chinese_chess.match.diagnostics import SearchTrace
+from chinese_chess.core.layout import BLACK, BOARD_WIDTH, PIECES_PER_SIDE, RED
+from chinese_chess.match.engine_client import EngineEvent
+from chinese_chess.core.notation import ChineseMove
+from chinese_chess.openings.game_file import load_single_opening, opening_position
+from chinese_chess.openings.play_book import PlayBook
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.core.rules import (
     LONG_CHECK_LOSS,
     MUTUAL_CHECK_DRAW,
     NATURAL_LIMIT_DRAW,
@@ -45,7 +45,7 @@ from chinese_chess.rules import (
     RuleDecision,
     RuleHistory,
 )
-from chinese_chess.root_perturbation import (
+from chinese_chess.search.root_perturbation import (
     RootPerturbationConfig,
     RootPerturbationEvent,
 )
@@ -150,7 +150,7 @@ class GuiTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         book_path = Path(directory.name) / "unavailable-book.json"
-        default_path = patch("chinese_chess.gui.DEFAULT_PLAY_BOOK_PATH", book_path)
+        default_path = patch("chinese_chess.ui.play_window.DEFAULT_PLAY_BOOK_PATH", book_path)
         default_path.start()
         self.addCleanup(default_path.stop)
 
@@ -433,7 +433,7 @@ class GuiTests(unittest.TestCase):
         clock = [100.0]
         engine = FakeEngine()
         with patch(
-            "chinese_chess.gui.time.perf_counter",
+            "chinese_chess.ui.play_window.time.perf_counter",
             side_effect=lambda: clock[0],
         ):
             app = ChessApp(engine, show_window=False)
@@ -486,7 +486,7 @@ class GuiTests(unittest.TestCase):
         engine = FakeEngine()
         book = PlayBook.from_entries({"": {"c3c4": 1}})
         with patch(
-            "chinese_chess.gui.time.perf_counter",
+            "chinese_chess.ui.play_window.time.perf_counter",
             side_effect=lambda: clock[0],
         ):
             app = ChessApp(
@@ -525,7 +525,7 @@ class GuiTests(unittest.TestCase):
         clock = [100.0]
         engine = FakeEngine()
         with patch(
-            "chinese_chess.gui.time.perf_counter",
+            "chinese_chess.ui.play_window.time.perf_counter",
             side_effect=lambda: clock[0],
         ):
             app = ChessApp(engine, show_window=False)
@@ -1003,7 +1003,7 @@ class GuiTests(unittest.TestCase):
                 "info depth 1 score 0 nodes 12 time 0 pv b7b0"
             )
             with patch(
-                "chinese_chess.gui._copy_to_clipboard",
+                "chinese_chess.ui.play_window._copy_to_clipboard",
                 return_value=True,
             ) as clipboard:
                 app._apply_debug_command("copy_diagnostics")
@@ -1022,7 +1022,7 @@ class GuiTests(unittest.TestCase):
         try:
             opening = load_single_opening(REAL_OPENING_PATH)
             with patch(
-                "chinese_chess.gui._choose_game_file",
+                "chinese_chess.ui.play_window._choose_game_file",
                 return_value=REAL_OPENING_PATH,
             ):
                 self.assertTrue(app.load_game_file())
@@ -1077,7 +1077,7 @@ class GuiTests(unittest.TestCase):
                     encoding="utf-8",
                 )
                 with patch(
-                    "chinese_chess.gui._choose_game_file",
+                    "chinese_chess.ui.play_window._choose_game_file",
                     return_value=path,
                 ):
                     self.assertTrue(app.load_game_file())
@@ -1113,7 +1113,7 @@ class GuiTests(unittest.TestCase):
                     encoding="utf-8",
                 )
                 with patch(
-                    "chinese_chess.gui._choose_game_file",
+                    "chinese_chess.ui.play_window._choose_game_file",
                     return_value=path,
                 ):
                     self.assertFalse(app.load_game_file())

@@ -9,7 +9,7 @@ from typing import Dict, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ..layout import BLACK, RED
+from chinese_chess.core.layout import BLACK, RED
 from .features import (
     FEATURE_VERSION,
     RELATION_FEATURES_PER_PERSPECTIVE,

@@ -6,7 +6,7 @@ from libc.math cimport nearbyint
 from libc.string cimport memset
 from cpython.ref cimport PyObject
 
-from .position import Move
+from .core.position import Move
 from time import perf_counter as _python_perf_counter
 
 
@@ -496,9 +496,9 @@ def _initialize_tables():
     cdef uint64_t prefix_low
     cdef uint64_t prefix_high
 
-    from . import evaluation as evaluation_module
-    from . import layout as layout_module
-    from . import position as position_module
+    from .core import evaluation as evaluation_module
+    from .core import layout as layout_module
+    from .core import position as position_module
     from .nnue import features as nnue_features_module
 
     for color in range(2):

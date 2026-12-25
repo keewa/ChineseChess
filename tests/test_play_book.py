@@ -1,8 +1,8 @@
 import random
 import unittest
 
-from chinese_chess.play_book import DEFAULT_PLAY_BOOK_PATH, PlayBook
-from chinese_chess.position import Position, START_FEN
+from chinese_chess.openings.play_book import DEFAULT_PLAY_BOOK_PATH, PlayBook
+from chinese_chess.core.position import Position, START_FEN
 
 
 class PlayBookChoiceTests(unittest.TestCase):

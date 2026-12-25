@@ -2,26 +2,26 @@ import io
 import json
 import unittest
 
-from chinese_chess.openings import Opening
-from chinese_chess.position import Position, START_FEN
-from chinese_chess.resumable_selfplay import _packet_for_record
-from chinese_chess.root_perturbation import (
+from chinese_chess.openings.game_file import Opening
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.training.resumable_selfplay import _packet_for_record
+from chinese_chess.search.root_perturbation import (
     RootPerturbationAudit,
     RootPerturbationConfig,
     RootPerturbationEvent,
     choose_root_candidate,
     should_trigger,
 )
-from chinese_chess.rules import RULESET_SIMPLIFIED, RuleHistory
+from chinese_chess.core.rules import RULESET_SIMPLIFIED, RuleHistory
 from chinese_chess.search import MATE_SCORE
-from chinese_chess.selfplay import (
+from chinese_chess.training.selfplay import (
     GameRecord,
     _build_parser,
     build_report,
     play_game,
     training_metadata,
 )
-from chinese_chess.ucci import UcciEngine
+from chinese_chess.match.ucci import UcciEngine
 
 
 class RootPerturbationTests(unittest.TestCase):

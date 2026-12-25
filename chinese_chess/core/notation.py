@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
-from .layout import (
+from chinese_chess.core.layout import (
     BLACK,
     BOARD_HEIGHT,
     BOARD_WIDTH,
@@ -14,7 +14,7 @@ from .layout import (
     ROOK,
     parse_square,
 )
-from .position import Move, Position
+from chinese_chess.core.position import Move, Position
 
 NUMERALS = ("", "一", "二", "三", "四", "五", "六", "七", "八", "九")
 PIECE_NAMES = ("帅", "仕", "相", "马", "车", "炮", "兵")

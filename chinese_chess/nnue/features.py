@@ -4,7 +4,7 @@ from typing import Tuple
 
 import numpy as np
 
-from ..layout import (
+from chinese_chess.core.layout import (
     ADVISOR,
     ADVISOR_TARGETS,
     BLACK,
@@ -25,7 +25,7 @@ from ..layout import (
     SQUARE_COUNT,
     iter_bits,
 )
-from ..position import Position
+from chinese_chess.core.position import Position
 
 COMPACT_FEATURE_VERSION = 4
 FEATURE_VERSION = COMPACT_FEATURE_VERSION

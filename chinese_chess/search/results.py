@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import NamedTuple, Optional, Tuple
 
-from ..position import Move
+from chinese_chess.core.position import Move
 
 MATE_SCORE = 1_000_000
 

@@ -1,11 +1,11 @@
 import unittest
 
-from chinese_chess.benchmark import BENCHMARK_CASES
-from chinese_chess.evaluation import (
+from chinese_chess.tools.benchmark import BENCHMARK_CASES
+from chinese_chess.core.evaluation import (
     BASELINE_EVALUATOR,
     evaluate_for_side,
 )
-from chinese_chess.position import Position
+from chinese_chess.core.position import Position
 from chinese_chess.search import native_search_available, search
 
 

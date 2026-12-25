@@ -1,8 +1,8 @@
 import unittest
 
-from chinese_chess.layout import RED
-from chinese_chess.position import Position, START_FEN
-from chinese_chess.rules import (
+from chinese_chess.core.layout import RED
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.core.rules import (
     GAME_REPETITION_LIMIT,
     NATURAL_LIMIT_DRAW,
     NATURAL_LIMIT_PLIES,

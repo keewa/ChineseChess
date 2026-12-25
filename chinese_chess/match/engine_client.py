@@ -58,11 +58,11 @@ class EngineClient:
         self._closed = False
         self.nnue_model = nnue_model
 
-        project_root = Path(__file__).resolve().parent.parent
+        project_root = Path(__file__).resolve().parent.parent.parent
         creation_flags = 0
         if os.name == "nt":
             creation_flags = subprocess.CREATE_NO_WINDOW
-        command = [sys.executable, "-m", "chinese_chess.ucci"]
+        command = [sys.executable, "-m", "chinese_chess.match.ucci"]
         if nnue_model is not None:
             command.extend(["--nnue-model", str(nnue_model)])
         self.process = subprocess.Popen(
@@ -243,7 +243,7 @@ class EngineClient:
                 raise FileNotFoundError(
                     "NNUE model does not exist: {}".format(model_path)
                 )
-            from .nnue import load_model
+            from ..nnue import load_model
 
             load_model(model_path)
         self._stop_process()

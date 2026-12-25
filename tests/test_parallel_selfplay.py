@@ -3,9 +3,9 @@ import unittest
 from pathlib import Path
 
 from chinese_chess.nnue import NNUEModel, save_model
-from chinese_chess.openings import Opening
-from chinese_chess.rules import NO_LEGAL_MOVES, RULESET_SIMPLIFIED
-from chinese_chess.selfplay import (
+from chinese_chess.openings.game_file import Opening
+from chinese_chess.core.rules import NO_LEGAL_MOVES, RULESET_SIMPLIFIED
+from chinese_chess.training.selfplay import (
     BUILTIN_OPENINGS,
     EngineConfig,
     GameRecord,
@@ -17,7 +17,7 @@ from chinese_chess.selfplay import (
     training_coverage,
     validate_training_coverage,
 )
-from chinese_chess.training_data import read_training_data
+from chinese_chess.training.training_data import read_training_data
 
 
 def deterministic_result(record):

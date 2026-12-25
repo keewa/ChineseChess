@@ -1,8 +1,8 @@
 import unittest
 
-from chinese_chess.layout import BLACK, PIECES_PER_SIDE, RED
-from chinese_chess.position import Position, START_FEN
-from chinese_chess.rules import PositionKey, RuleHistory
+from chinese_chess.core.layout import BLACK, PIECES_PER_SIDE, RED
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.core.rules import PositionKey, RuleHistory
 
 
 class RuleHistoryTests(unittest.TestCase):

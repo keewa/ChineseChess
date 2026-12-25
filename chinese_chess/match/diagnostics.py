@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Sequence
 
-from .position import Position
+from chinese_chess.core.position import Position
 
 
 class SearchTrace:

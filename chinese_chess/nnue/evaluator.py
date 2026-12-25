@@ -4,8 +4,8 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-from ..evaluation import EvaluationContext
-from ..position import Move, Position
+from chinese_chess.core.evaluation import EvaluationContext
+from chinese_chess.core.position import Move, Position
 from .features import (
     PERSPECTIVES,
     RELATION_PIECE_TYPES,

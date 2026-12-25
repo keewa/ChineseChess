@@ -6,11 +6,11 @@ import re
 from pathlib import Path
 from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
-from .position import Move
+from chinese_chess.core.position import Move
 
 
 DEFAULT_PLAY_BOOK_PATH = (
-    Path(__file__).resolve().parent.parent
+    Path(__file__).resolve().parent.parent.parent
     / "data"
     / "play_book"
     / "eleeye_book_tree.json"

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-from .layout import BLACK, PIECES_PER_SIDE, RED
-from .position import Move, Position
+from chinese_chess.core.layout import BLACK, PIECES_PER_SIDE, RED
+from chinese_chess.core.position import Move, Position
 
 
 SEARCH_REPETITION_LIMIT = 2

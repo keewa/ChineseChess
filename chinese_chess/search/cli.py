@@ -4,8 +4,8 @@ import argparse
 import sys
 from typing import Optional, Sequence
 
-from ..evaluation import BASELINE_EVALUATOR
-from ..position import START_FEN
+from chinese_chess.core.evaluation import BASELINE_EVALUATOR
+from chinese_chess.core.position import START_FEN
 from .results import *
 from .searcher import Searcher, search
 

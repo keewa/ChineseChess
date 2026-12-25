@@ -1,8 +1,8 @@
 import time
 import unittest
 
-from chinese_chess.position import START_FEN
-from chinese_chess.rules import RuleHistory
+from chinese_chess.core.position import START_FEN
+from chinese_chess.core.rules import RuleHistory
 from chinese_chess.search import MATE_SCORE, search
 from chinese_chess.search.python_backend import _Search
 from rule_cases import RULE_CASES

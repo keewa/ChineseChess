@@ -7,14 +7,14 @@ import time
 import unittest
 from unittest.mock import patch
 
-from chinese_chess.position import START_FEN
+from chinese_chess.core.position import START_FEN
 from chinese_chess.search import IterationInfo, SearchResult
-from chinese_chess.ucci import UcciEngine
+from chinese_chess.match.ucci import UcciEngine
 
 
 def run_engine(commands):
     return subprocess.run(
-        [sys.executable, "-m", "chinese_chess.ucci"],
+        [sys.executable, "-m", "chinese_chess.match.ucci"],
         input="\n".join(commands) + "\n",
         text=True,
         encoding="utf-8",
@@ -26,7 +26,7 @@ def run_engine(commands):
 class RunningEngine:
     def __init__(self):
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "chinese_chess.ucci"],
+            [sys.executable, "-m", "chinese_chess.match.ucci"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -103,7 +103,7 @@ class UcciProcessTests(unittest.TestCase):
             return SearchResult(None, 8, 2, 150, (), ())
 
         with patch(
-            "chinese_chess.ucci.Searcher.search",
+            "chinese_chess.match.ucci.Searcher.search",
             side_effect=fake_search,
         ):
             engine.start_search(["depth", "2"])
@@ -134,7 +134,7 @@ class UcciProcessTests(unittest.TestCase):
             return SearchResult(None, 0, 1, 200, (), ())
 
         with patch(
-            "chinese_chess.ucci.Searcher.search",
+            "chinese_chess.match.ucci.Searcher.search",
             side_effect=fake_search,
         ):
             engine.start_search(["depth", "8", "nodes", "200"])
@@ -162,7 +162,7 @@ class UcciProcessTests(unittest.TestCase):
             return SearchResult(None, 0, 1, 1, (), ())
 
         with patch(
-            "chinese_chess.ucci.Searcher.search",
+            "chinese_chess.match.ucci.Searcher.search",
             side_effect=fake_search,
         ):
             engine.start_search(["depth", "2", "matepolicy", "first"])

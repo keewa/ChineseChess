@@ -1,6 +1,6 @@
 import unittest
 
-from chinese_chess.layout import (
+from chinese_chess.core.layout import (
     ADVISOR,
     BLACK,
     CANNON,
@@ -15,7 +15,7 @@ from chinese_chess.layout import (
     parse_square,
     square,
 )
-from chinese_chess.position import Position, START_FEN
+from chinese_chess.core.position import Position, START_FEN
 
 
 class BitboardLayoutTests(unittest.TestCase):

@@ -7,11 +7,11 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
 import pygame
 
-from chinese_chess import sound, sound_wood
-from chinese_chess.engine_client import EngineEvent
-from chinese_chess.gui import ChessApp
-from chinese_chess.layout import BLACK
-from chinese_chess.position import Position
+from chinese_chess.ui import sound, sound_wood
+from chinese_chess.match.engine_client import EngineEvent
+from chinese_chess.ui.play_window import ChessApp
+from chinese_chess.core.layout import BLACK
+from chinese_chess.core.position import Position
 
 
 class RecordingSound:

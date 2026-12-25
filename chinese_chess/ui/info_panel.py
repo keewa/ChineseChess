@@ -5,10 +5,10 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pygame
 
-from ..layout import BLACK, BOARD_WIDTH, RED
-from ..notation import ChineseMove
-from ..position import Position
-from ..rules import RuleDecision
+from chinese_chess.core.layout import BLACK, BOARD_WIDTH, RED
+from chinese_chess.core.notation import ChineseMove
+from chinese_chess.core.position import Position
+from chinese_chess.core.rules import RuleDecision
 from ..search import mate_distance
 from .drawing import Drawing
 

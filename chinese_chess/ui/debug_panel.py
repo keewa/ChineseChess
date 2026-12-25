@@ -5,8 +5,8 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pygame
 
-from ..diagnostics import SearchTrace
-from ..layout import BLACK, RED
+from chinese_chess.match.diagnostics import SearchTrace
+from chinese_chess.core.layout import BLACK, RED
 from ..search import MATE_SCORE
 from .drawing import Drawing
 

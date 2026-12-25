@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from chinese_chess.layout import (
+from chinese_chess.core.layout import (
     BLACK,
     CANNON,
     HORSE,
@@ -37,9 +37,9 @@ from chinese_chess.nnue.training import (
     accumulate_sample_gradients,
     initialize_relation_features,
 )
-from chinese_chess.position import Position, START_FEN
+from chinese_chess.core.position import Position, START_FEN
 from chinese_chess.search import native_search_available, search
-from chinese_chess.training_data import TrainingSample
+from chinese_chess.training.training_data import TrainingSample
 
 
 def make_position(*placements):

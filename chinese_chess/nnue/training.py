@@ -11,13 +11,13 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ..layout import RED
+from chinese_chess.core.layout import RED
 from ..search import MATE_DISTANCE_THRESHOLD
-from ..shard_data import (
+from chinese_chess.training.shard_data import (
     is_shard_catalog,
     load_shard_catalog,
 )
-from ..training_data import (
+from chinese_chess.training.training_data import (
     DATASET_ROLES,
     TrainingDataReader,
     TrainingSample,

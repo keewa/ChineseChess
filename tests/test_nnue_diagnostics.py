@@ -1,6 +1,6 @@
 import unittest
 
-from chinese_chess.layout import BLACK, RED
+from chinese_chess.core.layout import BLACK, RED
 from chinese_chess.nnue import (
     NNUEModel,
     RELATION_FEATURES_PER_PERSPECTIVE,
@@ -10,8 +10,8 @@ from chinese_chess.nnue.features import (
     active_features,
     feature_count_for_version,
 )
-from chinese_chess.position import Position, START_FEN
-from chinese_chess.training_data import TrainingSample
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.training.training_data import TrainingSample
 
 
 def sample(position, opening, outcome=1, score=100):

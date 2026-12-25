@@ -11,10 +11,10 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ..evaluation import evaluate_for_side
-from ..position import Position
+from chinese_chess.core.evaluation import evaluate_for_side
+from chinese_chess.core.position import Position
 from ..search import MATE_DISTANCE_THRESHOLD, search
-from ..training_data import TrainingDataReader, TrainingSample
+from chinese_chess.training.training_data import TrainingDataReader, TrainingSample
 from .features import conditioning_values, full_accumulators
 from .model import NNUEModel, load_model, save_model
 from .training import (

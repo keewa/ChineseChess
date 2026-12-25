@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from chinese_chess.server_jobs import (
+from chinese_chess.training.server_jobs import (
     _comparison_summary,
     initialize_comparison,
 )

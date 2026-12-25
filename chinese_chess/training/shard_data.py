@@ -9,8 +9,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from .position import Position
-from .training_data import TrainingDataError, TrainingSample
+from chinese_chess.core.position import Position
+from chinese_chess.training.training_data import TrainingDataError, TrainingSample
 
 SHARD_MAGIC = b"CHNSHRD1"
 CATALOG_VERSION = 2

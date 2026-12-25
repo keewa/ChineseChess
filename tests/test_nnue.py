@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from chinese_chess.layout import (
+from chinese_chess.core.layout import (
     BLACK,
     KING,
     RED,
@@ -30,7 +30,7 @@ from chinese_chess.nnue.features import (
     full_accumulators,
 )
 from chinese_chess.nnue.evaluator import NNUE_SCORE_LIMIT
-from chinese_chess.position import Position, START_FEN
+from chinese_chess.core.position import Position, START_FEN
 from chinese_chess.search import search
 
 

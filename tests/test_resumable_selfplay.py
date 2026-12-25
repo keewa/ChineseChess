@@ -7,10 +7,10 @@ import unittest
 from pathlib import Path
 
 from chinese_chess.nnue.training import load_training_datasets
-from chinese_chess.position import Position, START_FEN
-from chinese_chess.layout import RED
-from chinese_chess.openings import Opening
-from chinese_chess.resumable_selfplay import (
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.core.layout import RED
+from chinese_chess.openings.game_file import Opening
+from chinese_chess.training.resumable_selfplay import (
     _claim_next,
     _counts,
     _finish_task,
@@ -19,9 +19,9 @@ from chinese_chess.resumable_selfplay import (
     _state_directory,
     _packet_for_record,
 )
-from chinese_chess.rules import RULESET_SIMPLIFIED
-from chinese_chess.selfplay import GameRecord, MoveRecord, all_training_samples
-from chinese_chess.shard_data import (
+from chinese_chess.core.rules import RULESET_SIMPLIFIED
+from chinese_chess.training.selfplay import GameRecord, MoveRecord, all_training_samples
+from chinese_chess.training.shard_data import (
     FRAME_HEADER,
     append_packet,
     build_catalog_document,
@@ -33,7 +33,7 @@ from chinese_chess.shard_data import (
     sample_to_dict,
     write_json_atomic,
 )
-from chinese_chess.training_data import TrainingSample, write_training_data
+from chinese_chess.training.training_data import TrainingSample, write_training_data
 
 
 def sample(opening="opening-a", outcome=1, score=100):
@@ -240,7 +240,7 @@ class ShardDataTests(unittest.TestCase):
                     [{
                         "path": "shards/worker.shard",
                         "sha256": __import__(
-                            "chinese_chess.shard_data",
+                            "chinese_chess.training.shard_data",
                             fromlist=["sha256_file"],
                         ).sha256_file(shard),
                     }],

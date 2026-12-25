@@ -3,10 +3,10 @@ from __future__ import annotations
 import time
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
-from ..evaluation import BASELINE_EVALUATOR, PIECE_VALUES, EvaluationContext, Evaluator, evaluate_for_side
-from ..layout import CANNON, HORSE, PIECES_PER_SIDE, ROOK, SQUARE_COUNT
-from ..position import Move, Position
-from ..rules import (
+from chinese_chess.core.evaluation import BASELINE_EVALUATOR, PIECE_VALUES, EvaluationContext, Evaluator, evaluate_for_side
+from chinese_chess.core.layout import CANNON, HORSE, PIECES_PER_SIDE, ROOK, SQUARE_COUNT
+from chinese_chess.core.position import Move, Position
+from chinese_chess.core.rules import (
     RULE_CRITICAL_PLIES,
     SEARCH_REPETITION_LIMIT,
     PositionKey,

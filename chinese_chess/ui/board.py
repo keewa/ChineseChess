@@ -8,7 +8,7 @@ from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import pygame
 
-from ..layout import (
+from chinese_chess.core.layout import (
     BLACK,
     BOARD_HEIGHT,
     BOARD_WIDTH,
@@ -16,7 +16,7 @@ from ..layout import (
     RED,
     iter_bits,
 )
-from ..position import Move, Position
+from chinese_chess.core.position import Move, Position
 from .drawing import Drawing
 
 CELL_SIZE = 60

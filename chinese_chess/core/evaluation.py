@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional, Protocol, Tuple
 
-from .layout import (
+from chinese_chess.core.layout import (
     ADVISOR,
     BLACK,
     BOARD_HEIGHT,
@@ -18,7 +18,7 @@ from .layout import (
     RED,
     ROOK,
 )
-from .position import Move, Position
+from chinese_chess.core.position import Move, Position
 
 PIECE_VALUES = (
     0,

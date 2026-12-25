@@ -1,8 +1,8 @@
 import unittest
 
-from chinese_chess.layout import BLACK, RED
-from chinese_chess.notation import translate_move, translate_move_sequence
-from chinese_chess.position import Position, START_FEN
+from chinese_chess.core.layout import BLACK, RED
+from chinese_chess.core.notation import translate_move, translate_move_sequence
+from chinese_chess.core.position import Position, START_FEN
 
 
 class ChineseNotationTests(unittest.TestCase):

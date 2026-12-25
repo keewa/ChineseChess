@@ -1,8 +1,8 @@
 import unittest
 from time import perf_counter
 
-from chinese_chess.position import Position, START_FEN
-from chinese_chess.rules import RuleHistory
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.core.rules import RuleHistory
 from chinese_chess.search import (
     MATE_POLICY_FIRST,
     MATE_POLICY_SHORTEST,

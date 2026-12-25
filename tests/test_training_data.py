@@ -7,13 +7,13 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from chinese_chess.position import Position, START_FEN
+from chinese_chess.core.position import Position, START_FEN
 from chinese_chess.nnue import FEATURE_VERSION
-from chinese_chess.rules import (
+from chinese_chess.core.rules import (
     NO_LEGAL_MOVES,
     RULESET_SIMPLIFIED,
 )
-from chinese_chess.selfplay import (
+from chinese_chess.training.selfplay import (
     GameRecord,
     MoveRecord,
     _build_parser,
@@ -21,7 +21,7 @@ from chinese_chess.selfplay import (
     training_sample_count,
     training_samples,
 )
-from chinese_chess.training_data import (
+from chinese_chess.training.training_data import (
     FORMAT_VERSION,
     HEADER,
     MAGIC,
@@ -218,7 +218,7 @@ class TrainingDataTests(unittest.TestCase):
             output = io.StringIO()
             with (
                 patch(
-                    "chinese_chess.selfplay.play_games",
+                    "chinese_chess.training.selfplay.play_games",
                     return_value=(record,),
                 ),
                 redirect_stdout(output),

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from chinese_chess.layout import iter_bits
+from chinese_chess.core.layout import iter_bits
 from chinese_chess.nnue import (
     FEATURE_VERSION,
     NNUEEvaluator,
@@ -26,8 +26,8 @@ from chinese_chess.nnue.training import (
     save_checkpoint,
     train_model,
 )
-from chinese_chess.position import Position, START_FEN
-from chinese_chess.training_data import (
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.training.training_data import (
     TrainingSample,
     write_training_data,
 )

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Dict, Iterable, Tuple
 
-from .training_data import TrainingSample, position_key
+from chinese_chess.training.training_data import TrainingSample, position_key
 
 
 def audit_label_consistency(

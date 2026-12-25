@@ -6,14 +6,14 @@ import time
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-from .diagnostics import SearchTrace, build_diagnostic_report
-from .engine_client import EngineClient, EngineEvent
-from .layout import BLACK, BOARD_WIDTH, PIECES_PER_SIDE, RED
-from .notation import ChineseMove, translate_move, translate_move_sequence
-from .openings import Opening, load_single_opening
-from .play_book import DEFAULT_PLAY_BOOK_PATH, PlayBook, PlayBookChoice
-from .position import Move, Position, START_FEN
-from .root_perturbation import (
+from chinese_chess.match.diagnostics import SearchTrace, build_diagnostic_report
+from chinese_chess.match.engine_client import EngineClient, EngineEvent
+from chinese_chess.core.layout import BLACK, BOARD_WIDTH, PIECES_PER_SIDE, RED
+from chinese_chess.core.notation import ChineseMove, translate_move, translate_move_sequence
+from chinese_chess.openings.game_file import Opening, load_single_opening
+from chinese_chess.openings.play_book import DEFAULT_PLAY_BOOK_PATH, PlayBook, PlayBookChoice
+from chinese_chess.core.position import Move, Position, START_FEN
+from chinese_chess.search.root_perturbation import (
     BOOK_EXIT_ROOT_PERTURBATION_PLIES,
     DEFAULT_ROOT_PERTURBATION_END_PLY,
     DEFAULT_ROOT_PERTURBATION_START_PLY,
@@ -21,7 +21,7 @@ from .root_perturbation import (
     RootPerturbationEvent,
     should_trigger,
 )
-from .rules import (
+from chinese_chess.core.rules import (
     GAME_REPETITION_LIMIT,
     LONG_CHECK_LOSS,
     MUTUAL_CHECK_DRAW,
@@ -33,9 +33,9 @@ from .rules import (
     RuleHistory,
     judge_simplified_rules,
 )
-from .search import MATE_POLICY_FIRST, MATE_SCORE, mate_distance
+from ..search import MATE_POLICY_FIRST, MATE_SCORE, mate_distance
 
-DEFAULT_NNUE_MODEL = Path(__file__).resolve().parent.parent / "local/models/current.npz"
+DEFAULT_NNUE_MODEL = Path(__file__).resolve().parent.parent.parent / "local/models/current.npz"
 DEFAULT_SEARCH_DEPTH = 8
 DEFAULT_TIME_LIMIT = 0
 MIN_SEARCH_DEPTH = 0

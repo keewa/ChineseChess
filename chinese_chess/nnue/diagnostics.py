@@ -8,9 +8,9 @@ from typing import Dict, List, Mapping, Optional, Sequence
 
 import numpy as np
 
-from ..layout import BLACK, RED
-from ..openings import load_openings
-from ..training_data import TrainingSample
+from chinese_chess.core.layout import BLACK, RED
+from chinese_chess.openings.game_file import load_openings
+from chinese_chess.training.training_data import TrainingSample
 from .features import (
     FEATURE_VERSION,
     PERSPECTIVES,

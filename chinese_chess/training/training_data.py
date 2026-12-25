@@ -8,13 +8,13 @@ import tempfile
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 
-from .layout import (
+from chinese_chess.core.layout import (
     BLACK,
     PIECE_TYPE_COUNT,
     RED,
     SQUARE_COUNT,
 )
-from .position import Position
+from chinese_chess.core.position import Position
 
 FORMAT_VERSION = 1
 DATASET_ROLES = ("train", "validation")
