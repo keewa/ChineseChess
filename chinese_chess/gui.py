@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import ctypes
 import json
 import math
 import random
@@ -43,6 +42,12 @@ from .search import MATE_POLICY_FIRST, MATE_SCORE, mate_distance
 from .layout import iter_bits
 from .sound import SoundBank
 from .sound_wood import SoundBank as WoodSoundBank
+from .ui.drawing import (
+    Drawing,
+    dpi_scale,
+    enable_dpi_awareness,
+    window_dpi,
+)
 
 _DEFAULT_OPENING_BOOK = object()
 
@@ -163,190 +168,6 @@ DEFAULT_MODELS_DIR = (
     / "models"
 )
 DEFAULT_NNUE_MODEL = DEFAULT_MODELS_DIR / "current.npz"
-
-
-class _ScaledSurface:
-    __slots__ = ("native", "scale")
-
-    def __init__(self, native: pygame.Surface, scale: float) -> None:
-        self.native = native
-        self.scale = scale
-
-    def get_width(self) -> int:
-        return max(1, round(self.native.get_width() / self.scale))
-
-    def get_height(self) -> int:
-        return max(1, round(self.native.get_height() / self.scale))
-
-    def get_size(self) -> Tuple[int, int]:
-        return (self.get_width(), self.get_height())
-
-    def get_rect(self, *args: object, **kwargs: object) -> pygame.Rect:
-        rect = pygame.Rect(0, 0, *self.get_size())
-        if args:
-            first = args[0]
-            if isinstance(first, pygame.Rect):
-                rect.topleft = first.topleft
-            else:
-                rect.topleft = first
-            if len(args) > 1:
-                rect.size = args[1]
-        for name, value in kwargs.items():
-            setattr(rect, name, value)
-        return rect
-
-    def get_bounding_rect(self) -> pygame.Rect:
-        ink = self.native.get_bounding_rect()
-        left = round(ink.left / self.scale)
-        top = round(ink.top / self.scale)
-        right = round(ink.right / self.scale)
-        bottom = round(ink.bottom / self.scale)
-        return pygame.Rect(
-            left,
-            top,
-            max(1, right - left),
-            max(1, bottom - top),
-        )
-
-    def set_alpha(self, alpha: int) -> None:
-        self.native.set_alpha(alpha)
-
-
-class _ScaledFont:
-    __slots__ = ("native", "scale")
-
-    def __init__(self, native: pygame.font.Font, scale: float) -> None:
-        self.native = native
-        self.scale = scale
-
-    def render(
-        self,
-        text: str,
-        antialias: bool,
-        color: Tuple[int, int, int],
-    ) -> _ScaledSurface:
-        return _ScaledSurface(
-            self.native.render(text, antialias, color),
-            self.scale,
-        )
-
-    def size(self, text: str) -> Tuple[int, int]:
-        width, height = self.native.size(text)
-        return (
-            max(1, round(width / self.scale)),
-            max(1, round(height / self.scale)),
-        )
-
-    def get_height(self) -> int:
-        return max(1, round(self.native.get_height() / self.scale))
-
-    def get_ascent(self) -> int:
-        return max(1, round(self.native.get_ascent() / self.scale))
-
-
-def _font_scale(size: int, scale: float) -> int:
-    return max(1, round(size * scale))
-
-
-def _font(size: int, bold: bool = False, scale: float = 1.0) -> _ScaledFont:
-    pixel_size = _font_scale(size, scale)
-    for name in (
-        "microsoftyahei",
-        "simhei",
-        "notosanscjksc",
-        "wenquanyizenhei",
-    ):
-        path = pygame.font.match_font(name, bold=bold)
-        if path:
-            return _ScaledFont(pygame.font.Font(path, pixel_size), scale)
-    return _ScaledFont(
-        pygame.font.SysFont(None, pixel_size, bold=bold),
-        scale,
-    )
-
-
-def _font_from_path(
-    path: Path,
-    size: int,
-    scale: float,
-) -> _ScaledFont:
-    return _ScaledFont(
-        pygame.font.Font(str(path), _font_scale(size, scale)),
-        scale,
-    )
-
-
-def _tabular_font(size: int, scale: float = 1.0) -> _ScaledFont:
-    for name in (
-        "consolas",
-        "lucidaconsole",
-        "couriernew",
-        "dejavusansmono",
-        "notosansmono",
-        "liberationmono",
-    ):
-        path = pygame.font.match_font(name)
-        if path:
-            return _ScaledFont(
-                pygame.font.Font(path, _font_scale(size, scale)),
-                scale,
-            )
-    return _font(size, scale=scale)
-
-
-def _enable_windows_dpi_awareness() -> None:
-    if sys.platform != "win32":
-        return
-    try:
-        set_context = ctypes.windll.user32.SetProcessDpiAwarenessContext
-        set_context.argtypes = [ctypes.c_void_p]
-        set_context.restype = ctypes.c_bool
-        if set_context(ctypes.c_void_p(-4)):
-            return
-    except (AttributeError, OSError):
-        pass
-    try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)
-        return
-    except (AttributeError, OSError):
-        pass
-    try:
-        ctypes.windll.user32.SetProcessDPIAware()
-    except (AttributeError, OSError):
-        pass
-
-
-def _windows_dpi(window_handle: Optional[int] = None) -> int:
-    if sys.platform != "win32":
-        return 96
-    try:
-        if window_handle:
-            get_dpi = ctypes.windll.user32.GetDpiForWindow
-            get_dpi.argtypes = [ctypes.c_void_p]
-            get_dpi.restype = ctypes.c_uint
-            dpi = int(get_dpi(ctypes.c_void_p(window_handle)))
-            if dpi > 0:
-                return dpi
-    except (AttributeError, OSError):
-        pass
-    try:
-        get_dpi = ctypes.windll.user32.GetDpiForSystem
-        get_dpi.restype = ctypes.c_uint
-        dpi = int(get_dpi())
-        if dpi > 0:
-            return dpi
-    except (AttributeError, OSError):
-        pass
-    try:
-        return int(ctypes.windll.user32.GetDeviceCaps(0, 88))
-    except (AttributeError, OSError):
-        return 96
-
-
-def _dpi_scale(dpi: int) -> float:
-    if dpi < 48 or dpi > 960:
-        return 1.0
-    return max(0.75, dpi / 96.0)
 
 
 def _square_center(
@@ -682,7 +503,7 @@ class ChessApp:
         opening_book_path: object = _DEFAULT_OPENING_BOOK,
         opening_book: Optional[PlayBook] = None,
     ) -> None:
-        _enable_windows_dpi_awareness()
+        enable_dpi_awareness()
         pygame.init()
         if APP_ICON_PATH.exists():
             pygame.display.set_icon(pygame.image.load(str(APP_ICON_PATH)))
@@ -690,7 +511,8 @@ class ChessApp:
         flags = 0 if show_window else pygame.HIDDEN
         self._show_window = show_window
         self._window_flags = flags
-        self.ui_scale = _dpi_scale(_windows_dpi()) if show_window else 1.0
+        self.ui_scale = dpi_scale(window_dpi()) if show_window else 1.0
+        self.drawing = Drawing(self.ui_scale)
         self.screen = pygame.display.set_mode(
             self._size_px((WINDOW_WIDTH, WINDOW_HEIGHT)),
             flags,
@@ -2396,28 +2218,21 @@ class ChessApp:
         )
 
     def _build_render_resources(self) -> None:
-        scale = self.ui_scale
-        self.title_font = _font(26, bold=True, scale=scale)
-        self.body_font = _font(20, scale=scale)
-        self.small_font = _font(16, scale=scale)
-        self.number_font = _tabular_font(
-            DEBUG_NUMBER_FONT_SIZE,
-            scale=scale,
+        self.title_font = self.drawing.font(26, bold=True)
+        self.body_font = self.drawing.font(20)
+        self.small_font = self.drawing.font(16)
+        self.number_font = self.drawing.tabular_font(DEBUG_NUMBER_FONT_SIZE)
+        self.control_number_font = self.drawing.tabular_font(
+            DEBUG_CONTROL_NUMBER_FONT_SIZE
         )
-        self.control_number_font = _tabular_font(
-            DEBUG_CONTROL_NUMBER_FONT_SIZE,
-            scale=scale,
+        self.depth_number_font = self.drawing.tabular_font(
+            DEPTH_NUMBER_FONT_SIZE
         )
-        self.depth_number_font = _tabular_font(
-            DEPTH_NUMBER_FONT_SIZE,
-            scale=scale,
-        )
-        self.evaluation_text_font = _font(18, bold=True, scale=scale)
-        self.river_font = _font(30, bold=True, scale=scale)
-        self.piece_highres_font = _font(
+        self.evaluation_text_font = self.drawing.font(18, bold=True)
+        self.river_font = self.drawing.font(30, bold=True)
+        self.piece_highres_font = self.drawing.font(
             32 * PIECE_SUPERSAMPLE,
             bold=True,
-            scale=scale,
         )
         self.callout_surfaces = self._build_callout_surfaces()
         self.effect_layer = self._new_surface(
@@ -2430,10 +2245,11 @@ class ChessApp:
     def _refresh_ui_scale(self) -> None:
         if not self._show_window or sys.platform != "win32":
             return
-        new_scale = _dpi_scale(_windows_dpi(self._window_handle))
+        new_scale = dpi_scale(window_dpi(self._window_handle))
         if abs(new_scale - self.ui_scale) < 0.001:
             return
         self.ui_scale = new_scale
+        self.drawing = Drawing(new_scale)
         self.screen = pygame.display.set_mode(
             self._size_px((WINDOW_WIDTH, WINDOW_HEIGHT)),
             self._window_flags,
@@ -2441,46 +2257,30 @@ class ChessApp:
         self._build_render_resources()
 
     def _px(self, value: float) -> int:
-        return int(round(value * self.ui_scale))
+        return self.drawing.px(value)
 
     def _point_px(self, point: Sequence[float]) -> Tuple[int, int]:
-        return (self._px(point[0]), self._px(point[1]))
+        return self.drawing.point_px(point)
 
     def _size_px(self, size: Sequence[float]) -> Tuple[int, int]:
-        return (
-            max(1, self._px(size[0])),
-            max(1, self._px(size[1])),
-        )
+        return self.drawing.size_px(size)
 
     def _rect_px(self, rect: pygame.Rect) -> pygame.Rect:
-        left = self._px(rect.left)
-        top = self._px(rect.top)
-        right = self._px(rect.right)
-        bottom = self._px(rect.bottom)
-        return pygame.Rect(
-            left,
-            top,
-            max(0, right - left),
-            max(0, bottom - top),
-        )
+        return self.drawing.rect_px(rect)
 
     def _point_logical(self, point: Sequence[float]) -> Tuple[int, int]:
-        return (
-            int(round(point[0] / self.ui_scale)),
-            int(round(point[1] / self.ui_scale)),
-        )
+        return self.drawing.point_logical(point)
 
     def _new_surface(
         self,
         size: Sequence[float],
         flags: int = 0,
     ) -> pygame.Surface:
-        return pygame.Surface(self._size_px(size), flags)
+        return self.drawing.new_surface(size, flags)
 
     @staticmethod
     def _native_surface(source: object) -> pygame.Surface:
-        native = getattr(source, "native", None)
-        return native if isinstance(native, pygame.Surface) else source
+        return Drawing.native_surface(source)
 
     def _blit(
         self,
@@ -2488,14 +2288,7 @@ class ChessApp:
         source: object,
         destination: object,
     ) -> None:
-        native = self._native_surface(source)
-        if destination is None:
-            position = (0, 0)
-        elif isinstance(destination, pygame.Rect):
-            position = destination.topleft
-        else:
-            position = destination
-        surface.blit(native, self._point_px(position))
+        self.drawing.blit(surface, source, destination)
 
     def _blit_centered(
         self,
@@ -2503,15 +2296,7 @@ class ChessApp:
         source: object,
         center: Sequence[float],
     ) -> None:
-        native = self._native_surface(source)
-        center_x, center_y = self._point_px(center)
-        surface.blit(
-            native,
-            (
-                center_x - native.get_width() // 2,
-                center_y - native.get_height() // 2,
-            ),
-        )
+        self.drawing.blit_centered(surface, source, center)
 
     def _draw_rect(
         self,
@@ -2521,14 +2306,7 @@ class ChessApp:
         width: int = 0,
         border_radius: int = 0,
     ) -> None:
-        logical_rect = rect if isinstance(rect, pygame.Rect) else pygame.Rect(rect)
-        pygame.draw.rect(
-            surface,
-            color,
-            self._rect_px(logical_rect),
-            max(1, self._px(width)) if width else 0,
-            border_radius=max(0, self._px(border_radius)),
-        )
+        self.drawing.rect(surface, color, rect, width, border_radius)
 
     def _draw_line(
         self,
@@ -2538,13 +2316,7 @@ class ChessApp:
         end: Sequence[float],
         width: int = 1,
     ) -> None:
-        pygame.draw.line(
-            surface,
-            color,
-            self._point_px(start),
-            self._point_px(end),
-            max(1, self._px(width)),
-        )
+        self.drawing.line(surface, color, start, end, width)
 
     def _draw_circle(
         self,
@@ -2554,13 +2326,7 @@ class ChessApp:
         radius: float,
         width: int = 0,
     ) -> None:
-        pygame.draw.circle(
-            surface,
-            color,
-            self._point_px(center),
-            max(1, self._px(radius)),
-            max(1, self._px(width)) if width else 0,
-        )
+        self.drawing.circle(surface, color, center, radius, width)
 
     def _draw_polygon(
         self,
@@ -2568,11 +2334,7 @@ class ChessApp:
         color: object,
         points: Sequence[Sequence[float]],
     ) -> None:
-        pygame.draw.polygon(
-            surface,
-            color,
-            [self._point_px(point) for point in points],
-        )
+        self.drawing.polygon(surface, color, points)
 
     def _draw_ellipse(
         self,
@@ -2581,13 +2343,7 @@ class ChessApp:
         rect: object,
         width: int = 0,
     ) -> None:
-        logical_rect = rect if isinstance(rect, pygame.Rect) else pygame.Rect(rect)
-        pygame.draw.ellipse(
-            surface,
-            color,
-            self._rect_px(logical_rect),
-            max(1, self._px(width)) if width else 0,
-        )
+        self.drawing.ellipse(surface, color, rect, width)
 
     def handle_event(self, event: pygame.event.Event) -> None:
         if event.type in (
@@ -3175,11 +2931,7 @@ class ChessApp:
             (2, 2),
         )
         for text, style in CALLOUT_STYLES.items():
-            font = _font_from_path(
-                BRUSH_FONT_PATH,
-                style.size,
-                self.ui_scale,
-            )
+            font = self.drawing.font_from_path(BRUSH_FONT_PATH, style.size)
             glyph = font.render(text, True, style.fill)
             outline = font.render(text, True, style.outline)
             shadow = font.render(text, True, style.shadow)
