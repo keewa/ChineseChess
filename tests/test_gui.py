@@ -416,22 +416,10 @@ class GuiTests(unittest.TestCase):
             self.assertGreaterEqual(app.time_limit, MIN_TIME_LIMIT)
             self.assertLessEqual(app.time_limit, MAX_TIME_LIMIT)
 
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.time_plus_button.center,
-                )
-            )
+            app._apply_debug_command("time_plus")
             self.assertGreaterEqual(app.time_limit, MIN_TIME_LIMIT)
             self.assertLessEqual(app.time_limit, MAX_TIME_LIMIT)
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.time_minus_button.center,
-                )
-            )
+            app._apply_debug_command("time_minus")
             self.assertGreaterEqual(app.time_limit, MIN_TIME_LIMIT)
             self.assertLessEqual(app.time_limit, MAX_TIME_LIMIT)
 
@@ -452,13 +440,7 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(engine.started[-1][2], MAX_TIME_LIMIT)
 
             app.time_limit = MAX_TIME_LIMIT
-            app.handle_event(
-                pygame.event.Event(
-                    pygame.MOUSEBUTTONDOWN,
-                    button=1,
-                    pos=app.time_plus_button.center,
-                )
-            )
+            app._apply_debug_command("time_plus")
             self.assertLessEqual(app.time_limit, MAX_TIME_LIMIT)
         finally:
             app.engine.close()
@@ -490,17 +472,13 @@ class GuiTests(unittest.TestCase):
                 app.process_engine_events()
                 clock[0] = 107.2
 
-                self.assertEqual(
-                    app._format_elapsed_time(
-                        app._current_side_time(RED)
-                    ),
-                    "00:02",
+                self.assertAlmostEqual(
+                    app._current_side_time(RED),
+                    2.7,
                 )
-                self.assertEqual(
-                    app._format_elapsed_time(
-                        app._current_side_time(BLACK)
-                    ),
-                    "00:01",
+                self.assertAlmostEqual(
+                    app._current_side_time(BLACK),
+                    1.0,
                 )
 
                 app.toggle_pause()
@@ -508,15 +486,13 @@ class GuiTests(unittest.TestCase):
                 paused_red = app._current_side_time(RED)
                 app.toggle_pause()
                 clock[0] = 112.4
-                self.assertEqual(
-                    app._format_elapsed_time(paused_red),
-                    "00:02",
+                self.assertAlmostEqual(
+                    paused_red,
+                    2.7,
                 )
-                self.assertEqual(
-                    app._format_elapsed_time(
-                        app._current_side_time(RED)
-                    ),
-                    "00:05",
+                self.assertAlmostEqual(
+                    app._current_side_time(RED),
+                    5.1,
                 )
             finally:
                 app.engine.close()
@@ -745,29 +721,6 @@ class GuiTests(unittest.TestCase):
         finally:
             app.engine.close()
 
-    def test_scores_keep_their_side_and_use_score_colors(self):
-        engine = FakeEngine()
-        app = ChessApp(engine, show_window=False)
-        try:
-            app.search_side = BLACK
-            self.assertEqual(app._red_score(-2), 2)
-            app.side_scores[RED] = 339
-            app.side_scores[BLACK] = -339
-            self.assertEqual(
-                app._seat_score_display(RED),
-                ("+339", SCORE_RED_TEXT),
-            )
-            self.assertEqual(
-                app._seat_score_display(BLACK),
-                ("-339", SCORE_BLACK_TEXT),
-            )
-            app.side_scores[BLACK] = -(1_000_000 - 7)
-            self.assertEqual(
-                app._seat_score_display(BLACK),
-                ("负 · 7着", SCORE_BLACK_TEXT),
-            )
-        finally:
-            app.engine.close()
 
     def test_computer_seats_keep_independent_scores(self):
         black_engine = FakeEngine()
@@ -790,8 +743,8 @@ class GuiTests(unittest.TestCase):
             ]
             app.process_engine_events()
             self.assertEqual(
-                app._seat_score_display(RED),
-                ("+128", SCORE_RED_TEXT),
+                app.side_scores[RED],
+                128,
             )
 
             black_engine.events = [
@@ -803,12 +756,12 @@ class GuiTests(unittest.TestCase):
             ]
             app.process_engine_events()
             self.assertEqual(
-                app._seat_score_display(BLACK),
-                ("-25", SCORE_BLACK_TEXT),
+                app.side_scores[BLACK],
+                -25,
             )
             self.assertEqual(
-                app._seat_score_display(RED),
-                ("+128", SCORE_RED_TEXT),
+                app.side_scores[RED],
+                128,
             )
 
             black_engine.events = [
@@ -819,10 +772,10 @@ class GuiTests(unittest.TestCase):
                 ),
             ]
             app.process_engine_events()
-            self.assertIsNone(app._seat_score_display(RED))
+            self.assertIsNone(app.side_scores[RED])
             self.assertEqual(
-                app._seat_score_display(BLACK),
-                ("-25", SCORE_BLACK_TEXT),
+                app.side_scores[BLACK],
+                -25,
             )
         finally:
             black_engine.close()
@@ -869,44 +822,7 @@ class GuiTests(unittest.TestCase):
         finally:
             app.engine.close()
 
-    def test_iteration_metrics_use_per_layer_deltas_and_full_totals(self):
-        engine = FakeEngine()
-        app = ChessApp(engine, show_window=False)
-        try:
-            app.search_side = BLACK
-            trace = SearchTrace((), START_FEN, BLACK, 3)
-            trace.info_lines.extend(
-                (
-                    "info depth 1 score -100 nodes 100 time 1 pv b7b0",
-                    "info depth 2 score -150 nodes 180 time 5 pv b7b0 c3c4",
-                )
-            )
 
-            rows, total_nodes, total_time = app._iteration_metrics(trace)
-
-            self.assertEqual(rows[0], (1, 100, 100, 1, 100_000.0))
-            self.assertEqual(rows[1], (2, 150, 80, 4, 20_000.0))
-            self.assertEqual(total_nodes, 180)
-            self.assertEqual(total_time, 5)
-        finally:
-            app.engine.close()
-
-    def test_deep_search_keeps_the_latest_rows_in_order(self):
-        engine = FakeEngine()
-        app = ChessApp(engine, show_window=False)
-        try:
-            rows = [
-                (depth, depth * 10, depth * 100, depth, 100_000.0)
-                for depth in range(1, 15)
-            ]
-
-            visible = app._visible_iteration_rows(rows)
-
-            self.assertTrue(visible)
-            self.assertLessEqual(len(visible), len(rows))
-            self.assertEqual(list(visible), list(rows)[-len(visible):])
-        finally:
-            app.engine.close()
 
     def test_redo_restores_multiple_rounds_and_their_search_records(self):
         engine = FakeEngine()
@@ -963,7 +879,7 @@ class GuiTests(unittest.TestCase):
                 ),
             ]
             app.process_engine_events()
-            first_score = app._seat_score_display(BLACK)
+            first_score = app.side_scores[BLACK]
             first_variation = tuple(
                 move.text
                 for move in app.engine_info.get("pv_cn", ())
@@ -985,7 +901,7 @@ class GuiTests(unittest.TestCase):
                 ),
             ]
             app.process_engine_events()
-            second_score = app._seat_score_display(BLACK)
+            second_score = app.side_scores[BLACK]
             second_variation = tuple(
                 move.text
                 for move in app.engine_info.get("pv_cn", ())
@@ -994,7 +910,7 @@ class GuiTests(unittest.TestCase):
 
             app.undo_move()
             self.assertEqual(app.history, full_history[:2])
-            self.assertEqual(app._seat_score_display(BLACK), first_score)
+            self.assertEqual(app.side_scores[BLACK], first_score)
             self.assertEqual(
                 tuple(
                     move.text
@@ -1008,7 +924,7 @@ class GuiTests(unittest.TestCase):
 
             app.redo_move()
             self.assertEqual(app.history, full_history[:2])
-            self.assertEqual(app._seat_score_display(BLACK), first_score)
+            self.assertEqual(app.side_scores[BLACK], first_score)
             self.assertEqual(
                 tuple(
                     move.text
@@ -1019,7 +935,7 @@ class GuiTests(unittest.TestCase):
 
             app.redo_move()
             self.assertEqual(app.history, full_history)
-            self.assertEqual(app._seat_score_display(BLACK), second_score)
+            self.assertEqual(app.side_scores[BLACK], second_score)
             self.assertEqual(
                 tuple(
                     move.text
@@ -1106,13 +1022,7 @@ class GuiTests(unittest.TestCase):
                 "chinese_chess.gui._copy_to_clipboard",
                 return_value=True,
             ) as clipboard:
-                app.handle_event(
-                    pygame.event.Event(
-                        pygame.MOUSEBUTTONDOWN,
-                        button=1,
-                        pos=app.copy_diagnostics_button.center,
-                    )
-                )
+                app._apply_debug_command("copy_diagnostics")
 
             self.assertEqual(app.copy_button_text, "已复制")
             copied = clipboard.call_args.args[0]
@@ -1556,21 +1466,18 @@ class GuiTests(unittest.TestCase):
             self.assertIsNone(app.current_search_trace)
             self.assertEqual(app.engine_info["score"], -18)
             self.assertEqual(
-                app._seat_score_display(BLACK),
-                ("-18", SCORE_BLACK_TEXT),
+                app.side_scores[BLACK],
+                -18,
             )
-            self.assertIs(app._display_search_trace(), completed)
+            self.assertIs(app.search_traces[-1], completed)
             app.draw()
 
             app.handle_square_click(2, 1)
             app.handle_square_click(6, 1)
             self.assertEqual(app.engine_info, {})
-            self.assertIsNone(app._seat_score_display(BLACK))
+            self.assertIsNone(app.side_scores[BLACK])
             self.assertIsNotNone(app.current_search_trace)
-            self.assertIsNot(
-                app._display_search_trace(),
-                completed,
-            )
+            self.assertIsNot(app.current_search_trace, completed)
         finally:
             app.engine.close()
 

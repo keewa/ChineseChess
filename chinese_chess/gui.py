@@ -55,6 +55,7 @@ from .ui.board import (
     BoardView,
 )
 from .ui.info_panel import InfoPanel, InfoPanelState
+from .ui.debug_panel import DebugPanel, DebugPanelState
 
 _DEFAULT_OPENING_BOOK = object()
 
@@ -179,6 +180,8 @@ BOARD_VIEW_LEFT = BOARD_LEFT - BOARD_GRID_LEFT
 BOARD_VIEW_TOP = BOARD_TOP - BOARD_GRID_TOP
 INFO_PANEL_VIEW_LEFT = PANEL_LEFT - 20
 INFO_PANEL_VIEW_TOP = PANEL_TOP - 21
+DEBUG_PANEL_VIEW_LEFT = DEBUG_PANEL_LEFT - 20
+DEBUG_PANEL_VIEW_TOP = PANEL_TOP - 21
 
 
 def _square_center(
@@ -372,6 +375,7 @@ class ChessApp:
         self.ui_scale = dpi_scale(window_dpi()) if show_window else 1.0
         self.drawing = Drawing(self.ui_scale)
         self.info_panel = InfoPanel(self.drawing)
+        self.debug_panel = DebugPanel(self.drawing)
         self.screen = pygame.display.set_mode(
             self._size_px((WINDOW_WIDTH, WINDOW_HEIGHT)),
             flags,
@@ -454,33 +458,6 @@ class ChessApp:
         self._variation_window_end: Optional[int] = None
         self._opening_book_used = False
 
-        self.time_label_x = DEBUG_PANEL_LEFT
-        self.time_minus_button = pygame.Rect(
-            DEBUG_PANEL_LEFT + 68,
-            110,
-            DEPTH_BUTTON_WIDTH,
-            CONTROL_HEIGHT,
-        )
-        self.time_value_box = pygame.Rect(
-            self.time_minus_button.right + DEPTH_CONTROL_GAP,
-            110,
-            TIME_VALUE_WIDTH,
-            CONTROL_HEIGHT,
-        )
-        self.time_plus_button = pygame.Rect(
-            self.time_value_box.right + DEPTH_CONTROL_GAP,
-            110,
-            DEPTH_BUTTON_WIDTH,
-            CONTROL_HEIGHT,
-        )
-        self.black_time_right_x = DEBUG_PANEL_RIGHT - 16
-        self.red_black_time_gap = 14
-        self.copy_diagnostics_button = pygame.Rect(
-            DEBUG_PANEL_RIGHT - 16 - 112,
-            CONTROL_TOP,
-            112,
-            CONTROL_HEIGHT,
-        )
         self.copy_button_text = "复制诊断"
         self.loaded_game: Optional[Opening] = None
         self.reset_game()
@@ -563,15 +540,6 @@ class ChessApp:
                 time.perf_counter() - self.turn_started_at,
             )
         return max(0.0, elapsed)
-
-    @staticmethod
-    def _format_elapsed_time(seconds: float) -> str:
-        total = int(max(0.0, seconds))
-        hours, remainder = divmod(total, 3600)
-        minutes, seconds = divmod(remainder, 60)
-        if hours:
-            return "{}:{:02d}:{:02d}".format(hours, minutes, seconds)
-        return "{:02d}:{:02d}".format(minutes, seconds)
 
     def toggle_pause(self) -> None:
         if self.game_over:
@@ -1744,6 +1712,7 @@ class ChessApp:
         self.drawing = Drawing(new_scale)
         self.board.update_drawing(self.drawing)
         self.info_panel.update_drawing(self.drawing)
+        self.debug_panel.update_drawing(self.drawing)
         self.screen = pygame.display.set_mode(
             self._size_px((WINDOW_WIDTH, WINDOW_HEIGHT)),
             self._window_flags,
@@ -1869,6 +1838,29 @@ class ChessApp:
             return False
         return True
 
+    def _apply_debug_command(self, command: str) -> bool:
+        if command == "copy_diagnostics":
+            self.copy_diagnostics()
+        elif command == "time_minus":
+            value = max(
+                MIN_TIME_LIMIT,
+                self.time_limit - TIME_LIMIT_STEP,
+            )
+            if value > 0 or all(
+                depth > 0 for depth in self.search_depths.values()
+            ):
+                self.time_limit = value
+                self.copy_button_text = "复制诊断"
+        elif command == "time_plus":
+            self.time_limit = min(
+                MAX_TIME_LIMIT,
+                self.time_limit + TIME_LIMIT_STEP,
+            )
+            self.copy_button_text = "复制诊断"
+        else:
+            return False
+        return True
+
     def handle_event(self, event: pygame.event.Event) -> None:
         if event.type in (
             pygame.WINDOWDISPLAYCHANGED,
@@ -1922,26 +1914,14 @@ class ChessApp:
             )
             if command is not None and self._apply_info_command(command):
                 return
-            if self.copy_diagnostics_button.collidepoint(event.pos):
-                self.copy_diagnostics()
-                return
-            if self.time_minus_button.collidepoint(event.pos):
-                value = max(
-                    MIN_TIME_LIMIT,
-                    self.time_limit - TIME_LIMIT_STEP,
+            self.debug_panel.present(self._debug_panel_state())
+            command = self.debug_panel.command_at(
+                (
+                    event.pos[0] - DEBUG_PANEL_VIEW_LEFT,
+                    event.pos[1] - DEBUG_PANEL_VIEW_TOP,
                 )
-                if value > 0 or all(
-                    depth > 0 for depth in self.search_depths.values()
-                ):
-                    self.time_limit = value
-                    self.copy_button_text = "复制诊断"
-                return
-            if self.time_plus_button.collidepoint(event.pos):
-                self.time_limit = min(
-                    MAX_TIME_LIMIT,
-                    self.time_limit + TIME_LIMIT_STEP,
-                )
-                self.copy_button_text = "复制诊断"
+            )
+            if command is not None and self._apply_debug_command(command):
                 return
             square = _screen_to_square(*event.pos, flipped=self.board_flipped)
             if square is not None:
@@ -1971,6 +1951,19 @@ class ChessApp:
             variation_enabled=self.variation_enabled,
         )
 
+    def _debug_panel_state(self) -> DebugPanelState:
+        return DebugPanelState(
+            current_search_trace=self.current_search_trace,
+            search_traces=tuple(self.search_traces),
+            _active_engine_side=self._active_engine_side,
+            awaiting_engine=self.awaiting_engine,
+            time_limit=self.time_limit,
+            red_time=self._current_side_time(RED),
+            black_time=self._current_side_time(BLACK),
+            copy_button_text=self.copy_button_text,
+            search_side=self.search_side,
+        )
+
     def draw(self) -> None:
         now_ms = pygame.time.get_ticks()
         self.board.present(
@@ -1996,455 +1989,54 @@ class ChessApp:
             self.info_panel.surface,
             (INFO_PANEL_VIEW_LEFT, INFO_PANEL_VIEW_TOP),
         )
-        self._draw_debug_panel()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    def _red_score(self, score: int) -> int:
-        return score if self.search_side == RED else -score
-
-    def _seat_score_display(
-        self,
-        side: int,
-    ) -> Optional[Tuple[str, Tuple[int, int, int]]]:
-        score = self.side_scores[side]
-        if score is None:
-            return None
-        plies = mate_distance(score)
-        if plies is not None:
-            if score > 0:
-                return "胜 · {}着".format(plies), SCORE_RED_TEXT
-            return "负 · {}着".format(plies), SCORE_BLACK_TEXT
-        if score > 0:
-            return "+{}".format(score), SCORE_RED_TEXT
-        if score < 0:
-            return str(score), SCORE_BLACK_TEXT
-        return "0", MUTED
-
-    def _layout_notation(
-        self,
-        moves: Sequence[ChineseMove],
-        highlight_first: bool = False,
-        font: Optional[_ScaledFont] = None,
-    ) -> List[List[Tuple[int, ChineseMove, int]]]:
-        available_width = PANEL_RIGHT - 16 - PANEL_LEFT
-        font = self.body_font if font is None else font
-        lines: List[List[Tuple[int, ChineseMove, int]]] = [[]]
-        used_width = 0
-        for index, move in enumerate(moves):
-            token_width = font.size(move.text)[0]
-            if highlight_first and index == 0:
-                token_width += 12
-            needed = token_width if not lines[-1] else 15 + token_width
-            if lines[-1] and used_width + needed > available_width:
-                lines.append([])
-                used_width = 0
-                needed = token_width
-            lines[-1].append((index, move, token_width))
-            used_width += needed
-        return lines
-
-
-    def _current_round_number(self) -> int:
-        move_count = len(self.history_notation)
-        if self.game_over:
-            return max(1, (move_count + 1) // 2)
-        return move_count // 2 + 1
-
-
-
-    def _draw_button(
-        self,
-        rect: pygame.Rect,
-        text: str,
-        enabled: bool = True,
-        selected: bool = False,
-    ) -> None:
-        if selected:
-            fill, border, foreground = HINT_GREEN, (52, 96, 61), (255, 255, 255)
-        else:
-            fill = (178, 174, 166) if enabled else (201, 196, 188)
-            border = (139, 135, 128) if enabled else (181, 176, 168)
-            foreground = TEXT if enabled else (139, 135, 128)
-        self._draw_rect(
-            self.screen,
-            fill,
-            rect,
-            border_radius=8,
-        )
-        self._draw_rect(
-            self.screen,
-            border,
-            rect,
-            2,
-            border_radius=8,
-        )
-        surface = self.small_font.render(text, True, foreground)
-        self._blit_centered(self.screen, surface, rect.center)
-
-    def _draw_value_box(
-        self,
-        rect: pygame.Rect,
-        value: str,
-        enabled: bool = True,
-        font: Optional[_ScaledFont] = None,
-    ) -> int:
-        self._draw_rect(
-            self.screen,
-            PANEL_ELEVATED,
-            rect,
-            border_radius=8,
-        )
-        self._draw_rect(
-            self.screen,
-            PANEL_BORDER,
-            rect,
-            1,
-            border_radius=8,
-        )
-        font = self.control_number_font if font is None else font
-        surface = font.render(
-            value,
-            True,
-            TEXT if enabled else (139, 135, 128),
-        )
-        ink = surface.get_bounding_rect()
-        position = (
-            rect.centerx - ink.centerx,
-            rect.centery - ink.centery,
-        )
-        self._blit(self.screen, surface, position)
-        return position[1] + ink.bottom - 1
-
-    def _draw_control_label(
-        self,
-        text: str,
-        x: int,
-        visible_bottom: int,
-    ) -> None:
-        surface = self.small_font.render(text, True, MUTED)
-        ink = surface.get_bounding_rect()
+        self.debug_panel.draw(self._debug_panel_state())
         self._blit(
             self.screen,
-            surface,
-            (x, visible_bottom - (ink.bottom - 1)),
+            self.debug_panel.surface,
+            (DEBUG_PANEL_VIEW_LEFT, DEBUG_PANEL_VIEW_TOP),
         )
 
-    def _iteration_metrics(
-        self,
-        trace: Optional[SearchTrace],
-    ) -> Tuple[List[Tuple[int, int, int, int, Optional[float]]], int, int]:
-        rows: List[Tuple[int, int, int, int, Optional[float]]] = []
-        previous_nodes = 0
-        previous_time = 0
-        if trace is None:
-            return rows, previous_nodes, previous_time
-        for line in trace.info_lines:
-            info = _parse_info(line)
-            cumulative_nodes = max(previous_nodes, int(info.get("nodes", 0)))
-            cumulative_time = max(previous_time, int(info.get("time", 0)))
-            layer_nodes = cumulative_nodes - previous_nodes
-            layer_time = cumulative_time - previous_time
-            speed = layer_nodes * 1000 / layer_time if layer_time else None
-            rows.append(
-                (
-                    int(info.get("depth", 0)),
-                    self._red_score(int(info.get("score", 0))),
-                    layer_nodes,
-                    layer_time,
-                    speed,
-                )
-            )
-            previous_nodes = cumulative_nodes
-            previous_time = cumulative_time
-        return rows, previous_nodes, previous_time
 
-    def _visible_iteration_rows(
-        self,
-        rows: Sequence[Tuple[int, int, int, int, Optional[float]]],
-    ) -> Sequence[Tuple[int, int, int, int, Optional[float]]]:
-        return rows[-DEBUG_ITERATION_ROWS:]
 
-    def _display_search_trace(self) -> Optional[SearchTrace]:
-        if self.current_search_trace is not None:
-            return self.current_search_trace
-        if self.search_traces:
-            return self.search_traces[-1]
-        return None
 
-    def _render_mixed_number_text(
-        self,
-        parts: Sequence[Tuple[str, bool]],
-        color: Tuple[int, int, int],
-    ) -> pygame.Surface:
-        rendered = []
-        for text, is_number in parts:
-            font = self.number_font if is_number else self.small_font
-            surface = font.render(text, True, color)
-            y = self.small_font.get_ascent() - font.get_ascent()
-            rendered.append((surface, y))
-        width = sum(surface.get_width() for surface, _ in rendered)
-        height = max(
-            y + surface.get_height() for surface, y in rendered
-        )
-        result = self._new_surface((width, height), pygame.SRCALPHA)
-        x = 0
-        for surface, y in rendered:
-            self._blit(result, surface, (x, y))
-            x += surface.get_width()
-        return result
 
-    def _draw_debug_panel(self) -> None:
-        panel_rect = pygame.Rect(
-            DEBUG_PANEL_LEFT - PANEL_MARGIN,
-            PANEL_TOP,
-            DEBUG_PANEL_RIGHT - DEBUG_PANEL_LEFT + PANEL_MARGIN,
-            PANEL_BOTTOM - PANEL_TOP,
-        )
-        self._draw_rect(self.screen, PANEL, panel_rect, border_radius=12)
-        self._draw_rect(
-            self.screen,
-            PANEL_BORDER,
-            panel_rect,
-            1,
-            border_radius=12,
-        )
-        title = self.title_font.render("搜索调试", True, TEXT)
-        title_rect = title.get_rect(
-            midleft=(DEBUG_PANEL_LEFT, HEADER_CENTER)
-        )
-        self._blit(self.screen, title, title_rect)
-        if self.awaiting_engine and self._active_engine_side is not None:
-            accent = (
-                RED_COLOR
-                if self._active_engine_side == RED
-                else BLACK_COLOR
-            )
-            self._draw_circle(
-                self.screen,
-                accent,
-                (title_rect.right + 12, title_rect.centery),
-                4,
-            )
 
-        self._draw_button(self.time_minus_button, "−")
-        time_value_bottom = self._draw_value_box(
-            self.time_value_box,
-            str(self.time_limit),
-            font=self.depth_number_font,
-        )
-        self._draw_button(self.time_plus_button, "+")
-        self._draw_control_label(
-            "公共限时",
-            self.time_label_x,
-            time_value_bottom,
-        )
-        control_center_y = self.time_minus_button.centery
-        red_label = self.small_font.render("红方", True, RED_COLOR)
-        red_value = self.number_font.render(
-            self._format_elapsed_time(
-                self._current_side_time(RED)
-            ),
-            True,
-            RED_COLOR,
-        )
-        black_label = self.small_font.render("黑方", True, TEXT)
-        black_value = self.number_font.render(
-            self._format_elapsed_time(
-                self._current_side_time(BLACK)
-            ),
-            True,
-            TEXT,
-        )
-        black_value_x = self.black_time_right_x - black_value.get_width()
-        black_label_x = black_value_x - 4 - black_label.get_width()
-        red_value_x = (
-            black_label_x
-            - self.red_black_time_gap
-            - red_value.get_width()
-        )
-        red_label_x = red_value_x - 4 - red_label.get_width()
-        for label, label_x, value, value_x in (
-            (red_label, red_label_x, red_value, red_value_x),
-            (black_label, black_label_x, black_value, black_value_x),
-        ):
-            label_ink = label.get_bounding_rect()
-            self._blit(
-                self.screen,
-                label,
-                (
-                    label_x,
-                    round(control_center_y - label_ink.centery),
-                ),
-            )
-            value_ink = value.get_bounding_rect()
-            self._blit(
-                self.screen,
-                value,
-                (
-                    value_x,
-                    round(control_center_y - value_ink.centery),
-                ),
-            )
-        self._draw_button(
-            self.copy_diagnostics_button,
-            self.copy_button_text,
-        )
 
-        self._draw_line(
-            self.screen,
-            PANEL_BORDER,
-            (DEBUG_PANEL_LEFT, 158),
-            (DEBUG_PANEL_RIGHT - 16, 158),
-        )
-        self._blit(
-            self.screen,
-            self.small_font.render("逐层结果", True, MUTED),
-            (DEBUG_PANEL_LEFT, 174),
-        )
-        columns = (
-            ("层数", 0, 32, True),
-            ("红方分", 42, 52, True),
-            ("本层节点", 100, 108, True),
-            ("用时/秒", 224, 55, True),
-            ("本层节点/秒", 284, 92, True),
-        )
-        table_top = DEBUG_TABLE_TOP
-        row_height = DEBUG_ROW_HEIGHT
-        for label, offset, width, right_aligned in columns:
-            surface = self.small_font.render(label, True, MUTED)
-            x = DEBUG_PANEL_LEFT + offset
-            if right_aligned:
-                x += width - surface.get_width()
-            self._blit(self.screen, surface, (x, table_top))
-        self._draw_line(
-            self.screen,
-            PANEL_BORDER,
-            (DEBUG_PANEL_LEFT, table_top + 22),
-            (DEBUG_PANEL_RIGHT - 16, table_top + 22),
-        )
 
-        trace = self._display_search_trace()
-        all_rows, total_nodes, total_time = self._iteration_metrics(trace)
-        rows = self._visible_iteration_rows(all_rows)
-        if rows:
-            latest_row = len(rows) - 1
-            self._draw_rect(
-                self.screen,
-                PANEL_ELEVATED,
-                (
-                    DEBUG_PANEL_LEFT - 4,
-                    table_top + 27 + latest_row * row_height,
-                    DEBUG_PANEL_RIGHT - DEBUG_PANEL_LEFT - 8,
-                    row_height - 3,
-                ),
-                border_radius=4,
-            )
-        for row_index, (
-            depth,
-            red_score,
-            layer_nodes,
-            layer_time,
-            speed,
-        ) in enumerate(rows):
-            if abs(red_score) >= MATE_SCORE - 1000:
-                score_text = "红胜" if red_score > 0 else "黑胜"
-            elif red_score > 0:
-                score_text = "+{}".format(red_score)
-            else:
-                score_text = str(red_score)
-            values = (
-                str(depth),
-                score_text,
-                format(layer_nodes, ","),
-                "{:.3f}".format(layer_time / 1000),
-                "—" if speed is None else format(int(round(speed)), ","),
-            )
-            for value, column in zip(values, columns):
-                _, offset, width, right_aligned = column
-                use_number_font = value not in (
-                    "红胜",
-                    "黑胜",
-                    "—",
-                )
-                font = self.number_font if use_number_font else self.small_font
-                surface = font.render(value, True, TEXT)
-                x = DEBUG_PANEL_LEFT + offset
-                if right_aligned:
-                    x += width - surface.get_width()
-                y = table_top + 30 + row_index * row_height
-                if use_number_font:
-                    y += (
-                        self.small_font.get_ascent()
-                        - self.number_font.get_ascent()
-                    )
-                self._blit(
-                    self.screen,
-                    surface,
-                    (x, y),
-                )
-        if all_rows:
-            self._draw_line(
-                self.screen,
-                PANEL_BORDER,
-                (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_SEPARATOR_Y),
-                (DEBUG_PANEL_RIGHT - 16, DEBUG_SUMMARY_SEPARATOR_Y),
-            )
-            self._blit(
-                self.screen,
-                self.small_font.render("合计", True, MUTED),
-                (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_LABEL_Y),
-            )
-            summary_parts = [
-                (format(total_nodes, ","), True),
-                (" 节点 · ", False),
-                ("{:.3f}".format(total_time / 1000), True),
-                (" 秒", False),
-            ]
-            if total_time:
-                summary_parts.extend(
-                    (
-                        (" · 约 ", False),
-                        (
-                            format(
-                                int(round(total_nodes * 1000 / total_time)),
-                                ",",
-                            ),
-                            True,
-                        ),
-                        (" 节点/秒", False),
-                    )
-                )
-            self._blit(
-                self.screen,
-                self._render_mixed_number_text(summary_parts, TEXT),
-                (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_TEXT_Y),
-            )
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
     def run(self) -> None:
