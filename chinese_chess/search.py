@@ -55,6 +55,7 @@ TT_UPPER = 2
 MATE_POLICY_FIRST = "first"
 MATE_POLICY_SHORTEST = "shortest"
 MATE_POLICIES = (MATE_POLICY_FIRST, MATE_POLICY_SHORTEST)
+DEFAULT_ROOT_SCORE_LIMIT = 3
 
 
 def mate_distance(score: int) -> Optional[int]:
@@ -74,6 +75,11 @@ class IterationInfo(NamedTuple):
         return mate_distance(self.score)
 
 
+class RootScore(NamedTuple):
+    move: Move
+    score: int
+
+
 class SearchResult(NamedTuple):
     best_move: Optional[Move]
     score: int
@@ -81,6 +87,8 @@ class SearchResult(NamedTuple):
     nodes: int
     principal_variation: Tuple[Move, ...]
     iterations: Tuple[IterationInfo, ...]
+    root_scores: Tuple[RootScore, ...] = ()
+    root_score_nodes: int = 0
 
     @property
     def mate_plies(self) -> Optional[int]:
@@ -738,6 +746,186 @@ class _Search:
         )
         return best_score, best_variation
 
+    def search_root_excluding(
+        self,
+        position: Position,
+        depth: int,
+        excluded: set[Move],
+        root_best: Optional[Move] = None,
+    ) -> Tuple[int, Tuple[Move, ...]]:
+        self.nodes += 1
+        self.check_stop()
+        moves = position.pseudo_legal_moves()
+        if not moves:
+            return -MATE_SCORE, ()
+        moves = self.order_moves(position, moves, 0, root_best, None)
+        alpha = -INFINITY
+        beta = INFINITY
+        best_score = -INFINITY
+        best_variation: Tuple[Move, ...] = ()
+        legal_move_found = False
+        moving_color = position.side
+        enemy_king_bit = 1 << position.king_square(moving_color ^ 1)
+        for move in moves:
+            if move in excluded or enemy_king_bit & (1 << move.to_square):
+                continue
+            undo = position.push(move)
+            if self.updates_evaluation:
+                assert self.evaluation is not None
+                self.evaluation.push(move, undo[1])
+            if self.rule_history is not None:
+                self.rule_history.record_move(
+                    position,
+                    move,
+                    undo[1],
+                    compute_check=False,
+                )
+            try:
+                if position.is_in_check(moving_color):
+                    continue
+                first_legal_move = not legal_move_found
+                legal_move_found = True
+                gives_check = position.is_in_check(position.side)
+                if gives_check:
+                    child_depth = depth
+                    child_extensions = MAX_EXTENSIONS_PER_LINE - 1
+                else:
+                    child_depth = depth - 1
+                    child_extensions = MAX_EXTENSIONS_PER_LINE
+                child_recapture = (
+                    move.to_square if undo[1] is not None else None
+                )
+                if first_legal_move:
+                    child_score, child_variation = self.negamax(
+                        position,
+                        child_depth,
+                        -beta,
+                        -alpha,
+                        1,
+                        extensions_left=child_extensions,
+                        in_check=gives_check,
+                        recapture_square=child_recapture,
+                        previous_was_null=False,
+                    )
+                    score = -child_score
+                else:
+                    child_score, child_variation = self.negamax(
+                        position,
+                        child_depth,
+                        -alpha - 1,
+                        -alpha,
+                        1,
+                        extensions_left=child_extensions,
+                        in_check=gives_check,
+                        recapture_square=child_recapture,
+                        previous_was_null=False,
+                    )
+                    score = -child_score
+                    if alpha < score < beta:
+                        child_score, child_variation = self.negamax(
+                            position,
+                            child_depth,
+                            -beta,
+                            -alpha,
+                            1,
+                            extensions_left=child_extensions,
+                            in_check=gives_check,
+                            recapture_square=child_recapture,
+                            previous_was_null=False,
+                        )
+                        score = -child_score
+            finally:
+                if self.rule_history is not None:
+                    self.rule_history.pop()
+                if self.updates_evaluation:
+                    assert self.evaluation is not None
+                    try:
+                        self.evaluation.pop()
+                    finally:
+                        position.pop(undo)
+                else:
+                    position.pop(undo)
+            if score > best_score:
+                best_score = score
+                best_variation = (move,) + child_variation
+            if score > alpha:
+                alpha = score
+        if not legal_move_found:
+            return -MATE_SCORE, ()
+        return best_score, best_variation
+
+
+def _validate_root_score_options(
+    root_score_margin: Optional[int],
+    root_score_limit: Optional[int],
+) -> Tuple[Optional[int], Optional[int]]:
+    if root_score_margin is None:
+        return None, None
+    margin = int(root_score_margin)
+    if margin < 0:
+        raise ValueError("root score margin cannot be negative")
+    if root_score_limit is None:
+        return margin, None
+    limit = int(root_score_limit)
+    if limit < 1:
+        raise ValueError("root score limit must be at least 1")
+    return margin, limit
+
+
+def _search_root_scores_python(
+    searcher: _Search,
+    position: Position,
+    completed_depth: int,
+    best_move: Optional[Move],
+    best_score: int,
+    margin: int,
+    limit: Optional[int],
+) -> Tuple[Tuple[RootScore, ...], int]:
+    if completed_depth < 1 or best_move is None:
+        return (), 0
+    root_moves = position.legal_moves()
+    if not root_moves:
+        return (), 0
+    max_candidates = (
+        len(root_moves)
+        if limit is None
+        else min(limit, len(root_moves))
+    )
+    candidates = [RootScore(best_move, int(best_score))]
+    excluded = {best_move}
+    original_node_limit = searcher.node_limit
+    original_nodes = searcher.nodes
+    searcher.node_limit = None
+    searcher.nodes = 0
+    try:
+        for _ in range(max_candidates - 1):
+            try:
+                score, variation = searcher.search_root_excluding(
+                    position,
+                    completed_depth,
+                    excluded,
+                )
+            except _SearchStopped:
+                break
+            if not variation:
+                break
+            move = variation[0]
+            if best_score - score > margin:
+                break
+            candidates.append(RootScore(move, int(score)))
+            excluded.add(move)
+    finally:
+        root_score_nodes = int(searcher.nodes)
+        searcher.node_limit = original_node_limit
+        searcher.nodes = original_nodes
+    candidates.sort(
+        key=lambda item: (
+            -item.score,
+            0 if item.move == best_move else 1,
+        )
+    )
+    return tuple(candidates[:max_candidates]), root_score_nodes
+
 
 def _search_python(
     position: Position,
@@ -749,6 +937,8 @@ def _search_python(
     node_limit: Optional[int] = None,
     evaluator: Evaluator = BASELINE_EVALUATOR,
     mate_policy: str = MATE_POLICY_SHORTEST,
+    root_score_margin: Optional[int] = None,
+    root_score_limit: Optional[int] = DEFAULT_ROOT_SCORE_LIMIT,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -756,6 +946,10 @@ def _search_python(
         raise ValueError("node limit must be at least 1")
     if mate_policy not in MATE_POLICIES:
         raise ValueError("unknown mate policy: {}".format(mate_policy))
+    margin, limit = _validate_root_score_options(
+        root_score_margin,
+        root_score_limit,
+    )
 
     root_moves = position.legal_moves()
     if not root_moves:
@@ -826,13 +1020,32 @@ def _search_python(
                 else None
             )
 
+    normal_nodes = int(searcher.nodes)
+    root_scores: Tuple[RootScore, ...] = ()
+    root_score_nodes = 0
+    if (
+        margin is not None
+        and last_variation
+        and last_variation[0] is not None
+    ):
+        root_scores, root_score_nodes = _search_root_scores_python(
+            searcher,
+            position,
+            len(iterations),
+            last_variation[0],
+            last_score,
+            margin,
+            limit,
+        )
     return SearchResult(
         last_variation[0] if last_variation else None,
         last_score,
         len(iterations),
-        searcher.nodes,
+        normal_nodes,
         last_variation,
         tuple(iterations),
+        root_scores,
+        root_score_nodes,
     )
 
 
@@ -973,6 +1186,8 @@ class Searcher:
         rule_history: Optional[RuleHistory] = None,
         node_limit: Optional[int] = None,
         mate_policy: str = MATE_POLICY_SHORTEST,
+        root_score_margin: Optional[int] = None,
+        root_score_limit: Optional[int] = DEFAULT_ROOT_SCORE_LIMIT,
     ) -> SearchResult:
         active_size_log = _active_transposition_size_log(
             max_depth,
@@ -997,6 +1212,8 @@ class Searcher:
             mate_policy=mate_policy,
             transposition_table=self._native_table,
             transposition_size_log=active_size_log,
+            root_score_margin=root_score_margin,
+            root_score_limit=root_score_limit,
         )
 
 
@@ -1013,6 +1230,8 @@ def search(
     mate_policy: str = MATE_POLICY_SHORTEST,
     transposition_table: object = None,
     transposition_size_log: Optional[int] = None,
+    root_score_margin: Optional[int] = None,
+    root_score_limit: Optional[int] = DEFAULT_ROOT_SCORE_LIMIT,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -1020,6 +1239,10 @@ def search(
         raise ValueError("node limit must be at least 1")
     if mate_policy not in MATE_POLICIES:
         raise ValueError("unknown mate policy: {}".format(mate_policy))
+    margin, limit = _validate_root_score_options(
+        root_score_margin,
+        root_score_limit,
+    )
 
     selected = _resolve_search_backend(backend)
     if selected == "python":
@@ -1033,6 +1256,8 @@ def search(
             node_limit,
             evaluator,
             mate_policy,
+            margin,
+            limit,
         )
 
     native = _load_native_backend()
@@ -1061,9 +1286,15 @@ def search(
             node_limit,
             evaluator,
             mate_policy,
+            margin,
+            limit,
         )
 
     if not supports_mate_policy:
+        if margin is not None:
+            raise RuntimeError(
+                "native search backend does not support root scores"
+            )
         return _search_native_legacy(
             native,
             position,
@@ -1097,11 +1328,21 @@ def search(
         mate_policy=mate_policy,
         transposition_table=transposition_table,
         transposition_size_log=transposition_size_log,
+        root_score_margin=margin,
+        root_score_limit=limit,
     )
     iterations = tuple(
         IterationInfo(depth, score, nodes, tuple(variation))
         for depth, score, nodes, variation in raw[5]
     )
+    root_scores: Tuple[RootScore, ...] = ()
+    root_score_nodes = 0
+    if margin is not None:
+        root_scores = tuple(
+            RootScore(move, int(score))
+            for move, score in raw[6]
+        )
+        root_score_nodes = int(raw[7])
     return SearchResult(
         raw[0],
         raw[1],
@@ -1109,6 +1350,8 @@ def search(
         raw[3],
         tuple(raw[4]),
         iterations,
+        root_scores,
+        root_score_nodes,
     )
 
 

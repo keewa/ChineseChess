@@ -3710,6 +3710,149 @@ cdef object decode_pv(Search* search, int ply):
     return tuple(values)
 
 
+cdef int32_t search_root_excluding(
+    Search* search,
+    int depth,
+    int32_t* excluded_moves,
+    int excluded_count,
+    int32_t* best_move_out,
+) noexcept nogil:
+    cdef int32_t moves[MAX_MOVES]
+    cdef int move_count
+    cdef int index
+    cdef int excluded_index
+    cdef int32_t move
+    cdef int32_t child_score
+    cdef int32_t score
+    cdef int32_t best_score = -INFINITY
+    cdef int32_t alpha = -INFINITY
+    cdef int32_t beta = INFINITY
+    cdef int32_t best_move = NO_MOVE
+    cdef int legal_move_found = 0
+    cdef int moving_color
+    cdef int enemy_king_square
+    cdef int gives_check
+    cdef int child_depth
+    cdef int child_extensions
+    cdef int child_recapture
+    cdef int first_legal_move
+    cdef bint is_excluded
+    cdef Undo undo
+
+    search.nodes += 1
+    if not check_stop_nogil(search):
+        return 0
+    clear_pv(search, 0)
+    move_count = generate_moves(search, moves, False)
+    if search.overflow:
+        return 0
+    if move_count == 0:
+        return -MATE_SCORE
+    order_moves(search, moves, move_count, 0, NO_MOVE, NO_MOVE)
+    moving_color = search.board.side
+    enemy_king_square = king_square(&search.board, moving_color ^ 1)
+    for index in range(move_count):
+        move = moves[index]
+        if move_to(move) == enemy_king_square:
+            continue
+        is_excluded = False
+        for excluded_index in range(excluded_count):
+            if move == excluded_moves[excluded_index]:
+                is_excluded = True
+                break
+        if is_excluded:
+            continue
+        make_move(&search.board, move, &undo)
+        if is_in_check(&search.board, moving_color):
+            unmake_move(&search.board, &undo)
+            continue
+        first_legal_move = not legal_move_found
+        legal_move_found = 1
+        gives_check = is_in_check(&search.board, search.board.side)
+        history_record_move(
+            search,
+            move,
+            moving_color,
+            undo.captured,
+            gives_check,
+        )
+        if search.overflow:
+            unmake_move(&search.board, &undo)
+            return 0
+        if gives_check:
+            child_depth = depth
+            child_extensions = MAX_EXTENSIONS_PER_LINE - 1
+        else:
+            child_depth = depth - 1
+            child_extensions = MAX_EXTENSIONS_PER_LINE
+        if undo.captured >= 0:
+            child_recapture = move_to(move)
+        else:
+            child_recapture = NO_SQUARE
+        if first_legal_move:
+            child_score = negamax(
+                search,
+                child_depth,
+                -beta,
+                -alpha,
+                1,
+                NO_MOVE,
+                child_extensions,
+                gives_check,
+                child_recapture,
+                False,
+            )
+            score = -child_score
+        else:
+            child_score = negamax(
+                search,
+                child_depth,
+                -alpha - 1,
+                -alpha,
+                1,
+                NO_MOVE,
+                child_extensions,
+                gives_check,
+                child_recapture,
+                False,
+            )
+            score = -child_score
+            if (
+                not search.stopped
+                and not search.overflow
+                and score > alpha
+            ):
+                child_score = negamax(
+                    search,
+                    child_depth,
+                    -beta,
+                    -alpha,
+                    1,
+                    NO_MOVE,
+                    child_extensions,
+                    gives_check,
+                    child_recapture,
+                    False,
+                )
+                score = -child_score
+        history_pop(search)
+        unmake_move(&search.board, &undo)
+        if search.stopped or search.overflow:
+            return 0
+        if score > best_score:
+            best_score = score
+            best_move = move
+            update_pv(search, 0, move)
+        if score > alpha:
+            alpha = score
+    if not legal_move_found:
+        clear_pv(search, 0)
+        best_move_out[0] = NO_MOVE
+        return -MATE_SCORE
+    best_move_out[0] = best_move
+    return best_score
+
+
 def search_native(
     object position,
     int max_depth,
@@ -3723,6 +3866,8 @@ def search_native(
     object profile_nnue=False,
     object transposition_table=None,
     object transposition_size_log=None,
+    object root_score_margin=None,
+    object root_score_limit=None,
 ):
     cdef Search* search
     cdef NativeTranspositionTable table
@@ -3731,20 +3876,41 @@ def search_native(
     cdef int ply
     cdef int depth
     cdef int64_t nodes_before
+    cdef int64_t normal_nodes
     cdef int32_t shortest_win = 0
     cdef int32_t fallback
     cdef int32_t best_move = NO_MOVE
     cdef int32_t score
     cdef int32_t previous_best = NO_MOVE
     cdef int32_t last_score
+    cdef int32_t root_score_value
+    cdef int32_t root_score_move
+    cdef int32_t excluded_root_moves[MAX_MOVES]
+    cdef int root_score_margin_value = 0
+    cdef int root_score_limit_value = 0
+    cdef int root_score_count = 0
+    cdef int root_score_nodes = 0
     cdef bint stopped = False
     cdef int completed_depth = 0
     cdef object pv
     cdef object last_variation = ()
     cdef object iterations = []
+    cdef object root_scores = None
 
     if mate_policy not in ("first", "shortest"):
         raise ValueError("unknown mate policy: {}".format(mate_policy))
+    if root_score_margin is not None:
+        root_score_margin_value = int(root_score_margin)
+        if root_score_margin_value < 0:
+            raise ValueError("root score margin cannot be negative")
+        if root_score_limit is None:
+            root_score_limit_value = MAX_MOVES
+        else:
+            root_score_limit_value = int(root_score_limit)
+            if root_score_limit_value < 1:
+                raise ValueError("root score limit must be at least 1")
+            if root_score_limit_value > MAX_MOVES:
+                root_score_limit_value = MAX_MOVES
     if transposition_table is None:
         table = NativeTranspositionTable()
     elif isinstance(transposition_table, NativeTranspositionTable):
@@ -3814,7 +3980,10 @@ def search_native(
 
         fallback = legal_fallback(search)
         if fallback == NO_MOVE:
-            return (None, -MATE_SCORE, 0, 0, (), ())
+            result = (None, -MATE_SCORE, 0, 0, (), ())
+            if root_score_margin is not None:
+                result = result + ((), 0)
+            return result
         _initialize_rule_state(search, &search.board, rule_history)
 
         last_score = evaluate_board(&search.board)
@@ -3900,25 +4069,79 @@ def search_native(
         else:
             best_move = fallback
             pv = (decode_move(fallback),)
+        normal_nodes = search.nodes
+        if (
+            root_score_margin is not None
+            and completed_depth > 0
+            and best_move != NO_MOVE
+        ):
+            search.nodes = 0
+            search.node_limit = -1
+            search.stopped = 0
+            search.overflow = 0
+            search.callback_error = 0
+            root_scores = [(decode_move(best_move), int(last_score))]
+            excluded_root_moves[0] = best_move
+            root_score_count = 1
+            while (
+                root_score_count < root_score_limit_value
+                and root_score_count < MAX_MOVES
+            ):
+                with nogil:
+                    root_score_value = search_root_excluding(
+                        search,
+                        completed_depth,
+                        excluded_root_moves,
+                        root_score_count,
+                        &root_score_move,
+                    )
+                if search.callback_error:
+                    raise RuntimeError(
+                        "native root score stop callback failed"
+                    )
+                if search.stopped or search.overflow:
+                    break
+                if root_score_move == NO_MOVE:
+                    break
+                if (
+                    last_score - root_score_value
+                    > root_score_margin_value
+                ):
+                    break
+                root_scores.append(
+                    (
+                        decode_move(root_score_move),
+                        int(root_score_value),
+                    )
+                )
+                excluded_root_moves[root_score_count] = root_score_move
+                root_score_count += 1
+            root_score_nodes = int(search.nodes)
+            root_scores.sort(key=lambda item: -item[1])
         result = (
             decode_move(best_move),
             int(last_score),
             completed_depth,
-            int(search.nodes),
+            int(normal_nodes),
             pv,
             tuple(iterations),
         )
         if profile_nnue:
-            return result + (
+            result = result + (
                 {
                     "orientation_flips": int(search.nnue.flips),
                     "accumulator_refreshes": int(search.nnue.refreshes),
-                    "transposition_size": int(search.tt_mask + 1),
+                    "transposition_size": int(1 << active_tt_log),
                     "transposition_capacity": int(table.entry_count),
                     "transposition_generation": int(
                         table.current_generation
                     ),
                 },
+            )
+        if root_score_margin is not None:
+            result = result + (
+                tuple(root_scores) if root_scores is not None else (),
+                int(root_score_nodes),
             )
         return result
     finally:
