@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 from typing import Callable, Optional, Sequence, Tuple
 
@@ -18,6 +19,7 @@ class WindowShell:
         icon_path: Path,
         show_window: bool,
         on_scale_changed: Callable[[Drawing], None],
+        time_source: Optional[Callable[[], float]] = None,
     ) -> None:
         enable_dpi_awareness()
         pygame.init()
@@ -35,6 +37,8 @@ class WindowShell:
             self.flags,
         )
         self.clock = pygame.time.Clock()
+        self._time_source = time_source or time.perf_counter
+        self._sampled_time: Optional[float] = None
         self.running = True
         self._window_handle = 0
         try:
@@ -50,6 +54,11 @@ class WindowShell:
 
     def close(self) -> None:
         self.running = False
+
+    def current_time(self) -> float:
+        if self._sampled_time is not None:
+            return self._sampled_time
+        return self._time_source()
 
     def refresh_scale(self) -> None:
         if not self._show_window or sys.platform != "win32":
@@ -71,18 +80,22 @@ class WindowShell:
         frame: Callable[[], None],
     ) -> None:
         while self.running:
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    self.running = False
-                    continue
-                if event.type in (
-                    pygame.WINDOWDISPLAYCHANGED,
-                    pygame.WINDOWMOVED,
-                ):
-                    self.refresh_scale()
-                handle_event(event)
-            if not self.running:
-                break
-            frame()
-            pygame.display.flip()
-            self.clock.tick(60)
+            self._sampled_time = self._time_source()
+            try:
+                for event in pygame.event.get():
+                    if event.type == pygame.QUIT:
+                        self.running = False
+                        continue
+                    if event.type in (
+                        pygame.WINDOWDISPLAYCHANGED,
+                        pygame.WINDOWMOVED,
+                    ):
+                        self.refresh_scale()
+                    handle_event(event)
+                if not self.running:
+                    break
+                frame()
+                pygame.display.flip()
+                self.clock.tick(60)
+            finally:
+                self._sampled_time = None

@@ -6,7 +6,7 @@ import random
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import pygame
 
@@ -366,12 +366,14 @@ class ChessApp:
         nnue_model: Optional[Path] = None,
         opening_book_path: object = _DEFAULT_OPENING_BOOK,
         opening_book: Optional[PlayBook] = None,
+        clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.shell = WindowShell(
             (WINDOW_WIDTH, WINDOW_HEIGHT),
             APP_ICON_PATH,
             show_window,
             self._on_scale_changed,
+            clock or time.perf_counter,
         )
         self.info_panel = InfoPanel(self.drawing)
         self.debug_panel = DebugPanel(self.drawing)
@@ -389,6 +391,7 @@ class ChessApp:
         )
         self.session = MatchSession(
             self,
+            clock=self.shell.current_time,
             engine=engine,
             nnue_model=nnue_model,
             opening_book_path=requested_book,
@@ -434,7 +437,7 @@ class ChessApp:
     ) -> None:
         self.board.show_callout(
             text,
-            pygame.time.get_ticks() if started_ms is None else started_ms,
+            self._now_ms() if started_ms is None else started_ms,
         )
 
     def clear_callout(self) -> None:
@@ -468,7 +471,7 @@ class ChessApp:
             steps,
             base_position,
             forward,
-            pygame.time.get_ticks(),
+            self._now_ms(),
             self.game_over,
         )
 
@@ -482,11 +485,14 @@ class ChessApp:
             move,
             captured_piece,
             before_position,
-            pygame.time.get_ticks(),
+            self._now_ms(),
         )
 
     def latest_move_arrival_ms(self) -> int:
-        return self.board.latest_move_arrival_ms(pygame.time.get_ticks())
+        return self.board.latest_move_arrival_ms(self._now_ms())
+
+    def _now_ms(self) -> int:
+        return round(self.shell.current_time() * 1000)
 
     def blocks_new_selection(self) -> bool:
         motion = self.board.replay_motion
@@ -754,7 +760,7 @@ class ChessApp:
         )
 
     def draw(self) -> None:
-        now_ms = pygame.time.get_ticks()
+        now_ms = self._now_ms()
         self.board.present(
             BoardPicture(
                 self.position,
@@ -847,30 +853,9 @@ class ChessApp:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Chinese chess pygame interface")
-    parser.add_argument("--headless", action="store_true", help="create a hidden window")
-    parser.add_argument(
-        "--sound",
-        choices=("classic", "wood"),
-        default="classic",
-        help="sound style: classic chime or wooden click",
-    )
-    parser.add_argument(
-        "--nnue-model",
-        type=Path,
-        help="local NNUE weight file available from the evaluator switch",
-    )
-    args = parser.parse_args(argv)
-    try:
-        ChessApp(
-            show_window=not args.headless,
-            sound_style=args.sound,
-            nnue_model=args.nnue_model,
-        ).run()
-    except Exception as exc:
-        print("gui error: {}".format(exc), file=sys.stderr)
-        return 1
-    return 0
+    from .play import main as play_main
+
+    return play_main(argv)
 
 
 if __name__ == "__main__":

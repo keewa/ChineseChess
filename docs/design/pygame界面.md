@@ -3,8 +3,10 @@
 ## 启动
 
 ```powershell
-py -m chinese_chess.gui
+py -m chinese_chess.play
 ```
+
+旧的 `py -m chinese_chess.gui` 继续进入同一陪玩界面。
 
 界面会自动使用本地默认模型 `local/models/current.npz`（存在时）。红、黑席位牌都可直接选择玩家、传统电脑或网络电脑；没有默认模型时选择“网络”会打开系统文件框选择 `.npz` 模型，选好后该方立即切换。也可通过命令行临时指定模型：
 

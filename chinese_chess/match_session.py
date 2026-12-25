@@ -96,12 +96,14 @@ class MatchSession:
     def __init__(
         self,
         effects: object,
+        clock: Optional[object] = None,
         engine: Optional[EngineClient] = None,
         nnue_model: Optional[Path] = None,
         opening_book_path: Optional[Path] = None,
         opening_book: Optional[PlayBook] = None,
     ) -> None:
         self.effects = effects
+        self.clock = clock or time.perf_counter
         if nnue_model is not None:
             self.nnue_model = Path(nnue_model).resolve()
             if not self.nnue_model.is_file():
@@ -193,7 +195,7 @@ class MatchSession:
             and not self.paused
             and not self.game_over
         ):
-            self.turn_started_at = time.perf_counter()
+            self.turn_started_at = self.clock()
 
     def _start_turn_timer(self) -> None:
         if (
@@ -205,7 +207,7 @@ class MatchSession:
     def _freeze_turn_timer(self) -> None:
         if self.turn_started_at is None:
             return
-        elapsed = max(0.0, time.perf_counter() - self.turn_started_at)
+        elapsed = max(0.0, self.clock() - self.turn_started_at)
         self.side_elapsed[self.position.side] += elapsed
         self.turn_started_at = None
 
@@ -227,7 +229,7 @@ class MatchSession:
         ):
             elapsed += max(
                 0.0,
-                time.perf_counter() - self.turn_started_at,
+                self.clock() - self.turn_started_at,
             )
         return max(0.0, elapsed)
 
