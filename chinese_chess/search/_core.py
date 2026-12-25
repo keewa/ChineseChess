@@ -10,18 +10,18 @@ from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
-from .evaluation import (
+from ..evaluation import (
     BASELINE_EVALUATOR,
     PIECE_VALUES,
     EvaluationContext,
     Evaluator,
     evaluate_for_side,
 )
-from .layout import CANNON, HORSE, PIECES_PER_SIDE, ROOK, SQUARE_COUNT
-from .nnue import NNUEEvaluator
-from .nnue.model import PARAMETER_NAMES
-from .position import Move, Position, START_FEN
-from .rules import (
+from ..layout import CANNON, HORSE, PIECES_PER_SIDE, ROOK, SQUARE_COUNT
+from ..nnue import NNUEEvaluator
+from ..nnue.model import PARAMETER_NAMES
+from ..position import Move, Position, START_FEN
+from ..rules import (
     RULE_CRITICAL_PLIES,
     SEARCH_REPETITION_LIMIT,
     PositionKey,
@@ -839,7 +839,7 @@ def _search_python(
 @lru_cache(maxsize=1)
 def _load_native_backend():
     try:
-        from . import _search_native
+        from .. import _search_native
     except ImportError:
         return None
     return _search_native
