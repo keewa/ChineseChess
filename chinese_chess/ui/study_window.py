@@ -6,8 +6,10 @@ from typing import Optional, Sequence, Tuple
 import pygame
 
 from chinese_chess.core.layout import BOARD_WIDTH
+from chinese_chess.core.layout import parse_square
 from chinese_chess.core.position import Move
 from chinese_chess.study import StudyGame, StudySession, load_bundled_study
+from chinese_chess.study.engine import StudyEngine
 
 from .board import (
     BOARD_SURFACE_HEIGHT,
@@ -50,6 +52,7 @@ class StudyApp:
         self.board = BoardView(self.drawing)
         self.panel = StudyPanel(self.drawing)
         self.sound = SoundBank()
+        self.engine = StudyEngine()
         self.selected_square: Optional[int] = None
         self.selected_targets: Sequence[Move] = ()
 
@@ -76,6 +79,31 @@ class StudyApp:
         kind = action[0]
         changed = False
         animated_transition = False
+        if kind == "continuous":
+            self._clear_selection()
+            self.engine.toggle_continuous(
+                self.session.state().position.fen(),
+            )
+            return
+        if kind == "depth" and len(action) == 2:
+            try:
+                delta = int(action[1])
+            except ValueError:
+                return
+            self.engine.change_depth(delta, self.shell.current_time())
+            return
+        if kind == "engine":
+            self._clear_selection()
+            status = self.engine.status()
+            if status.searching or status.continuous:
+                self.engine.stop()
+            else:
+                self.engine.request_move(
+                    self.session.state().position.fen(),
+                )
+            return
+        if kind not in ("note", "follow"):
+            self.engine.interrupt(clear_score=True)
         if kind == "select" and len(action) == 2:
             changed = self.session.select(action[1])
         elif kind == "previous":
@@ -128,6 +156,7 @@ class StudyApp:
         self.selected_targets = ()
 
     def _handle_board_click(self, row: int, col: int) -> None:
+        self.engine.interrupt(clear_score=True)
         square = row * BOARD_WIDTH + col
         for move in self.selected_targets:
             if move.to_square != square:
@@ -158,6 +187,35 @@ class StudyApp:
         else:
             self._clear_selection()
 
+    def _apply_engine_move(self, coordinate: str) -> None:
+        try:
+            from_square = parse_square(coordinate[:2])
+            to_square = parse_square(coordinate[2:])
+        except (ValueError, IndexError):
+            self.engine.report_error("引擎返回了无效着法")
+            return
+        now_ms = int(self.shell.current_time() * 1000)
+        result = self.session.play_move(
+            from_square,
+            to_square,
+            by_engine=True,
+        )
+        self._clear_selection()
+        if result is None:
+            self.engine.report_error("引擎返回了无效着法")
+            return
+        self.board.append_live_move(
+            result.move,
+            result.captured_piece,
+            result.before_position,
+            now_ms,
+        )
+        sound = "capture" if result.captured_piece is not None else "move"
+        self.board.schedule_sound(
+            sound,
+            self.board.latest_move_arrival_ms(now_ms),
+        )
+
     def handle_event(self, event: pygame.event.Event) -> None:
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
@@ -171,10 +229,12 @@ class StudyApp:
             elif event.key == pygame.K_r:
                 self._apply(("reset",))
             elif event.key == pygame.K_LEFT:
+                self.engine.interrupt(clear_score=True)
                 self.session.previous()
                 self._clear_selection()
                 self.board.reset()
             elif event.key in (pygame.K_RIGHT, pygame.K_SPACE):
+                self.engine.interrupt(clear_score=True)
                 self.session.next()
                 self._clear_selection()
                 self.board.reset()
@@ -229,7 +289,7 @@ class StudyApp:
         now_ms = int(self.shell.current_time() * 1000)
         for sound_kind in self.board.draw(now_ms):
             self.sound.play(sound_kind)
-        self.panel.draw(state)
+        self.panel.draw(state, self.engine.status())
         self.screen.fill(BACKGROUND)
         self.drawing.blit(
             self.screen,
@@ -243,11 +303,19 @@ class StudyApp:
         )
 
     def _frame(self) -> None:
+        state = self.session.state()
+        move = self.engine.poll(
+            state.position.fen(),
+            self.shell.current_time(),
+        )
+        if move is not None:
+            self._apply_engine_move(move)
         self.draw()
 
     def run(self) -> None:
         try:
             self.shell.run(self.handle_event, self._frame)
         finally:
+            self.engine.close()
             self.shell.close()
             pygame.quit()

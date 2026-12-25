@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import unittest
+
+from chinese_chess.match.engine_client import EngineEvent
+from chinese_chess.study.engine import NEXT_MOVE_DELAY, StudyEngine
+
+
+class _FakeEngine:
+    def __init__(self) -> None:
+        self.events = []
+        self.searches = []
+        self.cancelled = 0
+        self.closed = False
+        self._next_id = 0
+
+    def start_search(self, moves, depth=3, time_limit=None, mate_policy="shortest", fen=None):
+        self._next_id += 1
+        self.searches.append((self._next_id, tuple(moves), depth, fen))
+        return self._next_id
+
+    def cancel_search(self):
+        self.cancelled += 1
+
+    def poll_events(self):
+        events = list(self.events)
+        self.events.clear()
+        return events
+
+    def close(self):
+        self.closed = True
+
+
+class StudyEngineTest(unittest.TestCase):
+    def test_single_move_uses_current_position_and_reports_red_score(self):
+        fake = _FakeEngine()
+        engine = StudyEngine(engine_factory=lambda: fake, depth=6)
+        red_fen = "4rk3/9/9/9/9/9/9/9/9/4K4 w - - 0 1"
+        self.assertTrue(engine.request_move(red_fen))
+        search_id = fake.searches[0][0]
+        fake.events = [
+            EngineEvent(
+                "info",
+                "info depth 6 score 45 nodes 10 time 1 pv a0a1",
+                search_id,
+            ),
+            EngineEvent("bestmove", "bestmove a0a1", search_id),
+        ]
+        self.assertEqual(engine.poll(red_fen, 0.1), "a0a1")
+        status = engine.status()
+        self.assertFalse(status.searching)
+        self.assertEqual(status.score, 45)
+        self.assertEqual(fake.searches[0][2:], (6, red_fen))
+
+        black_fen = red_fen.replace(" w ", " b ")
+        engine.request_move(black_fen)
+        search_id = fake.searches[1][0]
+        fake.events = [
+            EngineEvent("info", "info depth 6 score 45", search_id),
+            EngineEvent("bestmove", "bestmove a0a1", search_id),
+        ]
+        engine.poll(black_fen, 0.3)
+        self.assertEqual(engine.status().score, -45)
+
+    def test_continuous_mode_moves_both_sides_until_stopped(self):
+        fake = _FakeEngine()
+        engine = StudyEngine(engine_factory=lambda: fake, depth=4)
+        fen = "4k4/9/9/9/9/9/9/9/9/4K4 w - - 0 1"
+        self.assertTrue(engine.toggle_continuous(fen))
+        search_id = fake.searches[0][0]
+        fake.events = [EngineEvent("bestmove", "bestmove a0a1", search_id)]
+        self.assertEqual(engine.poll(fen, 0.01), "a0a1")
+        self.assertTrue(engine.status().continuous)
+        next_fen = fen.replace(" w ", " b ")
+        self.assertIsNone(engine.poll(next_fen, 0.02))
+        self.assertEqual(len(fake.searches), 1)
+        engine.poll(next_fen, 0.02 + NEXT_MOVE_DELAY)
+        self.assertEqual(len(fake.searches), 2)
+        self.assertEqual(fake.searches[1][3], next_fen)
+        engine.stop()
+        self.assertFalse(engine.status().continuous)
+        self.assertEqual(fake.cancelled, 1)
+
+    def test_depth_change_applies_to_the_next_continuous_search(self):
+        fake = _FakeEngine()
+        engine = StudyEngine(engine_factory=lambda: fake, depth=8)
+        fen = "4k4/9/9/9/9/9/9/9/9/4K4 w - - 0 1"
+        engine.toggle_continuous(fen)
+        self.assertTrue(engine.change_depth(1, 0.5))
+        engine.poll(fen, 0.5)
+        self.assertEqual(fake.searches[-1][2], 9)
+        self.assertEqual(engine.status().depth, 9)
+
+    def test_failed_start_keeps_study_usable(self):
+        def fail():
+            raise OSError("engine missing")
+
+        engine = StudyEngine(engine_factory=fail)
+        fen = "4k4/9/9/9/9/9/9/9/9/4K4 w - - 0 1"
+        self.assertFalse(engine.request_move(fen))
+        status = engine.status()
+        self.assertFalse(status.searching)
+        self.assertIn("engine missing", status.error)
+
+
+if __name__ == "__main__":
+    unittest.main()

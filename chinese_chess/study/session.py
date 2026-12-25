@@ -22,6 +22,7 @@ class StudyMoveResult:
 class _FreeMove:
     move: Move
     notation: str
+    by_engine: bool
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class StudyState:
     is_deviated: bool
     free_move_count: int
     free_last_notation: Optional[str]
+    free_last_by_engine: bool
     can_previous: bool
     can_next: bool
     can_undo: bool
@@ -84,6 +86,11 @@ class StudySession:
                 self._free_moves[-1].notation
                 if self._free_moves
                 else None
+            ),
+            free_last_by_engine=(
+                self._free_moves[-1].by_engine
+                if self._free_moves
+                else False
             ),
             can_previous=not deviated and current.parent_id is not None,
             can_next=not deviated and bool(current.child_ids),
@@ -159,7 +166,13 @@ class StudySession:
             if move.from_square == from_square
         )
 
-    def play_move(self, from_square: int, to_square: int) -> Optional[StudyMoveResult]:
+    def play_move(
+        self,
+        from_square: int,
+        to_square: int,
+        *,
+        by_engine: bool = False,
+    ) -> Optional[StudyMoveResult]:
         position = self._position()
         piece = position.piece_at(from_square)
         if piece is None or piece // PIECES_PER_SIDE != position.side:
@@ -197,7 +210,9 @@ class StudySession:
                     captured_piece=captured,
                     followed_tree=True,
                 )
-        self._free_moves.append(_FreeMove(move=move, notation=notation))
+        self._free_moves.append(
+            _FreeMove(move=move, notation=notation, by_engine=by_engine)
+        )
         self._redo_moves.clear()
         return StudyMoveResult(
             move=move,

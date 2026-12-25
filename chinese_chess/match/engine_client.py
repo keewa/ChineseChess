@@ -35,7 +35,7 @@ class EngineClient:
         self._next_search_id = 0
         self._active_search_id: Optional[int] = None
         self._pending_search: Optional[
-            Tuple[int, Tuple[str, ...], int, Optional[float], str]
+            Tuple[int, Tuple[str, ...], int, Optional[float], str, Optional[str]]
         ] = None
         self._closed = True
         self.process = None
@@ -53,7 +53,7 @@ class EngineClient:
         self._stop_pending = False
         self._active_search_id = None
         self._pending_search: Optional[
-            Tuple[int, Tuple[str, ...], int, Optional[float], str]
+            Tuple[int, Tuple[str, ...], int, Optional[float], str, Optional[str]]
         ] = None
         self._closed = False
         self.nnue_model = nnue_model
@@ -133,6 +133,7 @@ class EngineClient:
         depth: int = 3,
         time_limit: Optional[float] = None,
         mate_policy: str = "shortest",
+        fen: Optional[str] = None,
     ) -> int:
         self._next_search_id += 1
         search = (
@@ -141,6 +142,7 @@ class EngineClient:
             depth,
             time_limit,
             mate_policy,
+            fen,
         )
         if self._state == _IDLE:
             self._launch_search(search)
@@ -159,12 +161,22 @@ class EngineClient:
 
     def _launch_search(
         self,
-        search: Tuple[int, Tuple[str, ...], int, Optional[float], str],
+        search: Tuple[
+            int,
+            Tuple[str, ...],
+            int,
+            Optional[float],
+            str,
+            Optional[str],
+        ],
     ) -> None:
-        search_id, moves, depth, time_limit, mate_policy = search
-        position = "position startpos"
-        if moves:
-            position += " moves " + " ".join(moves)
+        search_id, moves, depth, time_limit, mate_policy, fen = search
+        if fen is not None:
+            position = "position fen " + fen
+        else:
+            position = "position startpos"
+            if moves:
+                position += " moves " + " ".join(moves)
         self.send(position)
         command = "go depth {}".format(depth)
         if time_limit is not None:

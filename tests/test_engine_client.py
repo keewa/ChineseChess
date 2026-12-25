@@ -34,6 +34,27 @@ class EngineClientTests(unittest.TestCase):
         finally:
             engine.close()
 
+    def test_search_accepts_an_arbitrary_position_fen(self):
+        engine = EngineClient()
+        try:
+            fen = (
+                "4rk3/3P5/4bP3/9/9/8P/9/1p2p2C1/3p1p3/"
+                "4K1RR1 w - - 0 1"
+            )
+            search_id = engine.start_search((), depth=1, fen=fen)
+            events = self._poll_until_bestmove(engine)
+            bestmove = [
+                event for event in events if event.kind == "bestmove"
+            ]
+            self.assertEqual(len(bestmove), 1)
+            self.assertEqual(bestmove[0].search_id, search_id)
+            self.assertRegex(
+                bestmove[0].line,
+                r"^bestmove [a-i][0-9][a-i][0-9]$",
+            )
+        finally:
+            engine.close()
+
     def test_stop_search_still_returns_bestmove_to_caller(self):
         engine = EngineClient()
         try:

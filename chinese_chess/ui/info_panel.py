@@ -10,6 +10,7 @@ from chinese_chess.core.notation import ChineseMove
 from chinese_chess.core.position import Position
 from chinese_chess.core.rules import RuleDecision
 from ..search import mate_distance
+from .controls import draw_button, draw_value_box
 from .drawing import Drawing
 
 PANEL_MARGIN = 20
@@ -742,27 +743,15 @@ class InfoPanel:
         enabled: bool = True,
         selected: bool = False,
     ) -> None:
-        if selected:
-            fill, border, foreground = HINT_GREEN, (52, 96, 61), (255, 255, 255)
-        else:
-            fill = (178, 174, 166) if enabled else (201, 196, 188)
-            border = (139, 135, 128) if enabled else (181, 176, 168)
-            foreground = TEXT if enabled else (139, 135, 128)
-        self._draw_rect(
+        draw_button(
+            self.drawing,
             self.screen,
-            fill,
             rect,
-            border_radius=8,
+            text,
+            self.small_font,
+            enabled=enabled,
+            selected=selected,
         )
-        self._draw_rect(
-            self.screen,
-            border,
-            rect,
-            2,
-            border_radius=8,
-        )
-        surface = self.small_font.render(text, True, foreground)
-        self._blit_centered(self.screen, surface, rect.center)
 
     def _draw_value_box(
         self,
@@ -771,32 +760,14 @@ class InfoPanel:
         enabled: bool = True,
         font: Optional[_ScaledFont] = None,
     ) -> int:
-        self._draw_rect(
+        return draw_value_box(
+            self.drawing,
             self.screen,
-            PANEL_ELEVATED,
             rect,
-            border_radius=8,
-        )
-        self._draw_rect(
-            self.screen,
-            PANEL_BORDER,
-            rect,
-            1,
-            border_radius=8,
-        )
-        font = self.control_number_font if font is None else font
-        surface = font.render(
             value,
-            True,
-            TEXT if enabled else (139, 135, 128),
+            self.control_number_font if font is None else font,
+            enabled=enabled,
         )
-        ink = surface.get_bounding_rect()
-        position = (
-            rect.centerx - ink.centerx,
-            rect.centery - ink.centery,
-        )
-        self._blit(self.screen, surface, position)
-        return position[1] + ink.bottom - 1
 
     def _draw_control_label(
         self,
