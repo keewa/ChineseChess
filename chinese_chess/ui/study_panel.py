@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pygame
 
 from chinese_chess.core.layout import BLACK, RED
-from chinese_chess.study import StudyGame, StudyNode
+from chinese_chess.study import StudyGame, StudyNode, StudyState
 
 from .drawing import Drawing, ScaledFont
 
@@ -28,22 +28,26 @@ BUTTON_DISABLED = (230, 224, 212)
 TITLE_POS = (20, 14)
 EDITION_POS = (20, 51)
 RESULT_POS = (20, 86)
-HEADER_DIVIDER_Y = 108
 
-TREE_CARD = pygame.Rect(16, 116, PANEL_WIDTH - 32, 330)
-TREE_VIEW = pygame.Rect(28, 150, PANEL_WIDTH - 64, 284)
+TREE_CARD = pygame.Rect(16, 116, PANEL_WIDTH - 32, 442)
+TREE_VIEW = pygame.Rect(28, 150, PANEL_WIDTH - 64, 396)
 SECTION_HEADER_HEIGHT = 25
 ROW_HEIGHT = 26
 SECTION_GAP = 7
 
-COMMENT_CARD = pygame.Rect(16, 456, PANEL_WIDTH - 32, 136)
-COMMENT_VIEW = pygame.Rect(30, 494, PANEL_WIDTH - 68, 88)
+NOTE_BAR = pygame.Rect(20, 566, PANEL_WIDTH - 40, 28)
+NOTE_LABEL_WIDTH = 48
+NOTE_TEXT_LEFT = NOTE_BAR.left + NOTE_LABEL_WIDTH + 8
+NOTE_TEXT_WIDTH = NOTE_BAR.right - NOTE_TEXT_LEFT - 6
+NOTE_OVERLAY = pygame.Rect(34, 360, PANEL_WIDTH - 68, 194)
+NOTE_OVERLAY_VIEW = pygame.Rect(48, 402, PANEL_WIDTH - 96, 138)
+NOTE_LINE_HEIGHT = 24
 
 BUTTON_Y = 604
-BUTTON_WIDTH = 112
+BUTTON_WIDTH = 80
 BUTTON_HEIGHT = 40
-BUTTON_GAP = 16
-BUTTON_LEFT = 20
+BUTTON_GAP = 7
+BUTTON_LEFT = 18
 
 RETURN_BUTTON = pygame.Rect(
     TREE_CARD.right - 102,
@@ -120,9 +124,13 @@ class StudyPanel:
 
     def __init__(self, drawing: Drawing) -> None:
         self.tree_scroll = 0
-        self.comment_scroll = 0
+        self.note_scroll = 0
         self._row_rects: Dict[str, pygame.Rect] = {}
-        self._comment_lines: List[str] = []
+        self._note_lines: List[str] = []
+        self._note_text = ""
+        self._note_attribution = ""
+        self._note_overflow = False
+        self._note_open = False
         self._last_current: Optional[str] = None
         self._last_comment: Optional[Tuple[str, str]] = None
         self._follow_requested = True
@@ -140,8 +148,26 @@ class StudyPanel:
                 BUTTON_WIDTH,
                 BUTTON_HEIGHT,
             ),
+            "undo": pygame.Rect(
+                BUTTON_LEFT + (BUTTON_WIDTH + BUTTON_GAP) * 2 + 10,
+                BUTTON_Y,
+                BUTTON_WIDTH,
+                BUTTON_HEIGHT,
+            ),
+            "redo": pygame.Rect(
+                BUTTON_LEFT + (BUTTON_WIDTH + BUTTON_GAP) * 3 + 10,
+                BUTTON_Y,
+                BUTTON_WIDTH,
+                BUTTON_HEIGHT,
+            ),
+            "return": pygame.Rect(
+                BUTTON_LEFT + (BUTTON_WIDTH + BUTTON_GAP) * 4 + 20,
+                BUTTON_Y,
+                BUTTON_WIDTH,
+                BUTTON_HEIGHT,
+            ),
             "reset": pygame.Rect(
-                BUTTON_LEFT + (BUTTON_WIDTH + BUTTON_GAP) * 2,
+                BUTTON_LEFT + (BUTTON_WIDTH + BUTTON_GAP) * 5 + 20,
                 BUTTON_Y,
                 BUTTON_WIDTH,
                 BUTTON_HEIGHT,
@@ -158,7 +184,7 @@ class StudyPanel:
         self.label_font = drawing.font(14)
         self.small_font = drawing.font(14)
         self.result_font = drawing.font(18, bold=True)
-        self.button_font = drawing.font(17, bold=True)
+        self.button_font = drawing.font(15, bold=True)
         self.surface = drawing.new_surface((PANEL_WIDTH, PANEL_HEIGHT))
 
     def _text(
@@ -314,7 +340,8 @@ class StudyPanel:
             )
         return sections, offsets
 
-    def _draw_header(self, surface: pygame.Surface, game: StudyGame) -> None:
+    def _draw_header(self, surface: pygame.Surface, state: StudyState) -> None:
+        game = state.game
         self._text(surface, game.title, self.title_font, TEXT, TITLE_POS)
         edition = "{} · {}".format(game.edition.work, game.edition.version)
         self._text(
@@ -335,19 +362,14 @@ class StudyPanel:
             ACCENT,
             RESULT_POS,
         )
-        self.drawing.line(
-            surface,
-            CARD_BORDER,
-            (20, HEADER_DIVIDER_Y),
-            (PANEL_WIDTH - 20, HEADER_DIVIDER_Y),
-            1,
-        )
 
     def _current_is_visible(
         self,
-        current_id: str,
+        current_id: Optional[str],
         offsets: Dict[str, pygame.Rect],
     ) -> bool:
+        if current_id is None:
+            return True
         relative = offsets.get(current_id)
         if relative is None:
             return True
@@ -379,9 +401,11 @@ class StudyPanel:
     def _draw_tree(
         self,
         surface: pygame.Surface,
-        game: StudyGame,
-        current_id: str,
+        state: StudyState,
     ) -> None:
+        game = state.game
+        current_id = None if state.is_deviated else state.current.id
+        origin_id = state.current.id if state.is_deviated else None
         self.drawing.rect(surface, CARD, TREE_CARD, 1, border_radius=10)
         self.drawing.rect(surface, CARD_BORDER, TREE_CARD, 1, border_radius=10)
         self._text(
@@ -391,6 +415,14 @@ class StudyPanel:
             TEXT,
             (TREE_CARD.left + 14, TREE_CARD.top + 11),
         )
+        if state.is_deviated:
+            self._text(
+                surface,
+                "偏离谱着 · 自由着法 {} 步".format(state.free_move_count),
+                self.small_font,
+                ACCENT,
+                (TREE_CARD.left + 60, TREE_CARD.top + 12),
+            )
 
         sections, offsets = self._layout(game)
         content_height = max(
@@ -400,16 +432,18 @@ class StudyPanel:
         max_scroll = max(0, content_height - TREE_VIEW.height)
         if current_id != self._last_current:
             self._last_current = current_id
-            self._follow_requested = True
-            self.comment_scroll = 0
-        if self._follow_requested:
+            if current_id is not None:
+                self._follow_requested = True
+            self._note_open = False
+            self.note_scroll = 0
+        if self._follow_requested and current_id is not None:
             self._follow_current(current_id, offsets, max_scroll)
             self._follow_requested = False
         else:
             self.tree_scroll = max(0, min(max_scroll, self.tree_scroll))
-        self._return_button_visible = not self._current_is_visible(
-            current_id,
-            offsets,
+        self._return_button_visible = (
+            current_id is not None
+            and not self._current_is_visible(current_id, offsets)
         )
 
         self._row_rects.clear()
@@ -473,6 +507,15 @@ class StudyPanel:
                         border_radius=4,
                     )
                     color = ACCENT
+                elif token.node_id == origin_id:
+                    self.drawing.rect(
+                        surface,
+                        ACCENT,
+                        rect,
+                        1,
+                        border_radius=4,
+                    )
+                    color = ACCENT if token.is_red else TEXT
                 else:
                     color = ACCENT if token.is_red else TEXT
                 self._text(
@@ -505,6 +548,14 @@ class StudyPanel:
                     self.heading_font,
                     ACCENT,
                     (TREE_VIEW.left + 10, root_screen_rect.top + 1),
+                )
+            elif game.root_id == origin_id:
+                self.drawing.rect(
+                    surface,
+                    ACCENT,
+                    root_screen_rect,
+                    1,
+                    border_radius=4,
                 )
         surface.set_clip(previous_clip)
 
@@ -546,73 +597,121 @@ class StudyPanel:
                 border_radius=2,
             )
 
-    def _draw_comment(
+    def _draw_note_bar(
         self,
         surface: pygame.Surface,
-        game: StudyGame,
-        current_id: str,
+        state: StudyState,
     ) -> None:
-        self.drawing.rect(surface, CARD, COMMENT_CARD, 1, border_radius=10)
-        self.drawing.rect(surface, CARD_BORDER, COMMENT_CARD, 1, border_radius=10)
-        node = game.nodes[current_id]
+        self.drawing.rect(surface, CARD, NOTE_BAR, border_radius=7)
+        self.drawing.rect(surface, CARD_BORDER, NOTE_BAR, 1, border_radius=7)
+        self._text(
+            surface,
+            "评注",
+            self.heading_font,
+            ACCENT,
+            (NOTE_BAR.left + 9, NOTE_BAR.top + 4),
+        )
+        self.drawing.line(
+            surface,
+            CARD_BORDER,
+            (NOTE_BAR.left + NOTE_LABEL_WIDTH, NOTE_BAR.top + 5),
+            (NOTE_BAR.left + NOTE_LABEL_WIDTH, NOTE_BAR.bottom - 5),
+            1,
+        )
+        comment = (
+            None
+            if state.is_deviated
+            else state.game.nodes[state.current.id].comment
+        )
+        text = comment.text if comment is not None else ""
+        attribution = comment.attribution if comment is not None else ""
+        key = (attribution, text)
+        if key != self._last_comment:
+            self._last_comment = key
+            self._note_text = text
+            self._note_attribution = attribution
+            self._note_lines = _wrapped_lines(
+                text,
+                self.body_font,
+                NOTE_OVERLAY_VIEW.width,
+            )
+            display_text = (
+                "{}：{}".format(attribution, text)
+                if attribution and text
+                else text
+            )
+            self._note_overflow = (
+                self.small_font.size(display_text)[0] > NOTE_TEXT_WIDTH
+                or "\n" in text
+            )
+            self._note_open = False
+            self.note_scroll = 0
+        if text:
+            display = (
+                "{}：{}".format(attribution, text)
+                if attribution
+                else text
+            )
+            display = display.replace("\n", " ")
+            self._text(
+                surface,
+                _fit_text(display, self.small_font, NOTE_TEXT_WIDTH),
+                self.small_font,
+                TEXT,
+                (NOTE_TEXT_LEFT, NOTE_BAR.top + 5),
+            )
+
+    def _draw_note_overlay(self, surface: pygame.Surface) -> None:
+        if not self._note_open or not self._note_text:
+            return
+        self.drawing.rect(surface, (247, 243, 234), NOTE_OVERLAY, border_radius=10)
+        self.drawing.rect(surface, ACCENT, NOTE_OVERLAY, 1, border_radius=10)
         heading = "评注"
-        if node.comment is not None:
-            heading += " · " + node.comment.attribution
+        if self._note_attribution:
+            heading += " · " + self._note_attribution
         self._text(
             surface,
             heading,
             self.heading_font,
-            TEXT,
-            (COMMENT_CARD.left + 14, COMMENT_CARD.top + 10),
+            ACCENT,
+            (NOTE_OVERLAY.left + 14, NOTE_OVERLAY.top + 11),
         )
-        key = (
-            (node.comment.attribution, node.comment.text)
-            if node.comment is not None
-            else None
-        )
-        if key != self._last_comment:
-            self.comment_scroll = 0
-            self._last_comment = key
-            self._comment_lines = (
-                ["此节点没有评注。"]
-                if node.comment is None
-                else _wrapped_lines(
-                    node.comment.text,
-                    self.body_font,
-                    COMMENT_VIEW.width,
-                )
-            )
-        line_height = 24
         max_scroll = max(
             0,
-            len(self._comment_lines) * line_height - COMMENT_VIEW.height,
+            len(self._note_lines) * NOTE_LINE_HEIGHT
+            - NOTE_OVERLAY_VIEW.height,
         )
-        self.comment_scroll = max(0, min(max_scroll, self.comment_scroll))
+        self.note_scroll = max(0, min(max_scroll, self.note_scroll))
         previous_clip = surface.get_clip()
-        surface.set_clip(self.drawing.rect_px(COMMENT_VIEW))
-        for index, line in enumerate(self._comment_lines):
-            top = COMMENT_VIEW.top + index * line_height - self.comment_scroll
-            if COMMENT_VIEW.top <= top < COMMENT_VIEW.bottom:
+        surface.set_clip(self.drawing.rect_px(NOTE_OVERLAY_VIEW))
+        for index, line in enumerate(self._note_lines):
+            top = (
+                NOTE_OVERLAY_VIEW.top
+                + index * NOTE_LINE_HEIGHT
+                - self.note_scroll
+            )
+            if NOTE_OVERLAY_VIEW.top <= top < NOTE_OVERLAY_VIEW.bottom:
                 self._text(
                     surface,
                     line,
                     self.body_font,
-                    MUTED if node.comment is None else TEXT,
-                    (COMMENT_VIEW.left, top),
+                    TEXT,
+                    (NOTE_OVERLAY_VIEW.left, top),
                 )
         surface.set_clip(previous_clip)
 
     def _draw_buttons(
         self,
         surface: pygame.Surface,
-        can_previous: bool,
-        can_next: bool,
-        can_reset: bool,
+        state: StudyState,
     ) -> None:
         labels = (
-            ("previous", "上一步", can_previous),
-            ("next", "下一步", can_next),
-            ("reset", "复位本局", can_reset),
+            ("previous", "上一步", state.can_previous),
+            ("next", "下一步", state.can_next),
+            ("undo", "悔棋", state.can_undo),
+            ("redo", "重走", state.can_redo),
+            ("return", "回到谱线", state.can_return_to_line),
+            ("reset", "复位", state.can_reset),
         )
         for action, label, enabled in labels:
             rect = self._buttons[action]
@@ -620,7 +719,6 @@ class StudyPanel:
                 surface,
                 BUTTON if enabled else BUTTON_DISABLED,
                 rect,
-                1,
                 border_radius=8,
             )
             self.drawing.rect(
@@ -644,30 +742,37 @@ class StudyPanel:
 
     def draw(
         self,
-        game: StudyGame,
-        current_id: str,
-        can_previous: bool,
-        can_next: bool,
-        can_reset: bool,
+        state: StudyState,
     ) -> None:
         self.surface.fill(BACKGROUND)
-        self._draw_header(self.surface, game)
-        self._draw_tree(self.surface, game, current_id)
-        self._draw_comment(self.surface, game, current_id)
-        self._draw_buttons(
-            self.surface,
-            can_previous,
-            can_next,
-            can_reset,
-        )
+        self._draw_header(self.surface, state)
+        self._draw_tree(self.surface, state)
+        self._draw_note_bar(self.surface, state)
+        self._draw_buttons(self.surface, state)
+        self._draw_note_overlay(self.surface)
 
     def click(self, x: int, y: int) -> Optional[Tuple[str, ...]]:
+        if self._note_open:
+            self._note_open = False
+            return None
         if self._buttons["previous"].collidepoint(x, y):
             return ("previous",)
         if self._buttons["next"].collidepoint(x, y):
             return ("next",)
+        if self._buttons["undo"].collidepoint(x, y):
+            return ("undo",)
+        if self._buttons["redo"].collidepoint(x, y):
+            return ("redo",)
+        if self._buttons["return"].collidepoint(x, y):
+            return ("return",)
         if self._buttons["reset"].collidepoint(x, y):
             return ("reset",)
+        if (
+            NOTE_BAR.collidepoint(x, y)
+            and self._note_overflow
+            and self._note_text
+        ):
+            return ("note",)
         if self._return_button_visible and RETURN_BUTTON.collidepoint(x, y):
             return ("follow",)
         if not TREE_VIEW.collidepoint(x, y):
@@ -678,15 +783,15 @@ class StudyPanel:
         return None
 
     def scroll(self, x: int, y: int, amount: int) -> None:
-        if TREE_CARD.collidepoint(x, y):
+        if self._note_open:
+            self.note_scroll = max(
+                0,
+                self.note_scroll - amount * NOTE_LINE_HEIGHT,
+            )
+        elif TREE_CARD.collidepoint(x, y):
             self.tree_scroll = max(
                 0,
                 self.tree_scroll - amount * ROW_HEIGHT * 2,
-            )
-        elif COMMENT_CARD.collidepoint(x, y):
-            self.comment_scroll = max(
-                0,
-                self.comment_scroll - amount * 42,
             )
 
     def scroll_page(self, direction: int) -> None:
@@ -703,3 +808,10 @@ class StudyPanel:
 
     def follow_current(self) -> None:
         self._follow_requested = True
+
+    def toggle_note(self) -> None:
+        if self._note_text:
+            self._note_open = not self._note_open
+
+    def close_note(self) -> None:
+        self._note_open = False

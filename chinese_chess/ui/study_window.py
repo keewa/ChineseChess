@@ -1,20 +1,24 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Optional, Sequence, Tuple
 
 import pygame
 
+from chinese_chess.core.layout import BOARD_WIDTH
+from chinese_chess.core.position import Move
 from chinese_chess.study import StudyGame, StudySession, load_bundled_study
 
 from .board import (
     BOARD_SURFACE_HEIGHT,
     BOARD_SURFACE_WIDTH,
+    _MoveStep,
     BoardPicture,
     BoardView,
 )
 from .drawing import Drawing
 from .shell import WindowShell
+from .sound import SoundBank
 from .study_panel import PANEL_HEIGHT, PANEL_WIDTH, StudyPanel
 
 
@@ -45,6 +49,9 @@ class StudyApp:
         self.drawing: Drawing = self.shell.drawing
         self.board = BoardView(self.drawing)
         self.panel = StudyPanel(self.drawing)
+        self.sound = SoundBank()
+        self.selected_square: Optional[int] = None
+        self.selected_targets: Sequence[Move] = ()
 
     @property
     def screen(self) -> pygame.Surface:
@@ -67,23 +74,110 @@ class StudyApp:
 
     def _apply(self, action: Tuple[str, ...]) -> None:
         kind = action[0]
+        changed = False
+        animated_transition = False
         if kind == "select" and len(action) == 2:
-            self.session.select(action[1])
+            changed = self.session.select(action[1])
         elif kind == "previous":
-            self.session.previous()
+            changed = self.session.previous()
         elif kind == "next":
-            self.session.next()
+            changed = self.session.next()
+        elif kind == "undo":
+            before = self.session.state()
+            changed = self.session.undo_free()
+            if changed:
+                assert before.last_move is not None
+                after = self.session.state()
+                self.board.replay(
+                    (_MoveStep(before.last_move, None),),
+                    after.position,
+                    False,
+                    int(self.shell.current_time() * 1000),
+                    False,
+                )
+                animated_transition = True
+        elif kind == "redo":
+            before = self.session.state()
+            changed = self.session.redo_free()
+            if changed:
+                after = self.session.state()
+                assert after.last_move is not None
+                self.board.replay(
+                    (_MoveStep(after.last_move, None),),
+                    before.position,
+                    True,
+                    int(self.shell.current_time() * 1000),
+                    False,
+                )
+                animated_transition = True
+        elif kind == "return":
+            changed = self.session.return_to_line()
         elif kind == "reset":
-            self.session.reset()
+            changed = self.session.reset()
         elif kind == "follow":
             self.panel.follow_current()
+        elif kind == "note":
+            self.panel.toggle_note()
+        if changed and not animated_transition:
+            self.board.reset()
+        if changed:
+            self._clear_selection()
+
+    def _clear_selection(self) -> None:
+        self.selected_square = None
+        self.selected_targets = ()
+
+    def _handle_board_click(self, row: int, col: int) -> None:
+        square = row * BOARD_WIDTH + col
+        for move in self.selected_targets:
+            if move.to_square != square:
+                continue
+            now_ms = int(self.shell.current_time() * 1000)
+            result = self.session.play_move(
+                move.from_square,
+                move.to_square,
+            )
+            self._clear_selection()
+            if result is not None:
+                self.board.append_live_move(
+                    result.move,
+                    result.captured_piece,
+                    result.before_position,
+                    now_ms,
+                )
+                sound = "capture" if result.captured_piece is not None else "move"
+                self.board.schedule_sound(
+                    sound,
+                    self.board.latest_move_arrival_ms(now_ms),
+                )
+            return
+        targets = self.session.legal_targets(square)
+        if targets:
+            self.selected_square = square
+            self.selected_targets = targets
+        else:
+            self._clear_selection()
 
     def handle_event(self, event: pygame.event.Event) -> None:
         if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_LEFT:
+            if event.key == pygame.K_ESCAPE:
+                self.panel.close_note()
+            elif event.key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
+                self._apply(
+                    ("redo",) if event.mod & pygame.KMOD_SHIFT else ("undo",)
+                )
+            elif event.key == pygame.K_y and event.mod & pygame.KMOD_CTRL:
+                self._apply(("redo",))
+            elif event.key == pygame.K_r:
+                self._apply(("reset",))
+            elif event.key == pygame.K_LEFT:
                 self.session.previous()
+                self._clear_selection()
+                self.board.reset()
             elif event.key in (pygame.K_RIGHT, pygame.K_SPACE):
                 self.session.next()
+                self._clear_selection()
+                self.board.reset()
             elif event.key == pygame.K_PAGEUP:
                 self.panel.scroll_page(-1)
             elif event.key == pygame.K_PAGEDOWN:
@@ -101,6 +195,13 @@ class StudyApp:
                 action = self.panel.click(panel_x, panel_y)
                 if action is not None:
                     self._apply(action)
+            else:
+                square = self.board.square_at(
+                    x - BOARD_POSITION[0],
+                    y - BOARD_POSITION[1],
+                )
+                if square is not None:
+                    self._handle_board_click(*square)
             return
         if event.type == pygame.MOUSEWHEEL:
             x, y = self._logical_point(pygame.mouse.get_pos())
@@ -111,24 +212,24 @@ class StudyApp:
 
     def draw(self) -> None:
         state = self.session.state()
+        selected = (
+            divmod(self.selected_square, BOARD_WIDTH)
+            if self.selected_square is not None
+            else None
+        )
         self.board.present(
             BoardPicture(
                 position=state.position,
-                selected=None,
-                selected_targets=(),
+                selected=selected,
+                selected_targets=self.selected_targets,
                 last_move=state.last_move,
                 flipped=False,
             )
         )
         now_ms = int(self.shell.current_time() * 1000)
-        self.board.draw(now_ms)
-        self.panel.draw(
-            state.game,
-            state.current.id,
-            state.can_previous,
-            state.can_next,
-            state.can_reset,
-        )
+        for sound_kind in self.board.draw(now_ms):
+            self.sound.play(sound_kind)
+        self.panel.draw(state)
         self.screen.fill(BACKGROUND)
         self.drawing.blit(
             self.screen,

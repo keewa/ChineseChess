@@ -50,6 +50,103 @@ class StudySessionTest(unittest.TestCase):
         with self.assertRaises(StudyDataError):
             parse_study(raw)
 
+    def test_tree_move_follows_book_and_other_move_deviates(self) -> None:
+        session = StudySession(self.game)
+        root = self.game.nodes[self.game.root_id]
+        book_node = self.game.nodes[root.child_ids[0]]
+        self.assertIsNotNone(book_node.move)
+        followed = session.play_move(
+            book_node.move.from_square,
+            book_node.move.to_square,
+        )
+        self.assertIsNotNone(followed)
+        self.assertTrue(followed.followed_tree)
+        self.assertFalse(session.state().is_deviated)
+        self.assertEqual(session.current_id, book_node.id)
+
+        session.reset()
+        position = session.state().position
+        tree_moves = {
+            (self.game.nodes[child].move.from_square, self.game.nodes[child].move.to_square)
+            for child in root.child_ids
+            if self.game.nodes[child].move is not None
+        }
+        free_move = next(
+            move
+            for move in position.legal_moves()
+            if (move.from_square, move.to_square) not in tree_moves
+        )
+        result = session.play_move(free_move.from_square, free_move.to_square)
+        self.assertIsNotNone(result)
+        self.assertFalse(result.followed_tree)
+        self.assertTrue(session.state().is_deviated)
+        self.assertEqual(session.state().free_move_count, 1)
+        self.assertEqual(session.current_id, self.game.root_id)
+        self.assertTrue(session.return_to_line())
+        self.assertFalse(session.state().is_deviated)
+
+    def test_undo_removes_only_free_moves(self) -> None:
+        session = StudySession(self.game)
+        root = self.game.nodes[self.game.root_id]
+        tree_moves = {
+            (self.game.nodes[child].move.from_square, self.game.nodes[child].move.to_square)
+            for child in root.child_ids
+            if self.game.nodes[child].move is not None
+        }
+        first = next(
+            move
+            for move in session.state().position.legal_moves()
+            if (move.from_square, move.to_square) not in tree_moves
+        )
+        session.play_move(first.from_square, first.to_square)
+        self.assertTrue(session.state().is_deviated)
+        position = session.state().position
+        second = position.legal_moves()[0]
+        session.play_move(second.from_square, second.to_square)
+        self.assertEqual(session.state().free_move_count, 2)
+        self.assertTrue(session.undo_free())
+        self.assertEqual(session.state().free_move_count, 1)
+        self.assertTrue(session.state().is_deviated)
+        self.assertTrue(session.state().can_redo)
+        self.assertTrue(session.redo_free())
+        self.assertEqual(session.state().free_move_count, 2)
+        self.assertFalse(session.state().can_redo)
+        self.assertTrue(session.undo_free())
+        self.assertTrue(session.undo_free())
+        self.assertFalse(session.state().is_deviated)
+        self.assertTrue(session.state().can_redo)
+        self.assertTrue(session.redo_free())
+        self.assertEqual(session.state().free_move_count, 1)
+        self.assertTrue(session.return_to_line())
+        self.assertFalse(session.state().can_redo)
+
+    def test_entire_main_line_plays_without_rule_adjudication(self) -> None:
+        session = StudySession(self.game)
+        visited = [session.current_id]
+        while session.state().can_next:
+            child_id = self.game.nodes[session.current_id].child_ids[0]
+            move = self.game.nodes[child_id].move
+            self.assertIsNotNone(move)
+            result = session.play_move(move.from_square, move.to_square)
+            self.assertIsNotNone(result)
+            self.assertTrue(result.followed_tree)
+            visited.append(session.current_id)
+        self.assertEqual(len(visited), len(set(visited)))
+        self.assertFalse(session.state().is_deviated)
+
+    def test_manual_play_alternates_between_both_sides(self) -> None:
+        session = StudySession(self.game)
+        red_move = session.state().position.legal_moves()[0]
+        self.assertTrue(session.legal_targets(red_move.from_square))
+        self.assertIsNotNone(
+            session.play_move(red_move.from_square, red_move.to_square)
+        )
+        black_move = session.state().position.legal_moves()[0]
+        self.assertTrue(session.legal_targets(black_move.from_square))
+        self.assertIsNotNone(
+            session.play_move(black_move.from_square, black_move.to_square)
+        )
+
 
 class StudyWindowTest(unittest.TestCase):
     def test_keyboard_moves_through_the_window_and_redraws(self) -> None:

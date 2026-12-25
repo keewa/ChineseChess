@@ -7,7 +7,7 @@ from .game import (
     load_bundled_study,
     parse_study,
 )
-from .session import StudySession, StudyState
+from .session import StudyMoveResult, StudySession, StudyState
 
 __all__ = [
     "StudyComment",
@@ -15,6 +15,7 @@ __all__ = [
     "StudyEdition",
     "StudyGame",
     "StudyNode",
+    "StudyMoveResult",
     "StudySession",
     "StudyState",
     "load_bundled_study",

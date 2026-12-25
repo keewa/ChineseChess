@@ -7,7 +7,7 @@
   "initial_fen": "4rk3/3P5/4bP3/9/9/8P/9/1p2p2C1/3p1p3/4K1RR1 w - - 0 1",
   "edition": {"work": "竹香斋象戏谱", "version": "传本", "note": "着法依据公开古谱转录逐着重放；具体刊本待与原谱影像进一步核对。"},
   "nodes": [
-    {"id":"root","parent":null,"move":null,"comment":{"attribution":"编者按","text":"此局红先，谱载结论为和。以下着法据《竹香斋》传本整理，供跟谱与分支推演。"}},
+    {"id":"root","parent":null,"move":null},
     {"id":"m001","parent":"root","move":"h2f2"},
     {"id":"m002","parent":"m001","move":"e2f2"},
     {"id":"m003","parent":"m002","move":"f7f8"},
