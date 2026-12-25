@@ -6,12 +6,10 @@
 py -m chinese_chess.play
 ```
 
-旧的 `py -m chinese_chess.gui` 继续进入同一陪玩界面。
-
 界面会自动使用本地默认模型 `local/models/current.npz`（存在时）。红、黑席位牌都可直接选择玩家、传统电脑或网络电脑；没有默认模型时选择“网络”会打开系统文件框选择 `.npz` 模型，选好后该方立即切换。也可通过命令行临时指定模型：
 
 ```powershell
-py -m chinese_chess.gui --nnue-model local/models/current.npz
+py -m chinese_chess.play --nnue-model local/models/current.npz
 ```
 
 标题栏中的“原版 / 木质”是紧凑的双段切换按钮。音效点击即时切换并试听，当前选项高亮；也可用 `--sound classic`（默认）或 `--sound wood` 指定启动音色。取消模型选择会保留原评估。每方自己的评估选择与另一方的选择互不覆盖；切换正在计算的评估器会保留棋盘、棋谱和悔棋记录，取消旧搜索后按新评估器重新搜索。
