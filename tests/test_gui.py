@@ -301,44 +301,28 @@ class GuiTests(unittest.TestCase):
             app.engine.close()
 
     def test_two_computers_continue_after_engine_event(self):
-        engines = []
-
-        def make_engine(*_args, **_kwargs):
-            engine = FakeEngine()
-            engines.append(engine)
-            return engine
-
+        engine = FakeEngine()
         book = PlayBook.from_entries({"": {"h2e2": 1}})
-        with patch(
-            "chinese_chess.gui.EngineClient",
-            side_effect=make_engine,
-        ):
-            app = ChessApp(
-                show_window=False,
-                opening_book=book,
+        app = ChessApp(
+            engine,
+            show_window=False,
+            opening_book=book,
+        )
+        try:
+            app.set_side_controller(RED, True)
+            self.assertEqual(app.history, ["h2e2"])
+            engine.events.append(
+                EngineEvent("bestmove", "bestmove b9c7")
             )
-            try:
-                app.set_side_controller(RED, True)
-                self.assertEqual(app.history, ["h2e2"])
-                self.assertTrue(engines)
-
-                engines[0].events.append(
-                    EngineEvent("bestmove", "bestmove b9c7")
-                )
-                app.process_engine_events()
-
-                self.assertEqual(app.history, ["h2e2", "b9c7"])
-                self.assertTrue(app.awaiting_engine)
-                self.assertTrue(
-                    any(
-                        engine.started
-                        and engine.started[-1][0] == ("h2e2", "b9c7")
-                        for engine in engines
-                    )
-                )
-            finally:
-                for engine in engines:
-                    engine.close()
+            app.process_engine_events()
+            self.assertEqual(app.history, ["h2e2", "b9c7"])
+            self.assertTrue(app.awaiting_engine)
+            self.assertTrue(
+                engine.started
+                and engine.started[-1][0] == ("h2e2", "b9c7")
+            )
+        finally:
+            engine.close()
 
     def test_reset_restores_initial_position(self):
         engine = FakeEngine()
