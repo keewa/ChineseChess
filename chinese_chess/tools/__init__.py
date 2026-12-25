@@ -1,1 +1,1 @@
-"""Standalone benchmarks and inspections."""
+"""Standalone benchmarks, inspections and result reports."""

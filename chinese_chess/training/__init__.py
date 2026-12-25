@@ -1,1 +1,1 @@
-"""Self-play, training data and distributed training jobs."""
+"""Self-play, training data, dataset views and distributed job scheduling."""

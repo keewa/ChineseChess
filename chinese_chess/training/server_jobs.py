@@ -409,7 +409,7 @@ def run_job(job_dir: Path, workers: Optional[int] = None) -> dict:
     return finalize_job(job_dir)
 
 
-def _comparison_summary(packets: dict) -> dict:
+def comparison_summary(packets: dict) -> dict:
     wins = losses = draws = unresolved = 0
     by_side = {
         "red": {"wins": 0, "losses": 0, "draws": 0, "unresolved": 0},
@@ -490,7 +490,7 @@ def finalize_job(job_dir: Path) -> dict:
                 "engine_a": job["engine_a"],
                 "engine_b": job["engine_b"],
             },
-            "summary": _comparison_summary(packets),
+            "summary": comparison_summary(packets),
             "games": [packets[key] for key in sorted(packets)],
             "shards": shards,
         }
@@ -506,6 +506,9 @@ def finalize_job(job_dir: Path) -> dict:
     }
     write_json_atomic(job_dir / "result.catalog.json", report)
     return report["summary"]
+
+
+_comparison_summary = comparison_summary
 
 
 def _positive(value: str) -> int:
