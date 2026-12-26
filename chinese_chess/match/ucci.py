@@ -362,10 +362,10 @@ class UcciEngine:
             self.search_thread.join()
 
 
-def main() -> int:
+def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Chinese chess UCCI engine")
     parser.add_argument("--nnue-model", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     evaluator: Evaluator = BASELINE_EVALUATOR
     if args.nnue_model is not None:
         evaluator = NNUEEvaluator(load_model(args.nnue_model))

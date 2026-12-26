@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from chinese_chess.study.check import check_bundled_studies, check_study_paths
-from chinese_chess.study_check import main
+from chinese_chess.study.check import main
 
 
 def valid_study() -> dict:

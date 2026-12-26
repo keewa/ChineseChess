@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from typing import Optional, Sequence
 
 from chinese_chess.core.evaluation import BASELINE_EVALUATOR
-from chinese_chess.core.position import START_FEN
+from chinese_chess.core.position import Move, Position, START_FEN
 from .results import *
 from .searcher import Searcher, search
 
