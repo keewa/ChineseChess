@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "过宫炮_08",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 7355; Event=World Xiangqi Championships; Date=-; Red=China-Hong Kong LIN JiaXin; Black=Singapore SOH Ying Ying; Result=0-1",
+      "family": "cross_palace_cannon",
+      "moves": [
+        "b2f2",
+        "a9a8",
+        "b0c2",
+        "a8f8",
+        "f0e1",
+        "b7e7",
+        "a0b0",
+        "b9c7",
+        "b0b4",
+        "h9g7",
+        "b4g4",
+        "f8f6"
+      ]
+    }
+  ]
+}

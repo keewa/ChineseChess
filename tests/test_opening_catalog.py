@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from chinese_chess.core.position import START_FEN
 from chinese_chess.openings.catalog import (
     REQUIRED_PLIES,
     classify_opening,
@@ -36,12 +37,12 @@ def iccs_game(opening, event="Test Event"):
         '[Format "ICCS"]\n'
         "1. {}\n"
         "1-0\n\n"
-    ).format(event, opening["fen"], moves)
+    ).format(event, opening.get("fen", START_FEN), moves)
 
 
 class OpeningCatalogTests(unittest.TestCase):
     def test_iccs_parser_reads_complete_games_and_ignores_truncated_tail(self):
-        opening = tracked_opening("wxf_real_001")
+        opening = tracked_opening("中炮对屏风马_01")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "games.pgns"
             path.write_text(
@@ -60,25 +61,25 @@ class OpeningCatalogTests(unittest.TestCase):
 
     def test_family_classifier_uses_first_red_move_and_central_setup(self):
         self.assertEqual(
-            classify_opening(tracked_opening("wxf_real_001")["moves"]),
+            classify_opening(tracked_opening("中炮对屏风马_01")["moves"]),
             "central_cannon_vs_screen_horse",
         )
         self.assertEqual(
-            classify_opening(tracked_opening("wxf_real_036")["moves"]),
+            classify_opening(tracked_opening("仙人指路_01")["moves"]),
             "immortal_guide",
         )
         self.assertEqual(
-            classify_opening(tracked_opening("wxf_real_056")["moves"]),
+            classify_opening(tracked_opening("飞相局_01")["moves"]),
             "flying_elephant",
         )
         self.assertEqual(
-            classify_opening(tracked_opening("wxf_real_071")["moves"]),
+            classify_opening(tracked_opening("起马局_01")["moves"]),
             "horse_opening",
         )
 
     def test_selection_writes_traceable_catalog_and_deduplicates_positions(self):
-        first = tracked_opening("wxf_real_001")
-        second = tracked_opening("wxf_real_032")
+        first = tracked_opening("中炮对屏风马_01")
+        second = tracked_opening("中炮对屏风马_25")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "games.pgns"

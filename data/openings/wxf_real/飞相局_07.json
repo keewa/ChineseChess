@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "飞相局_07",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 4102; Event=Shantou City West Feng Cup xiangqi tournament; Date=-; Red=China-Guangdong CHEN ShuXiong; Black=China-Guangdong LIN JinChun; Result=0-1",
+      "family": "flying_elephant",
+      "moves": [
+        "g0e2",
+        "b7f7",
+        "b0a2",
+        "b9c7",
+        "a0a1",
+        "a9b9",
+        "a1f1",
+        "f9e8",
+        "a3a4",
+        "g9e7",
+        "f1f4",
+        "b9b3"
+      ]
+    }
+  ]
+}

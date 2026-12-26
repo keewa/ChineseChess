@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仕角炮_02",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 1142; Event=Building Materials City Cup National Championships; Date=-; Red=China-Xiamen WANG XiaoHua; Black=China-Hebei YAN WenQing; Result=0-1",
+      "family": "advisor_corner_cannon",
+      "moves": [
+        "h2f2",
+        "h9g7",
+        "h0g2",
+        "g6g5",
+        "i0h0",
+        "i9h9",
+        "h0h6",
+        "c6c5",
+        "b2e2",
+        "b9c7",
+        "b0c2",
+        "b7b6"
+      ]
+    }
+  ]
+}

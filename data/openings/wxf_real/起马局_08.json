@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "起马局_08",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 5899; Event=2009 Fenggang Town, Dongguan second quarter Xiangqi Open; Date=-; Red=China-Guangdong 蔡植坚; Black=China-Guangdong ZHU ShaoJun; Result=1-0",
+      "family": "horse_opening",
+      "moves": [
+        "h0g2",
+        "g6g5",
+        "c3c4",
+        "h9g7",
+        "b0c2",
+        "i9i8",
+        "h2i2",
+        "g7h5",
+        "b2a2",
+        "b9c7",
+        "a0b0",
+        "a9b9"
+      ]
+    }
+  ]
+}

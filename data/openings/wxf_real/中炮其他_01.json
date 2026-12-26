@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮其他_01",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 7738; Event=China Team Championship; Date=-; Red=China-Anhui LIU Jun; Black=China-Guangdong OUYANG ChanJuan; Result=0-1",
+      "family": "central_cannon_vs_screen_horse",
+      "moves": [
+        "h2e2",
+        "d9e8",
+        "h0g2",
+        "h7d7",
+        "e2e6",
+        "c9e7",
+        "i0i1",
+        "h9g7",
+        "e6e5",
+        "b9a7",
+        "i1d1",
+        "a9d9"
+      ]
+    }
+  ]
+}

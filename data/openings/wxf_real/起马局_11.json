@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "起马局_11",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 8636; Event=Asian xiangqi Championship; Date=-; Red=Brunei LI ShenWan; Black=Japan YAMAZAKI Hideo; Result=0-1",
+      "family": "horse_opening",
+      "moves": [
+        "b0c2",
+        "c6c5",
+        "h2f2",
+        "b9c7",
+        "h0g2",
+        "h9i7",
+        "i0h0",
+        "i9h9",
+        "h0h4",
+        "h7g7",
+        "h4h9",
+        "i7h9"
+      ]
+    }
+  ]
+}

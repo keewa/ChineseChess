@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仙人指路_07",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 2681; Event=Asian xiangqi Championship; Date=-; Red=Malaysia East PHAN Kiat; Black=Brunei CHIN Boon Chin; Result=1-0",
+      "family": "immortal_guide",
+      "moves": [
+        "c3c4",
+        "c9e7",
+        "b0c2",
+        "h7f7",
+        "c2d4",
+        "b9d8",
+        "b2d2",
+        "i9i8",
+        "h0g2",
+        "g6g5",
+        "i0h0",
+        "h9i7"
+      ]
+    }
+  ]
+}

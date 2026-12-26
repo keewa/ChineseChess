@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仙人指路_02",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 444; Event=China National Xiangqi League; Date=-; Red=China-Hebei ZHANG Jiang; Black=China-Meitan Tixie JIANG FengShan; Result=1-0",
+      "family": "immortal_guide",
+      "moves": [
+        "c3c4",
+        "b7c7",
+        "h2e2",
+        "c9e7",
+        "h0g2",
+        "i9i8",
+        "e2e6",
+        "d9e8",
+        "c0e2",
+        "b9d8",
+        "e6e5",
+        "i8f8"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮对屏风马_22",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 2058; Event=Asian Xiangqi Individual Championships; Date=-; Red=Vietnam TRENH A Sang; Black=China-Hong Kong LI KangWah; Result=1-0",
+      "family": "central_cannon_other",
+      "moves": [
+        "h2e2",
+        "b9c7",
+        "h0g2",
+        "i9i8",
+        "i0h0",
+        "i8d8",
+        "b0c2",
+        "d9e8",
+        "b2a2",
+        "h9i7",
+        "a0b0",
+        "h7f7"
+      ]
+    }
+  ]
+}

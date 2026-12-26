@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仕角炮_07",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 6697; Event=World Xiangqi Championships; Date=-; Red=Indonesia RUDY Eric; Black=China-Macau LEI Kam Fun; Result=0-1",
+      "family": "advisor_corner_cannon",
+      "moves": [
+        "h2f2",
+        "h9i7",
+        "h0g2",
+        "i9h9",
+        "b0c2",
+        "g6g5",
+        "i0i1",
+        "h7g7",
+        "c0e2",
+        "g5g4",
+        "e2g4",
+        "h9h3"
+      ]
+    }
+  ]
+}

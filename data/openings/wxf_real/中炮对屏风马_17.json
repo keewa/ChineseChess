@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮对屏风马_17",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 9134; Event=YANG QuanLin Cup Champion; Date=-; Red=China 李新荣; Black=Japan AKIYOSHI Kazuyoshi; Result=1-0",
+      "family": "central_cannon_vs_screen_horse",
+      "moves": [
+        "h2e2",
+        "b9c7",
+        "h0g2",
+        "h7f7",
+        "i0i1",
+        "h9g7",
+        "i1f1",
+        "i9h9",
+        "b2b4",
+        "d9e8",
+        "b0c2",
+        "c9e7"
+      ]
+    }
+  ]
+}

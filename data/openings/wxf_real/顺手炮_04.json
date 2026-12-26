@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "顺手炮_04",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 5254; Event=China Team Championship; Date=-; Red=China-Sichuan GUO RuiXia; Black=China-Meitan Tixie ZHEN XiangHong; Result=1-0",
+      "family": "central_cannon_vs_screen_horse",
+      "moves": [
+        "h2e2",
+        "h7e7",
+        "h0g2",
+        "h9g7",
+        "i0h0",
+        "g6g5",
+        "b0c2",
+        "i9i8",
+        "b2a2",
+        "i8d8",
+        "a0b0",
+        "b9c7"
+      ]
+    }
+  ]
+}

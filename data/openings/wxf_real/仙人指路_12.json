@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仙人指路_12",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 5194; Event=Hong Kong Sports Festival Tournament; Date=-; Red=China-Hong Kong WONG Hok Him; Black=China-Hong Kong LIU YongLiang; Result=1-0",
+      "family": "immortal_guide",
+      "moves": [
+        "c3c4",
+        "h9g7",
+        "g3g4",
+        "i9i8",
+        "c0e2",
+        "c9e7",
+        "h0g2",
+        "b9d8",
+        "b0c2",
+        "d8f7",
+        "g2f4",
+        "g6g5"
+      ]
+    }
+  ]
+}

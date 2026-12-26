@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仙人指路_19",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 8952; Event=2011 The 1st Chongqing Qianjiang Cup National Xiangqi Championship Tournament; Date=-; Red=China-HuoCheTou YU YouHua; Black=China-Jilin TAO HanMing; Result=1-0",
+      "family": "immortal_guide",
+      "moves": [
+        "c3c4",
+        "b7c7",
+        "h2e2",
+        "g9e7",
+        "b0a2",
+        "b9a7",
+        "a0b0",
+        "a9a8",
+        "h0g2",
+        "a8d8",
+        "d0e1",
+        "h9f8"
+      ]
+    }
+  ]
+}

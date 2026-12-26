@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "起马局_06",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 4001; Event=Asian Xiangqi Individual Championships; Date=-; Red=China-Taipei CHEN YongNi; Black=Singapore ANG TaiHua; Result=1-0",
+      "family": "horse_opening",
+      "moves": [
+        "h0g2",
+        "g6g5",
+        "c3c4",
+        "h9g7",
+        "b0c2",
+        "b9a7",
+        "a3a4",
+        "h7h5",
+        "c2d4",
+        "b7c7",
+        "b2e2",
+        "g9e7"
+      ]
+    }
+  ]
+}

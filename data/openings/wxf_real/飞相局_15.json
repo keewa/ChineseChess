@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "飞相局_15",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 9224; Event=YANG QuanLin Cup Champion; Date=-; Red=China WANG TianYi; Black=China-Hubei WANG Yang; Result=1-0",
+      "family": "flying_elephant",
+      "moves": [
+        "g0e2",
+        "b9c7",
+        "g3g4",
+        "c6c5",
+        "h0g2",
+        "g9e7",
+        "b0a2",
+        "a9a8",
+        "a0a1",
+        "a8g8",
+        "h2i2",
+        "g6g5"
+      ]
+    }
+  ]
+}

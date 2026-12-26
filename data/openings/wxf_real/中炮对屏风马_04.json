@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮对屏风马_04",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 1769; Event=3 Chu Cup Xiangqi Championship; Date=-; Red=Australia HUANG ZiJun; Black=China-Hubei CHEN ShuLan; Result=1-0",
+      "family": "central_cannon_vs_screen_horse",
+      "moves": [
+        "h2e2",
+        "h9g7",
+        "h0g2",
+        "c6c5",
+        "i0i1",
+        "i9h9",
+        "b0c2",
+        "b9c7",
+        "i1f1",
+        "h7i7",
+        "e3e4",
+        "d9e8"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仕角炮_09",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 8885; Event=22011 Chongqing National Day Chess Open; Date=-; Red=Chongqing 曾军; Black=China-Sichuan WANG ChengQiang; Result=1/2-1/2",
+      "family": "advisor_corner_cannon",
+      "moves": [
+        "h2f2",
+        "b7f7",
+        "c3c4",
+        "b9c7",
+        "b0c2",
+        "a9b9",
+        "a0b0",
+        "b9b5",
+        "b2a2",
+        "b5b0",
+        "c2b0",
+        "h9i7"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仕角炮_05",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 3558; Event=China Team Championship; Date=-; Red=China-Yejin XIAO GeLian; Black=China-Nongxie LI Lin; Result=1/2-1/2",
+      "family": "advisor_corner_cannon",
+      "moves": [
+        "b2d2",
+        "h7e7",
+        "h0g2",
+        "h9g7",
+        "b0c2",
+        "b9a7",
+        "a0b0",
+        "a9b9",
+        "i0h0",
+        "i9h9",
+        "h2h6",
+        "g6g5"
+      ]
+    }
+  ]
+}

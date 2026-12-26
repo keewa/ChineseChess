@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "起马局_05",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 2853; Event=Tai Lee Cheong Metals Cup Team Tournament; Date=-; Red=China SHAO YunLong; Black=China-Chengdu WU You Zhang; Result=1-0",
+      "family": "horse_opening",
+      "moves": [
+        "b0a2",
+        "a6a5",
+        "h2e2",
+        "h7e7",
+        "h0g2",
+        "h9g7",
+        "i0h0",
+        "b9a7",
+        "h0h6",
+        "g6g5",
+        "h6g6",
+        "g9i7"
+      ]
+    }
+  ]
+}

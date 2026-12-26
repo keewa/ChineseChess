@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "飞相局_05",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 2862; Event=Tai Lee Cheong Metals Cup Team Tournament; Date=-; Red=NA HONG JiaXuan; Black=China-HeilongJiang WANG JiaLiang; Result=0-1",
+      "family": "flying_elephant",
+      "moves": [
+        "g0e2",
+        "h7e7",
+        "h0g2",
+        "g6g5",
+        "c3c4",
+        "b7c7",
+        "b0c2",
+        "c6c5",
+        "c2d4",
+        "c5c4",
+        "e2c4",
+        "h9g7"
+      ]
+    }
+  ]
+}

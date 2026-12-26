@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "列手炮_01",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 1489; Event=NA; Date=-; Red=China-Hebei YANG MaoRong; Black=China-Tianjin TIAN YuShu; Result=1-0",
+      "family": "central_cannon_vs_screen_horse",
+      "moves": [
+        "h2e2",
+        "b7e7",
+        "h0g2",
+        "b9c7",
+        "i0h0",
+        "h7g7",
+        "b0a2",
+        "h9i7",
+        "a0b0",
+        "a6a5",
+        "b2c2",
+        "f9e8"
+      ]
+    }
+  ]
+}

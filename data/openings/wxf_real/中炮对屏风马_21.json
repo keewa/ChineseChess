@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮对屏风马_21",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 1159; Event=Building Materials City Cup National Championships; Date=-; Red=Chongqing HE Jing; Black=China-Guangdong WEN Jing; Result=0-1",
+      "family": "central_cannon_other",
+      "moves": [
+        "h2e2",
+        "b9c7",
+        "h0g2",
+        "i9i8",
+        "i0h0",
+        "h9i7",
+        "b0c2",
+        "h7f7",
+        "b2b6",
+        "c6c5",
+        "h0h5",
+        "g6g5"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "飞相局_04",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 2320; Event=Chinese National Champion; Date=-; Red=China-HuoCheTou YU YouHua; Black=China-Guangdong ZONG YongSheng; Result=1/2-1/2",
+      "family": "flying_elephant",
+      "moves": [
+        "g0e2",
+        "h7d7",
+        "h0g2",
+        "g6g5",
+        "b0a2",
+        "h9g7",
+        "i0h0",
+        "a6a5",
+        "b2c2",
+        "b9a7",
+        "a0b0",
+        "a9b9"
+      ]
+    }
+  ]
+}

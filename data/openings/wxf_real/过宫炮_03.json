@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "过宫炮_03",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 1902; Event=Building Materials City Cup National Championships; Date=-; Red=China-HuoCheTou CUI Yan; Black=China-Yunnan CHEN Zhong; Result=1-0",
+      "family": "cross_palace_cannon",
+      "moves": [
+        "h2d2",
+        "h9g7",
+        "h0g2",
+        "i9h9",
+        "b0a2",
+        "g6g5",
+        "a0a1",
+        "a6a5",
+        "g0e2",
+        "b9a7",
+        "a1f1",
+        "a7b5"
+      ]
+    }
+  ]
+}

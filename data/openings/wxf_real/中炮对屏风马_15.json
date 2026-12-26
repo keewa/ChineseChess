@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮对屏风马_15",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 8287; Event=Jufeng Cup Xiangqi MasterNational Championships; Date=-; Red=China-Shanghai GE WeiPu; Black=China-Tianjin LI ZhiPing; Result=0-1",
+      "family": "central_cannon_vs_screen_horse",
+      "moves": [
+        "h2e2",
+        "b9c7",
+        "h0g2",
+        "h9g7",
+        "c3c4",
+        "g6g5",
+        "b0c2",
+        "i9h9",
+        "i0h0",
+        "b7b3",
+        "h0h4",
+        "h7i7"
+      ]
+    }
+  ]
+}

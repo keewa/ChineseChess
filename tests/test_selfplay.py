@@ -313,10 +313,10 @@ class SelfPlayTests(unittest.TestCase):
             / "data"
             / "openings"
             / "wxf_real"
-            / "wxf_real_001.json"
+            / "中炮对屏风马_01.json"
         )
         opening = load_single_opening(path)
-        self.assertEqual(opening.name, "wxf_real_001")
+        self.assertEqual(opening.name, "中炮对屏风马_01")
 
         with tempfile.TemporaryDirectory() as directory:
             bundle = Path(directory) / "bundle.json"

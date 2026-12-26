@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮对屏风马_27",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 7577; Event=China Team Championship; Date=-; Red=China-Xiamen WANG XiaoHua; Black=China-Nongxie REN Jian; Result=0-1",
+      "family": "central_cannon_other",
+      "moves": [
+        "h2e2",
+        "b9c7",
+        "h0g2",
+        "i9i8",
+        "i0h0",
+        "h9i7",
+        "b0c2",
+        "i8d8",
+        "b2a2",
+        "i6i5",
+        "a0b0",
+        "a9b9"
+      ]
+    }
+  ]
+}

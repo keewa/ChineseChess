@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮对屏风马_03",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 1087; Event=Building Materials City Cup National Championships; Date=-; Red=China-Pudong WU ZhengWei; Black=China-Guangdong CHEN FuJie; Result=0-1",
+      "family": "central_cannon_vs_screen_horse",
+      "moves": [
+        "h2e2",
+        "h9g7",
+        "h0g2",
+        "i9h9",
+        "g3g4",
+        "c6c5",
+        "i0h0",
+        "b9c7",
+        "b0a2",
+        "a6a5",
+        "a0a1",
+        "g9e7"
+      ]
+    }
+  ]
+}

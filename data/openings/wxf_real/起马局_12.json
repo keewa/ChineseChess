@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "起马局_12",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 9376; Event=China Team Championship; Date=-; Red=China-Henan LIU Huan; Black=Chongqing HE Jing; Result=1/2-1/2",
+      "family": "horse_opening",
+      "moves": [
+        "b0c2",
+        "c6c5",
+        "g3g4",
+        "b9c7",
+        "h0g2",
+        "a9a8",
+        "i0i1",
+        "g9e7",
+        "a0a1",
+        "a8g8",
+        "g2h4",
+        "h7h2"
+      ]
+    }
+  ]
+}

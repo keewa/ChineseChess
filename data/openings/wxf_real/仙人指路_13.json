@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仙人指路_13",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 5936; Event=2009 Fenggang Town, Dongguan second quarter Xiangqi Open; Date=-; Red=NA 苏钜明; Black=NA 庞中伟; Result=1/2-1/2",
+      "family": "immortal_guide",
+      "moves": [
+        "c3c4",
+        "h7e7",
+        "b0c2",
+        "h9g7",
+        "h0g2",
+        "i9h9",
+        "i0h0",
+        "h9h5",
+        "h2i2",
+        "h5d5",
+        "g3g4",
+        "c6c5"
+      ]
+    }
+  ]
+}

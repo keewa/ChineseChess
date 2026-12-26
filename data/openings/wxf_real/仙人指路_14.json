@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仙人指路_14",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 6301; Event=Daoquan Tea Cup National xiangqi All-Star Game; Date=-; Red=China-Guangdong ZHUANG YuTing; Black=China SUN YongZheng; Result=1-0",
+      "family": "immortal_guide",
+      "moves": [
+        "g3g4",
+        "h7g7",
+        "b2e2",
+        "g9e7",
+        "h0i2",
+        "a9a8",
+        "i0h0",
+        "a8f8",
+        "b0c2",
+        "f8f5",
+        "f0e1",
+        "f9e8"
+      ]
+    }
+  ]
+}

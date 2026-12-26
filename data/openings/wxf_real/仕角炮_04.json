@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仕角炮_04",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 2771; Event=China Team Championship; Date=-; Red=China-Nongxie ZHENG NaiDong; Black=China-Xiamen WANG XiaoHua; Result=0-1",
+      "family": "advisor_corner_cannon",
+      "moves": [
+        "h2f2",
+        "b7e7",
+        "b2e2",
+        "e7e3",
+        "f0e1",
+        "h7e7",
+        "b0c2",
+        "e3e4",
+        "h0g2",
+        "a9a8",
+        "a0b0",
+        "a8f8"
+      ]
+    }
+  ]
+}

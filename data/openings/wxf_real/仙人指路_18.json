@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仙人指路_18",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 8482; Event=Earth Cup xiangqi tournament; Date=-; Red=China-Shenzhen PANG CaiLiang; Black=China-Guangxi QIN Rong; Result=0-1",
+      "family": "immortal_guide",
+      "moves": [
+        "g3g4",
+        "h7g7",
+        "b2e2",
+        "g9e7",
+        "h0i2",
+        "a9a8",
+        "e2e6",
+        "f9e8",
+        "e6e4",
+        "a8d8",
+        "c0e2",
+        "d8d3"
+      ]
+    }
+  ]
+}

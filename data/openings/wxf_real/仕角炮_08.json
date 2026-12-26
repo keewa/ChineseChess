@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "仕角炮_08",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 7959; Event=China Team Championship; Date=-; Red=Chongqing YANG Jian; Black=China-Neimenggu LIU Yong; Result=1/2-1/2",
+      "family": "advisor_corner_cannon",
+      "moves": [
+        "h2f2",
+        "g6g5",
+        "h0i2",
+        "h7d7",
+        "i0h0",
+        "h9g7",
+        "b2e2",
+        "b9a7",
+        "b0c2",
+        "a9b9",
+        "a0b0",
+        "f9e8"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮对屏风马_25",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 4634; Event=NA; Date=-; Red=China-Anhui ZHANG BaoLin; Black=China-HeilongJiang WANG JiaLiang; Result=1-0",
+      "family": "central_cannon_other",
+      "moves": [
+        "h2e2",
+        "h9g7",
+        "h0g2",
+        "g6g5",
+        "i0h0",
+        "i9h9",
+        "c3c4",
+        "h7h3",
+        "b0c2",
+        "c9e7",
+        "e3e4",
+        "d9e8"
+      ]
+    }
+  ]
+}

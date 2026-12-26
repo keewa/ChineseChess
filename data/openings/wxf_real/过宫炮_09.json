@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "过宫炮_09",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 8817; Event=22011 Chongqing National Day Chess Open; Date=-; Red=Chongqing 张朝忠; Black=Chongqing 廖邦均; Result=1-0",
+      "family": "cross_palace_cannon",
+      "moves": [
+        "h2d2",
+        "h9g7",
+        "h0g2",
+        "i9h9",
+        "g3g4",
+        "c6c5",
+        "b2b6",
+        "b9c7",
+        "b6g6",
+        "g9e7",
+        "b0a2",
+        "h7h5"
+      ]
+    }
+  ]
+}

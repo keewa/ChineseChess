@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "起马局_10",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 7729; Event=China Team Championship; Date=-; Red=China-Guangdong WEN Jing; Black=China-Sichuan GUO RuiXia; Result=1/2-1/2",
+      "family": "horse_opening",
+      "moves": [
+        "h0g2",
+        "g6g5",
+        "c3c4",
+        "h9g7",
+        "b0c2",
+        "b9a7",
+        "a0a1",
+        "g9e7",
+        "a1f1",
+        "a9a8",
+        "f1f4",
+        "a8d8"
+      ]
+    }
+  ]
+}

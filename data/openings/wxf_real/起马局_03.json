@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "起马局_03",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 1419; Event=Liulin Cup National xiangqi Master Championship; Date=-; Red=China-Guangdong CHEN FuJie; Black=China-Shenyang JIN So; Result=1/2-1/2",
+      "family": "horse_opening",
+      "moves": [
+        "b0c2",
+        "c6c5",
+        "b2a2",
+        "b9c7",
+        "a0b0",
+        "a9b9",
+        "b0b4",
+        "h9g7",
+        "h2e2",
+        "b7a7",
+        "b4b9",
+        "c7b9"
+      ]
+    }
+  ]
+}

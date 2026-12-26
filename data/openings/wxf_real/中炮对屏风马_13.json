@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮对屏风马_13",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 6727; Event=World Xiangqi Championships; Date=-; Red=Indonesia CHANDRA Nugruho; Black=China-Guangdong XU YinChuan; Result=0-1",
+      "family": "central_cannon_vs_screen_horse",
+      "moves": [
+        "h2e2",
+        "h9g7",
+        "h0g2",
+        "i9h9",
+        "i0h0",
+        "b9c7",
+        "c3c4",
+        "g6g5",
+        "h0h4",
+        "b7b5",
+        "h4h6",
+        "g7f5"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "中炮对屏风马_09",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 3859; Event=IXPA IT; Date=-; Red=NA YANG XinZhi; Black=China-HuoCheTou JIN Bo; Result=1/2-1/2",
+      "family": "central_cannon_vs_screen_horse",
+      "moves": [
+        "b2e2",
+        "b9c7",
+        "b0c2",
+        "a9b9",
+        "a0b0",
+        "b7b3",
+        "c3c4",
+        "h7e7",
+        "g3g4",
+        "h9g7",
+        "h0g2",
+        "i9h9"
+      ]
+    }
+  ]
+}

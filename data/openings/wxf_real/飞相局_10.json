@@ -1,0 +1,24 @@
+{
+  "openings": [
+    {
+      "name": "飞相局_10",
+      "source": "wxf_public_games",
+      "reference": "WXF-41743games.pgns game 5623; Event=Asian xiangqi Championship; Date=-; Red=Malaysia East WONG Chen Wei; Black=China-Taipei SUN Chang Ching; Result=0-1",
+      "family": "flying_elephant",
+      "moves": [
+        "g0e2",
+        "c6c5",
+        "g3g4",
+        "b7d7",
+        "b0c2",
+        "b9c7",
+        "a0b0",
+        "a9b9",
+        "h0g2",
+        "h7e7",
+        "f0e1",
+        "h9g7"
+      ]
+    }
+  ]
+}
