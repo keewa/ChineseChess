@@ -70,12 +70,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
             reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="校验内置或指定的象棋排局")
+    parser = argparse.ArgumentParser(description="校验内置或指定的象棋棋局")
     parser.add_argument(
         "paths",
         nargs="*",
         type=Path,
-        help="排局文件或目录；省略时检查全部内置排局",
+        help="棋局文件或目录；省略时检查全部内置棋局",
     )
     args = parser.parse_args(argv)
     checks = (
@@ -84,7 +84,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         else check_bundled_studies()
     )
     if not checks:
-        print("没有找到可检查的排局文件", file=sys.stderr)
+        print("没有找到可检查的棋局文件", file=sys.stderr)
         return 1
     for check in checks:
         if check.passed:

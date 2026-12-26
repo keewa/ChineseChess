@@ -31,10 +31,14 @@ META_WIDTH = 440
 META_LINE_HEIGHT = 24
 META_MAX_LINES = 4
 CATALOG_BUTTON = pygame.Rect(408, 24, 56, 32)
-CATALOG_OVERLAY = pygame.Rect(204, 64, 260, 0)
-CATALOG_HEADER_HEIGHT = 38
+CATALOG_OVERLAY = pygame.Rect(24, 56, PANEL_WIDTH - 48, 0)
+CATALOG_HEADER_HEIGHT = 42
+CATALOG_GROUP_HEIGHT = 28
+CATALOG_GROUP_GAP = 10
 CATALOG_ROW_HEIGHT = 36
-CATALOG_PADDING = 8
+CATALOG_COLUMNS = 2
+CATALOG_PADDING = 12
+CATALOG_MAX_HEIGHT = PANEL_HEIGHT - 80
 CATALOG_SCRIM_ALPHA = 70
 
 TREE_CARD = pygame.Rect(16, 176, PANEL_WIDTH - 32, 512)
@@ -162,6 +166,8 @@ class StudyPanel:
         self._return_button_visible = False
         self._catalog_open = False
         self._catalog_index = 0
+        self._catalog_scroll = 0
+        self._catalog_groups = self._build_catalog_groups(studies)
         self._notice = ""
         self._buttons: Dict[str, pygame.Rect] = {
             "previous": pygame.Rect(16, BUTTON_Y, 72, BUTTON_HEIGHT),
@@ -994,26 +1000,107 @@ class StudyPanel:
                 enabled=enabled,
             )
 
+    @staticmethod
+    def _build_catalog_groups(
+        studies: Sequence[StudyEntry],
+    ) -> List[Tuple[str, List[Tuple[int, StudyEntry]]]]:
+        groups: List[Tuple[str, List[Tuple[int, StudyEntry]]]] = []
+        for index, entry in enumerate(studies):
+            if not groups or groups[-1][0] != entry.category:
+                groups.append((entry.category, []))
+            groups[-1][1].append((index, entry))
+        return groups
+
+    def _catalog_content(
+        self,
+    ) -> Tuple[
+        List[Tuple[int, pygame.Rect]],
+        List[Tuple[str, pygame.Rect]],
+        int,
+    ]:
+        left = CATALOG_PADDING
+        usable = CATALOG_OVERLAY.width - CATALOG_PADDING * 2
+        column_width = (usable - 8) // CATALOG_COLUMNS
+        rows: List[Tuple[int, pygame.Rect]] = []
+        titles: List[Tuple[str, pygame.Rect]] = []
+        y = CATALOG_HEADER_HEIGHT
+        for category, items in self._catalog_groups:
+            titles.append(
+                (category, pygame.Rect(left, y, usable, CATALOG_GROUP_HEIGHT))
+            )
+            y += CATALOG_GROUP_HEIGHT
+            for offset, (index, _) in enumerate(items):
+                column = offset % CATALOG_COLUMNS
+                line = offset // CATALOG_COLUMNS
+                rows.append(
+                    (
+                        index,
+                        pygame.Rect(
+                            left + column * (column_width + 8),
+                            y + line * CATALOG_ROW_HEIGHT,
+                            column_width,
+                            CATALOG_ROW_HEIGHT - 4,
+                        ),
+                    )
+                )
+            lines = (len(items) + CATALOG_COLUMNS - 1) // CATALOG_COLUMNS
+            y += lines * CATALOG_ROW_HEIGHT + CATALOG_GROUP_GAP
+        return rows, titles, y + CATALOG_PADDING
+
     def _catalog_rect(self) -> pygame.Rect:
-        height = (
-            CATALOG_HEADER_HEIGHT
-            + len(self._studies) * CATALOG_ROW_HEIGHT
-            + CATALOG_PADDING
-        )
+        _, _, content_height = self._catalog_content()
         return pygame.Rect(
             CATALOG_OVERLAY.left,
             CATALOG_OVERLAY.top,
             CATALOG_OVERLAY.width,
-            height,
+            min(content_height, CATALOG_MAX_HEIGHT),
+        )
+
+    def _catalog_viewport(self) -> pygame.Rect:
+        overlay = self._catalog_rect()
+        return pygame.Rect(
+            overlay.left,
+            overlay.top + CATALOG_HEADER_HEIGHT,
+            overlay.width,
+            overlay.height - CATALOG_HEADER_HEIGHT,
+        )
+
+    def _catalog_scroll_offset(self) -> int:
+        return max(
+            0,
+            min(
+                self._catalog_scroll,
+                self._catalog_content()[2] - self._catalog_rect().height,
+            ),
         )
 
     def _catalog_row(self, index: int) -> pygame.Rect:
         overlay = self._catalog_rect()
-        return pygame.Rect(
-            overlay.left + CATALOG_PADDING,
-            overlay.top + CATALOG_HEADER_HEIGHT + index * CATALOG_ROW_HEIGHT,
-            overlay.width - CATALOG_PADDING * 2,
-            CATALOG_ROW_HEIGHT - 4,
+        scroll = self._catalog_scroll_offset()
+        for row_index, rect in self._catalog_content()[0]:
+            if row_index == index:
+                return rect.move(overlay.left, overlay.top - scroll)
+        return pygame.Rect(0, 0, 0, 0)
+
+    def _ensure_catalog_visible(self) -> None:
+        rows = self._catalog_content()[0]
+        row = next(
+            (rect for index, rect in rows if index == self._catalog_index),
+            None,
+        )
+        if row is None:
+            return
+        viewport = self._catalog_viewport()
+        scroll = self._catalog_scroll_offset()
+        if row.top < scroll:
+            self._catalog_scroll = row.top
+        elif row.bottom > scroll + viewport.height:
+            self._catalog_scroll = row.bottom - viewport.height
+
+    def scroll_catalog(self, amount: int) -> None:
+        self._catalog_scroll = max(
+            0,
+            self._catalog_scroll - amount * CATALOG_ROW_HEIGHT,
         )
 
     def _draw_catalog(
@@ -1025,6 +1112,9 @@ class StudyPanel:
             return
         self.drawing.blit(surface, self._catalog_scrim, (0, 0))
         overlay = self._catalog_rect()
+        viewport = self._catalog_viewport()
+        scroll = self._catalog_scroll_offset()
+        rows, titles, _ = self._catalog_content()
         self.drawing.rect(
             surface,
             (205, 197, 181),
@@ -1035,34 +1125,48 @@ class StudyPanel:
         self.drawing.rect(surface, CARD_BORDER, overlay, 1, border_radius=10)
         self._text(
             surface,
-            "选择排局",
+            "选择棋局",
             self.heading_font,
             MUTED,
             (overlay.left + 14, overlay.top + 10),
         )
-        for index, entry in enumerate(self._studies):
-            row = self._catalog_row(index)
+        for category, rect in titles:
+            placed = rect.move(overlay.left, overlay.top - scroll)
+            if placed.top < viewport.top or placed.bottom > viewport.bottom:
+                continue
+            self._text(
+                surface,
+                category,
+                self.label_font,
+                MUTED,
+                (placed.left + 4, placed.top + 6),
+            )
+        for index, rect in rows:
+            placed = rect.move(overlay.left, overlay.top - scroll)
+            if placed.top < viewport.top or placed.bottom > viewport.bottom:
+                continue
+            entry = self._studies[index]
             current = entry.id == state.game.id
             if index == self._catalog_index:
                 self.drawing.rect(
                     surface,
                     CURRENT_TOKEN,
-                    row,
+                    placed,
                     border_radius=6,
                 )
             elif current:
                 self.drawing.rect(
                     surface,
                     VARIATION_BAND,
-                    row,
+                    placed,
                     border_radius=6,
                 )
             self._text(
                 surface,
-                _fit_text(entry.title, self.body_font, row.width - 20),
+                _fit_text(entry.title, self.body_font, placed.width - 20),
                 self.body_font,
                 ACCENT if current else TEXT,
-                (row.left + 10, row.top + 3),
+                (placed.left + 10, placed.top + 3),
             )
 
     def draw(
@@ -1084,10 +1188,12 @@ class StudyPanel:
         current_study_id: str = "",
     ) -> Optional[Tuple[str, ...]]:
         if self._catalog_open:
-            for index, entry in enumerate(self._studies):
-                if self._catalog_row(index).collidepoint(x, y):
+            viewport = self._catalog_viewport()
+            for index, _ in self._catalog_content()[0]:
+                row = self._catalog_row(index)
+                if viewport.collidepoint(x, y) and row.collidepoint(x, y):
                     self._catalog_open = False
-                    return ("study", entry.id)
+                    return ("study", self._studies[index].id)
             self._catalog_open = False
             return None
         if self._note_open:
@@ -1178,6 +1284,7 @@ class StudyPanel:
             return
         self._note_open = False
         self._catalog_open = True
+        self._catalog_scroll = 0
         self._catalog_index = next(
             (
                 index
@@ -1186,6 +1293,7 @@ class StudyPanel:
             ),
             0,
         )
+        self._ensure_catalog_visible()
 
     def move_catalog(self, delta: int) -> None:
         if not self._studies:
@@ -1193,6 +1301,7 @@ class StudyPanel:
         self._catalog_index = (
             self._catalog_index + delta
         ) % len(self._studies)
+        self._ensure_catalog_visible()
 
     def choose_catalog(self) -> Optional[Tuple[str, str]]:
         if not self._catalog_open or not self._studies:

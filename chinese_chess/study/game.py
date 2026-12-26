@@ -112,10 +112,10 @@ def _parse_move(position: Position, coordinate: str) -> Tuple[Move, str]:
 
 def parse_study(raw: object) -> StudyGame:
     if not isinstance(raw, dict):
-        raise StudyDataError("排局文件顶层必须是对象")
+        raise StudyDataError("棋局文件顶层必须是对象")
     if raw.get("schema") != 1:
-        raise StudyDataError("不支持的排局数据版本")
-    game_id = _required_text(raw.get("id"), "排局标识")
+        raise StudyDataError("不支持的棋局数据版本")
+    game_id = _required_text(raw.get("id"), "棋局标识")
     title = _required_text(raw.get("title"), "局名")
     result = _required_text(raw.get("claimed_result"), "谱载结论")
     if result not in ("和", "红胜", "黑胜"):
@@ -234,10 +234,10 @@ def parse_study(raw: object) -> StudyGame:
 
 def load_bundled_study(game_id: str = "qixingjuhui") -> StudyGame:
     if not game_id or not game_id.replace("_", "").replace("-", "").isalnum():
-        raise StudyDataError("排局标识不正确")
+        raise StudyDataError("棋局标识不正确")
     path = STUDIES_DIR / (game_id + ".json")
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise StudyDataError("无法读取排局数据：{}".format(exc)) from exc
+        raise StudyDataError("无法读取棋局数据：{}".format(exc)) from exc
     return parse_study(raw)

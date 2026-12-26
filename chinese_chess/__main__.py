@@ -9,7 +9,7 @@ _COMMANDS: Mapping[str, tuple[str, str]] = {
     "play": ("chinese_chess.ui.play_window:main", "陪玩界面"),
     "study": (
         "chinese_chess.study.cli:main",
-        "排局界面；加 --check 校验内置或指定排局",
+        "棋局界面；加 --check 校验内置或指定棋局",
     ),
     "selfplay": ("chinese_chess.training.selfplay:main", "自对弈"),
     "resumable-selfplay": (

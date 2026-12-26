@@ -60,7 +60,7 @@ class StudyApp:
         self.catalog = catalog or StudyCatalog.bundled()
         if game is None:
             if not self.catalog.entries:
-                raise ValueError("没有可显示的排局")
+                raise ValueError("没有可显示的棋局")
             game = self.catalog.load(self.catalog.entries[0].id)
         self.session = StudySession(game)
         self.shell = WindowShell(
@@ -68,7 +68,7 @@ class StudyApp:
             icon_path=APP_ICON_PATH,
             show_window=show_window,
             on_scale_changed=self._on_scale_changed,
-            caption="江湖排局 · 中国象棋",
+            caption="棋局研习 · 中国象棋",
         )
         self.drawing: Drawing = self.shell.drawing
         self.board = BoardView(self.drawing)
@@ -149,7 +149,7 @@ class StudyApp:
             try:
                 game = self.catalog.load(action[1])
             except Exception:
-                self.panel.set_notice("无法载入所选排局，仍保留当前棋局")
+                self.panel.set_notice("无法载入所选棋局，仍保留当前棋局")
                 return
             self.session = StudySession(game)
             self.panel.reset_for_study()
@@ -356,6 +356,7 @@ class StudyApp:
             return
         if event.type == pygame.MOUSEWHEEL:
             if self.panel.catalog_open:
+                self.panel.scroll_catalog(event.y)
                 return
             x, y = self._logical_point(pygame.mouse.get_pos())
             panel_x = x - PANEL_POSITION[0]

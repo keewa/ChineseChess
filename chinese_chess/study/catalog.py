@@ -9,11 +9,15 @@ from chinese_chess.paths import STUDIES_DIR
 
 from .game import StudyDataError, StudyGame, parse_study
 
+CATEGORY_ORDER = ("江湖陷阱", "古谱斗炮", "杀法小局", "进阶名局")
+UNCATEGORIZED = "其他"
+
 
 @dataclass(frozen=True)
 class StudyEntry:
     id: str
     title: str
+    category: str = UNCATEGORIZED
 
 
 def _entry_from_text(study_id: str, text: str) -> Optional[StudyEntry]:
@@ -26,7 +30,18 @@ def _entry_from_text(study_id: str, text: str) -> Optional[StudyEntry]:
     title = raw.get("title")
     if not isinstance(title, str) or not title.strip():
         return None
-    return StudyEntry(study_id, title.strip())
+    category = raw.get("category")
+    if not isinstance(category, str) or not category.strip():
+        category = UNCATEGORIZED
+    return StudyEntry(study_id, title.strip(), category.strip())
+
+
+def _entry_sort_key(entry: StudyEntry) -> Tuple[int, str, str]:
+    try:
+        rank = CATEGORY_ORDER.index(entry.category)
+    except ValueError:
+        rank = len(CATEGORY_ORDER)
+    return (rank, entry.category, entry.id)
 
 
 class StudyCatalog:
@@ -40,7 +55,7 @@ class StudyCatalog:
 
     def load(self, study_id: str) -> StudyGame:
         if not any(entry.id == study_id for entry in self.entries):
-            raise StudyDataError("所选排局不在局目中")
+            raise StudyDataError("所选棋局不在局目中")
         return self._loader(study_id)
 
     @classmethod
@@ -58,13 +73,14 @@ class StudyCatalog:
             entry = _entry_from_text(path.stem, text)
             if entry is not None:
                 entries.append(entry)
+        entries.sort(key=_entry_sort_key)
 
         def load(study_id: str) -> StudyGame:
             path = directory / (study_id + ".json")
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-                raise StudyDataError("无法读取排局数据：{}".format(exc)) from exc
+                raise StudyDataError("无法读取棋局数据：{}".format(exc)) from exc
             return parse_study(raw)
 
         return cls(entries, load)
