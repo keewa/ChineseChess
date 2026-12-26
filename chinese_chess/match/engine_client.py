@@ -8,6 +8,8 @@ import threading
 from pathlib import Path
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
+from chinese_chess.paths import PROJECT_ROOT
+
 
 class EngineEvent(NamedTuple):
     kind: str
@@ -58,7 +60,6 @@ class EngineClient:
         self._closed = False
         self.nnue_model = nnue_model
 
-        project_root = Path(__file__).resolve().parent.parent.parent
         creation_flags = 0
         if os.name == "nt":
             creation_flags = subprocess.CREATE_NO_WINDOW
@@ -67,7 +68,7 @@ class EngineClient:
             command.extend(["--nnue-model", str(nnue_model)])
         self.process = subprocess.Popen(
             command,
-            cwd=str(project_root),
+            cwd=str(PROJECT_ROOT),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

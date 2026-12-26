@@ -126,7 +126,6 @@ setup(
     name="chinese-chess",
     version="0.1.0",
     packages=packages,
-    package_data={"chinese_chess.study": ["data/*.json"]},
     ext_modules=ext_modules,
     cmdclass=cmdclass,
     python_requires=">=3.13",

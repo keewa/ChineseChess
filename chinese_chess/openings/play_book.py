@@ -7,14 +7,10 @@ from pathlib import Path
 from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 from chinese_chess.core.position import Move
+from chinese_chess.paths import PLAY_BOOK_PATH
 
 
-DEFAULT_PLAY_BOOK_PATH = (
-    Path(__file__).resolve().parent.parent.parent
-    / "data"
-    / "play_book"
-    / "eleeye_book_tree.json"
-)
+DEFAULT_PLAY_BOOK_PATH = PLAY_BOOK_PATH
 
 _MOVE_PATTERN = re.compile(r"[a-i][0-9][a-i][0-9]\Z")
 _POSITION_PATTERN = re.compile(r"(?:[a-i][0-9][a-i][0-9](?: |\Z))*")

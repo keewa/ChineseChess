@@ -2,16 +2,18 @@ ChineseChess/
 ├─ chinese_chess/         程序源码
 ├─ tests/                 自动测试
 ├─ docs/                  设计文档和 Agent 训练接手说明
-├─ assets/                图标等程序资源
-├─ data/                  小型、可追溯的原始开局
+├─ assets/                图标、字体等程序资源
+├─ data/                  随版本分发的静态数据
+│  ├─ studies/            排局数据
+│  ├─ openings/           真实开局
+│  ├─ play_book/          电脑开局库
+│  └─ models/current.npz  界面和引擎默认模型
 └─ local/                 本机生成物和外部来源
    ├─ sources/            原始外部棋谱，只读
    ├─ data/
    │  ├─ openings/        抽取和构造的开局池
    │  └─ datasets/        正式训练、验证和派生数据
-   ├─ models/
-   │  ├─ current.npz      界面和引擎默认模型
-   │  └─ candidates/      各编号候选模型
+   ├─ models/candidates/  各编号候选模型
    └─ runs/
       ├─ training/        训练日志与历史摘要
       ├─ matches/         轻量、确认和晋升对局

@@ -16,6 +16,12 @@ from chinese_chess.core.layout import BLACK, BOARD_HEIGHT, BOARD_WIDTH, PIECES_P
 from chinese_chess.core.notation import ChineseMove, translate_move, translate_move_sequence
 from chinese_chess.openings.game_file import Opening, load_single_opening
 from chinese_chess.openings.play_book import DEFAULT_PLAY_BOOK_PATH, PlayBook, PlayBookChoice
+from chinese_chess.paths import (
+    APP_ICON_PATH,
+    DEFAULT_NNUE_MODEL,
+    LOCAL_MODELS_DIR,
+    REAL_OPENINGS_DIR,
+)
 from chinese_chess.core.position import Move, Position, START_FEN
 from chinese_chess.search.root_perturbation import (
     BOOK_EXIT_ROOT_PERTURBATION_PLIES,
@@ -87,19 +93,8 @@ MAX_TIME_LIMIT = 60
 TIME_LIMIT_STEP = 1
 
 BACKGROUND = (28, 32, 40)
-APP_ICON_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "app-icon.png"
-DEFAULT_OPENINGS_DIR = (
-    Path(__file__).resolve().parent.parent.parent
-    / "data"
-    / "openings"
-    / "wxf_real"
-)
-DEFAULT_MODELS_DIR = (
-    Path(__file__).resolve().parent.parent.parent
-    / "local"
-    / "models"
-)
-DEFAULT_NNUE_MODEL = DEFAULT_MODELS_DIR / "current.npz"
+DEFAULT_OPENINGS_DIR = REAL_OPENINGS_DIR
+DEFAULT_MODELS_DIR = LOCAL_MODELS_DIR
 BOARD_VIEW_LEFT, BOARD_VIEW_TOP = BOARD_POSITION
 INFO_PANEL_VIEW_LEFT = (
     BOARD_VIEW_LEFT + BOARD_SURFACE_WIDTH + WORKSPACE_GAP

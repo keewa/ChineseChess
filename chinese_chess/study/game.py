@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from importlib import resources
 from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 
 from chinese_chess.core.layout import parse_square
 from chinese_chess.core.notation import translate_move
 from chinese_chess.core.position import Move, Position
+from chinese_chess.paths import STUDIES_DIR
 
 
 class StudyDataError(ValueError):
@@ -235,9 +235,9 @@ def parse_study(raw: object) -> StudyGame:
 def load_bundled_study(game_id: str = "qixingjuhui") -> StudyGame:
     if not game_id or not game_id.replace("_", "").replace("-", "").isalnum():
         raise StudyDataError("排局标识不正确")
-    resource = resources.files(__package__).joinpath("data", game_id + ".json")
+    path = STUDIES_DIR / (game_id + ".json")
     try:
-        raw = json.loads(resource.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise StudyDataError("无法读取排局数据：{}".format(exc)) from exc
     return parse_study(raw)

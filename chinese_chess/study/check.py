@@ -4,9 +4,10 @@ import argparse
 import json
 import sys
 from dataclasses import dataclass
-from importlib import resources
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence
+
+from chinese_chess.paths import STUDIES_DIR
 
 from .game import parse_study
 
@@ -51,9 +52,8 @@ def check_study_paths(paths: Iterable[Path]) -> List[StudyCheck]:
 
 
 def check_bundled_studies() -> List[StudyCheck]:
-    data = resources.files("chinese_chess.study").joinpath("data")
     files = sorted(
-        (item for item in data.iterdir() if item.name.endswith(".json")),
+        (item for item in STUDIES_DIR.glob("*.json") if item.is_file()),
         key=lambda item: item.name,
     )
     return [

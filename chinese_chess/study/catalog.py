@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from importlib import resources
 from pathlib import Path
 from typing import Callable, Iterable, Optional, Tuple
 
-from .game import StudyDataError, StudyGame, load_bundled_study, parse_study
+from chinese_chess.paths import STUDIES_DIR
+
+from .game import StudyDataError, StudyGame, parse_study
 
 
 @dataclass(frozen=True)
@@ -44,19 +45,7 @@ class StudyCatalog:
 
     @classmethod
     def bundled(cls) -> "StudyCatalog":
-        data = resources.files("chinese_chess.study").joinpath("data")
-        entries = []
-        for item in sorted(data.iterdir(), key=lambda entry: entry.name):
-            if not item.name.endswith(".json"):
-                continue
-            try:
-                text = item.read_text(encoding="utf-8")
-            except (OSError, UnicodeError):
-                continue
-            entry = _entry_from_text(item.name[:-5], text)
-            if entry is not None:
-                entries.append(entry)
-        return cls(entries, load_bundled_study)
+        return cls.from_directory(STUDIES_DIR)
 
     @classmethod
     def from_directory(cls, directory: Path) -> "StudyCatalog":

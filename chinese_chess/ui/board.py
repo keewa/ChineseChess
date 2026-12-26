@@ -3,7 +3,6 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import pygame
@@ -16,6 +15,7 @@ from chinese_chess.core.layout import (
     RED,
     iter_bits,
 )
+from chinese_chess.paths import BRUSH_FONT_PATH
 from chinese_chess.core.position import Move, Position
 from .drawing import Drawing, ScaledFont
 
@@ -60,7 +60,6 @@ HINT_RED = (206, 40, 44)
 HINT_DOT_RADIUS = 6
 HINT_DOT_ALPHA = 204
 HALO_WHITE = (255, 248, 232)
-BRUSH_FONT_PATH = Path(__file__).resolve().parent.parent.parent / "assets/fonts/MaShanZheng/MaShanZheng-Regular.ttf"
 
 
 class _CalloutStyle(NamedTuple):

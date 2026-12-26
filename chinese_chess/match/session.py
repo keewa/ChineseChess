@@ -12,6 +12,7 @@ from chinese_chess.core.layout import BLACK, BOARD_WIDTH, PIECES_PER_SIDE, RED
 from chinese_chess.core.notation import ChineseMove, translate_move, translate_move_sequence
 from chinese_chess.openings.game_file import Opening, load_single_opening
 from chinese_chess.openings.play_book import DEFAULT_PLAY_BOOK_PATH, PlayBook, PlayBookChoice
+from chinese_chess.paths import DEFAULT_NNUE_MODEL
 from chinese_chess.core.position import Move, Position, START_FEN
 from chinese_chess.search.root_perturbation import (
     BOOK_EXIT_ROOT_PERTURBATION_PLIES,
@@ -35,7 +36,6 @@ from chinese_chess.core.rules import (
 )
 from ..search import MATE_POLICY_FIRST, MATE_SCORE, mate_distance
 
-DEFAULT_NNUE_MODEL = Path(__file__).resolve().parent.parent.parent / "local/models/current.npz"
 DEFAULT_SEARCH_DEPTH = 8
 DEFAULT_TIME_LIMIT = 0
 MIN_SEARCH_DEPTH = 0

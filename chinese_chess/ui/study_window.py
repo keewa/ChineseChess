@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Optional, Sequence, Tuple
 
 import pygame
 
 from chinese_chess.core.layout import BOARD_WIDTH
 from chinese_chess.core.layout import parse_square
+from chinese_chess.paths import APP_ICON_PATH
 from chinese_chess.core.position import Move, Position
 from chinese_chess.study import StudyCatalog, StudyGame, StudySession
 from chinese_chess.study.engine import StudyEngine
@@ -45,7 +45,6 @@ PANEL_POSITION = (
     PANEL_TOP,
 )
 BACKGROUND = (58, 55, 50)
-APP_ICON_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "app-icon.png"
 
 
 class StudyApp:

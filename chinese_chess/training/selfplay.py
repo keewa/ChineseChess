@@ -28,6 +28,7 @@ from chinese_chess.core.layout import (
 from chinese_chess.training.label_audit import audit_label_consistency
 from ..nnue import FEATURE_VERSION, NNUEEvaluator, load_model
 from chinese_chess.openings.game_file import Opening, load_openings, opening_position
+from chinese_chess.paths import PROJECT_ROOT
 from chinese_chess.core.position import Move, Position, START_FEN
 from chinese_chess.search.root_perturbation import (
     DEFAULT_ROOT_PERTURBATION_CANDIDATES,
@@ -559,7 +560,7 @@ class _UcciPlayer(Player):
             creation_flags = subprocess.CREATE_NO_WINDOW
         self.process = subprocess.Popen(
             list(self.config.command),
-            cwd=str(Path(__file__).resolve().parent.parent.parent),
+            cwd=str(PROJECT_ROOT),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
