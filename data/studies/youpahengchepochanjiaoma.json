@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "id": "youpahengchepochanjiaoma",
+  "title": "右炮横车破缠角马象局",
+  "category": "古谱妙手",
+  "claimed_result": "红胜",
+  "revised_result": null,
+  "original_author": "朱晋桢",
+  "original_work": "橘中秘",
+  "publication_era": "崇祯五年",
+  "publication_year": 1632,
+  "move_source": "橘中秘 得先第15局 右炮横车破缠角马象局",
+  "initial_fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "h2e2"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "c9e7"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "h0g2"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "b9d8"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "i0i1"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "h9i7"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "i1f1"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "i9h9"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "f1f8"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "d8f7"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "e2e6"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "d9e8"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "b2f2"
+    },
+    {
+      "id": "m014",
+      "parent": "m013",
+      "move": "f7g5"
+    },
+    {
+      "id": "m015",
+      "parent": "m014",
+      "move": "f2f9"
+    }
+  ]
+}

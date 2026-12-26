@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "id": "jidingqianli",
+  "title": "计定千里",
+  "category": "基础杀法",
+  "claimed_result": "红胜",
+  "revised_result": null,
+  "original_author": "徐芝",
+  "original_work": "适情雅趣",
+  "publication_era": "隆庆四年",
+  "publication_year": 1570,
+  "move_source": "适情雅趣 第33局 计定千里",
+  "initial_fen": "3a1k2C/2R1a2R1/4b3N/8p/2b6/7n1/9/4C3B/3rAr1p1/4KAB1c w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "h8h9"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "f9f8"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "e2e8"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "d9e8"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "h9h8"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "f8f9"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "i7h9"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "e7g9"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "c8c9"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "e8d9"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "c9d9"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "d1d9"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "h8e8"
+    }
+  ]
+}

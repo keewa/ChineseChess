@@ -1,0 +1,256 @@
+{
+  "schema": 1,
+  "id": "paozhalianglangguan",
+  "title": "炮炸两狼关",
+  "category": "名局赏析",
+  "claimed_result": "和",
+  "revised_result": null,
+  "original_author": "佚名",
+  "original_work": "蕉竹斋象棋谱",
+  "publication_era": "清代中叶抄本",
+  "publication_year": null,
+  "move_source": "湖涯集 炮炸两狼关",
+  "initial_fen": "1r1k1CR2/1P1N1P3/6P2/9/c5b2/9/4P1p2/9/3p1r3/4K4 w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "f9b9"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "d9d8"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "b8c8"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "d8d7"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "g9d9"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "d7e7"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "g7f7"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "f1f7"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "d9e9"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "e7d7"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "b9d9"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "f7f8"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "d9d1"
+    },
+    {
+      "id": "m014",
+      "parent": "m013",
+      "move": "f8c8"
+    },
+    {
+      "id": "m015",
+      "parent": "m014",
+      "move": "e9d9"
+    },
+    {
+      "id": "m016",
+      "parent": "m015",
+      "move": "d7e7"
+    },
+    {
+      "id": "m017",
+      "parent": "m016",
+      "move": "d1e1"
+    },
+    {
+      "id": "m018",
+      "parent": "m017",
+      "move": "a5e5"
+    },
+    {
+      "id": "m019",
+      "parent": "m018",
+      "move": "e1e5"
+    },
+    {
+      "id": "m020",
+      "parent": "m019",
+      "move": "g3f3"
+    },
+    {
+      "id": "m021",
+      "parent": "m020",
+      "move": "e3e4"
+    },
+    {
+      "id": "m022",
+      "parent": "m021",
+      "move": "c8c4"
+    },
+    {
+      "id": "m023",
+      "parent": "m022",
+      "move": "d9e9"
+    },
+    {
+      "id": "m024",
+      "parent": "m023",
+      "move": "e7d7"
+    },
+    {
+      "id": "m025",
+      "parent": "m024",
+      "move": "e5d5"
+    },
+    {
+      "id": "m026",
+      "parent": "m025",
+      "move": "d7d8"
+    },
+    {
+      "id": "m027",
+      "parent": "m026",
+      "move": "e9e6"
+    },
+    {
+      "id": "m028",
+      "parent": "m027",
+      "move": "c4d4"
+    },
+    {
+      "id": "m029",
+      "parent": "m028",
+      "move": "e4e5"
+    },
+    {
+      "id": "m030",
+      "parent": "m029",
+      "move": "f3f2"
+    },
+    {
+      "id": "m031",
+      "parent": "m030",
+      "move": "e6d6"
+    },
+    {
+      "id": "m032",
+      "parent": "m031",
+      "move": "d8e8"
+    },
+    {
+      "id": "m033",
+      "parent": "m032",
+      "move": "e5e6"
+    },
+    {
+      "id": "m034",
+      "parent": "m033",
+      "move": "d4e4"
+    },
+    {
+      "id": "m035",
+      "parent": "m034",
+      "move": "e0d0"
+    },
+    {
+      "id": "m036",
+      "parent": "m035",
+      "move": "f2e2"
+    },
+    {
+      "id": "m037",
+      "parent": "m036",
+      "move": "d5e5"
+    },
+    {
+      "id": "m038",
+      "parent": "m037",
+      "move": "e4e5"
+    },
+    {
+      "id": "m039",
+      "parent": "m038",
+      "move": "e6f6"
+    },
+    {
+      "id": "m040",
+      "parent": "m039",
+      "move": "e2e1"
+    },
+    {
+      "id": "m041",
+      "parent": "m040",
+      "move": "f6f7"
+    },
+    {
+      "id": "m042",
+      "parent": "m041",
+      "move": "e1f1"
+    },
+    {
+      "id": "m043",
+      "parent": "m042",
+      "move": "f7f8"
+    },
+    {
+      "id": "m044",
+      "parent": "m043",
+      "move": "e8f8"
+    },
+    {
+      "id": "m045",
+      "parent": "m044",
+      "move": "d6f6"
+    },
+    {
+      "id": "m046",
+      "parent": "m045",
+      "move": "f8e8"
+    },
+    {
+      "id": "m047",
+      "parent": "m046",
+      "move": "f6f1"
+    }
+  ]
+}

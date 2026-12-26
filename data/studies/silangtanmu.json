@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "id": "silangtanmu",
+  "title": "四郎探母",
+  "category": "江湖陷阱",
+  "claimed_result": "和",
+  "revised_result": null,
+  "alias": "新霹雳局",
+  "original_author": "王伟、李中健",
+  "original_work": "民间残棋揭秘",
+  "publication_era": "1998年1月初版",
+  "publication_year": 1998,
+  "move_source": "民间残棋揭秘 第2局 四郎探母",
+  "initial_fen": "2c2k3/3PP4/3PPr3/9/9/7C1/9/4p2C1/3p1p3/4K2RR w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "e8e9"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "f9e9"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "h4e4"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "e9f9"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "h2f2"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "f7e7"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "i0i9"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "c9i9"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "h0h9"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "f9f8"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "d8e8"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "e7e8"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "h9h8"
+    },
+    {
+      "id": "m014",
+      "parent": "m013",
+      "move": "f8f9"
+    },
+    {
+      "id": "m015",
+      "parent": "m014",
+      "move": "e4f4"
+    },
+    {
+      "id": "m016",
+      "parent": "m015",
+      "move": "e2f2"
+    },
+    {
+      "id": "m017",
+      "parent": "m016",
+      "move": "h8e8"
+    },
+    {
+      "id": "m018",
+      "parent": "m017",
+      "move": "i9i1"
+    },
+    {
+      "id": "m019",
+      "parent": "m018",
+      "move": "e8e9"
+    },
+    {
+      "id": "m020",
+      "parent": "m019",
+      "move": "f9f8"
+    },
+    {
+      "id": "m021",
+      "parent": "m020",
+      "move": "e9e5"
+    },
+    {
+      "id": "m022",
+      "parent": "m021",
+      "move": "d1e1"
+    },
+    {
+      "id": "m023",
+      "parent": "m022",
+      "move": "e0d0"
+    },
+    {
+      "id": "m024",
+      "parent": "m023",
+      "move": "i1i0"
+    },
+    {
+      "id": "m025",
+      "parent": "m024",
+      "move": "e5f5"
+    },
+    {
+      "id": "m026",
+      "parent": "m025",
+      "move": "f8e8"
+    },
+    {
+      "id": "m027",
+      "parent": "m026",
+      "move": "f4f1"
+    },
+    {
+      "id": "m028",
+      "parent": "m027",
+      "move": "f2f1"
+    },
+    {
+      "id": "m029",
+      "parent": "m028",
+      "move": "f5i5"
+    },
+    {
+      "id": "m030",
+      "parent": "m029",
+      "move": "f1f0"
+    },
+    {
+      "id": "m031",
+      "parent": "m030",
+      "move": "i5i0"
+    },
+    {
+      "id": "m032",
+      "parent": "m031",
+      "move": "f0e0"
+    },
+    {
+      "id": "m033",
+      "parent": "m032",
+      "move": "i0e0"
+    },
+    {
+      "id": "m034",
+      "parent": "m033",
+      "move": "e1e0"
+    },
+    {
+      "id": "m035",
+      "parent": "m034",
+      "move": "d0d1"
+    }
+  ]
+}

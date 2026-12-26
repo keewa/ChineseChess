@@ -2,15 +2,15 @@
   "schema": 1,
   "id": "yemaocaotian",
   "title": "野马操田",
-  "category": "进阶名局",
+  "category": "名局赏析",
   "claimed_result": "和",
   "revised_result": "黑胜",
+  "alias": "管鲍分金",
   "original_author": "三乐居士",
   "original_work": "百局象棋谱",
-  "alias": "管鲍分金",
   "publication_era": "嘉庆六年",
   "publication_year": 1801,
-  "move_source": "《百局象棋谱》第11局；《渊深海阔象棋谱》第107局",
+  "move_source": "百局象棋谱 第11局 野马操田",
   "initial_fen": "2bak4/4a4/4b4/p8/6NRR/2B6/1rP1P3P/3pB4/4p4/3K5 w - - 0 1",
   "nodes": [
     {

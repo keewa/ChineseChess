@@ -1,0 +1,205 @@
+{
+  "schema": 1,
+  "id": "sanzhanlvbu",
+  "title": "三战吕布",
+  "category": "江湖陷阱",
+  "claimed_result": "红胜",
+  "original_author": "蒋权",
+  "original_work": "江湖百局秘谱",
+  "publication_era": "1994年首版",
+  "publication_year": 1994,
+  "move_source": "江湖百局秘谱 第95局 三战吕布",
+  "initial_fen": "3k1r2c/4P4/b8/P8/p8/9/3p2CCR/4p3B/5p3/4K1B2 w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "h3h9"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "f9h9"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "e0d0"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "i9i2"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "g3g1"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "i2i0"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "i3i0"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "f1e1"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "g0e2"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "d3d2"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "e2g4"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "h9f9"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "g1h1"
+    },
+    {
+      "id": "m014",
+      "parent": "m013",
+      "move": "f9h9"
+    },
+    {
+      "id": "m015",
+      "parent": "m014",
+      "move": "i0f0"
+    },
+    {
+      "id": "m016",
+      "parent": "m015",
+      "move": "h9i9"
+    },
+    {
+      "id": "m017",
+      "parent": "m016",
+      "move": "g4i2"
+    },
+    {
+      "id": "m018",
+      "parent": "m017",
+      "move": "i9g9"
+    },
+    {
+      "id": "m019",
+      "parent": "m018",
+      "move": "h1i1"
+    },
+    {
+      "id": "m020",
+      "parent": "m019",
+      "move": "g9e9"
+    },
+    {
+      "id": "m021",
+      "parent": "m020",
+      "move": "f0f8"
+    },
+    {
+      "id": "m022",
+      "parent": "m021",
+      "move": "e9h9"
+    },
+    {
+      "id": "m023",
+      "parent": "m022",
+      "move": "f8g8"
+    },
+    {
+      "id": "m024",
+      "parent": "m023",
+      "move": "e1d1"
+    },
+    {
+      "id": "m025",
+      "parent": "m024",
+      "move": "d0e0"
+    },
+    {
+      "id": "m026",
+      "parent": "m025",
+      "move": "d2e2"
+    },
+    {
+      "id": "m027",
+      "parent": "m026",
+      "move": "e0f0"
+    },
+    {
+      "id": "m028",
+      "parent": "m027",
+      "move": "e2f2"
+    },
+    {
+      "id": "m029",
+      "parent": "m028",
+      "move": "g8g1"
+    },
+    {
+      "id": "m030",
+      "parent": "m029",
+      "move": "d1e1"
+    },
+    {
+      "id": "m031",
+      "parent": "m030",
+      "move": "i2g0"
+    },
+    {
+      "id": "m032",
+      "parent": "m031",
+      "move": "f2e2"
+    },
+    {
+      "id": "m033",
+      "parent": "m032",
+      "move": "i1e1"
+    },
+    {
+      "id": "m034",
+      "parent": "m033",
+      "move": "e2e1"
+    },
+    {
+      "id": "m035",
+      "parent": "m034",
+      "move": "g1e1"
+    },
+    {
+      "id": "m036",
+      "parent": "m035",
+      "move": "h9h0"
+    },
+    {
+      "id": "m037",
+      "parent": "m036",
+      "move": "e1d1"
+    }
+  ]
+}

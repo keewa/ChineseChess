@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "id": "xiaolieshoupaoxiangxianju",
+  "title": "小列手炮弃象陷车局",
+  "category": "古谱妙手",
+  "claimed_result": "和",
+  "revised_result": null,
+  "original_author": "朱晋桢",
+  "original_work": "橘中秘",
+  "publication_era": "崇祯五年",
+  "publication_year": 1632,
+  "move_source": "橘中秘 让先第11局 小列手炮弃象陷车局",
+  "initial_fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "h2e2"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "b7e7"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "h0g2"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "b9c7"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "i0h0"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "h9g7"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "h0h6"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "a9a8"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "h6g6"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "g7h9"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "g6g9"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "e7g7"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "b0a2"
+    },
+    {
+      "id": "m014",
+      "parent": "m013",
+      "move": "c9e7"
+    }
+  ]
+}

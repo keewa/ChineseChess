@@ -1,0 +1,226 @@
+{
+  "schema": 1,
+  "id": "dapengzhanchi",
+  "title": "大鹏展翅",
+  "category": "江湖陷阱",
+  "claimed_result": "和",
+  "alias": "观灯十五、雁阵横空",
+  "original_author": "佚名",
+  "original_work": "湖涯集",
+  "publication_era": "晚清抄本",
+  "publication_year": null,
+  "move_source": "湖涯集 观灯十五",
+  "initial_fen": "9/3PP4/3kb4/PP7/9/6R2/6R2/5CC2/3r1pc2/4KA3 w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "g4d4"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "d1d4"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "f0e1"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "g1g3"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "f2f9"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "g3e3"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "e1d2"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "e3e8"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "d8e8"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "d4e4"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "e0d0"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "e7g5"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "b6c6"
+    },
+    {
+      "id": "m014",
+      "parent": "m013",
+      "move": "e4e8"
+    },
+    {
+      "id": "m015",
+      "parent": "m014",
+      "move": "c6d6"
+    },
+    {
+      "id": "m016",
+      "parent": "m015",
+      "move": "d7d8"
+    },
+    {
+      "id": "m017",
+      "parent": "m016",
+      "move": "a6b6"
+    },
+    {
+      "id": "m018",
+      "parent": "m017",
+      "move": "e8e2"
+    },
+    {
+      "id": "m019",
+      "parent": "m018",
+      "move": "d0d1"
+    },
+    {
+      "id": "m020",
+      "parent": "m019",
+      "move": "e2g2"
+    },
+    {
+      "id": "m021",
+      "parent": "m020",
+      "move": "f9f6"
+    },
+    {
+      "id": "m022",
+      "parent": "m021",
+      "move": "g2g4"
+    },
+    {
+      "id": "m023",
+      "parent": "m022",
+      "move": "b6c6"
+    },
+    {
+      "id": "m024",
+      "parent": "m023",
+      "move": "g4d4"
+    },
+    {
+      "id": "m025",
+      "parent": "m024",
+      "move": "f6e6"
+    },
+    {
+      "id": "m026",
+      "parent": "m025",
+      "move": "d8e8"
+    },
+    {
+      "id": "m027",
+      "parent": "m026",
+      "move": "e6e0"
+    },
+    {
+      "id": "m028",
+      "parent": "m027",
+      "move": "e8e9"
+    },
+    {
+      "id": "m029",
+      "parent": "m028",
+      "move": "e0e6"
+    },
+    {
+      "id": "m030",
+      "parent": "m029",
+      "move": "d4e4"
+    },
+    {
+      "id": "m031",
+      "parent": "m030",
+      "move": "d1d0"
+    },
+    {
+      "id": "m032",
+      "parent": "m031",
+      "move": "f1f0"
+    },
+    {
+      "id": "m033",
+      "parent": "m032",
+      "move": "d0d1"
+    },
+    {
+      "id": "m034",
+      "parent": "m033",
+      "move": "e4b4"
+    },
+    {
+      "id": "m035",
+      "parent": "m034",
+      "move": "e6e5"
+    },
+    {
+      "id": "m036",
+      "parent": "m035",
+      "move": "f0e0"
+    },
+    {
+      "id": "m037",
+      "parent": "m036",
+      "move": "d2e1"
+    },
+    {
+      "id": "m038",
+      "parent": "m037",
+      "move": "b4b1"
+    },
+    {
+      "id": "m039",
+      "parent": "m038",
+      "move": "d1d2"
+    },
+    {
+      "id": "m040",
+      "parent": "m039",
+      "move": "b1e1"
+    },
+    {
+      "id": "m041",
+      "parent": "m040",
+      "move": "e5e6"
+    }
+  ]
+}

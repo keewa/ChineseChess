@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "shuangmayinquan",
+  "title": "双马饮泉",
+  "category": "基础杀法",
+  "claimed_result": "红胜",
+  "revised_result": null,
+  "alias": "二马饮泉、打滚马",
+  "original_author": "佚名",
+  "original_work": "湖涯集",
+  "publication_era": "晚清抄本",
+  "publication_year": null,
+  "move_source": "湖涯集 卷一第4局 双马饮泉",
+  "initial_fen": "4kab2/1N1Pa4/4b4/3N5/9/9/8n/9/4Ap3/3AK3c w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "b8d7"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "i3h1"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "d8d9"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "e9d9"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "d7b8"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "d9e9"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "d6c8"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "e9d9"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "c8e7"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "d9e9"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "e7g8"
+    }
+  ]
+}

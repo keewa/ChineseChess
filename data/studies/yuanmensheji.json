@@ -1,0 +1,211 @@
+{
+  "schema": 1,
+  "id": "yuanmensheji",
+  "title": "辕门射戟",
+  "category": "江湖陷阱",
+  "claimed_result": "和",
+  "alias": "大将当关、辕门树帜、反风灭火、雷声普化",
+  "original_author": "祖龙氏",
+  "original_work": "百变象棋谱",
+  "publication_era": "明嘉靖元年重刻",
+  "publication_year": 1522,
+  "move_source": "百变神妙象棋谱 第14局 大将当关",
+  "initial_fen": "2C1k4/3P5/2P5b/4p1C2/6R2/9/8n/6p2/4p2p1/2p2K3 w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "g5e5"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "g2f2"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "e5e1"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "c0d0"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "g6g1"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "h1g1"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "e1g1"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "e9f9"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "c9d9"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "i3g2"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "d9d0"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "f2f1"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "f0e0"
+    },
+    {
+      "id": "m014",
+      "parent": "m013",
+      "move": "f1g1"
+    },
+    {
+      "id": "m015",
+      "parent": "m014",
+      "move": "d8e8"
+    },
+    {
+      "id": "m016",
+      "parent": "m015",
+      "move": "g1f1"
+    },
+    {
+      "id": "m017",
+      "parent": "m016",
+      "move": "d0c0"
+    },
+    {
+      "id": "m018",
+      "parent": "m017",
+      "move": "f1e1"
+    },
+    {
+      "id": "m019",
+      "parent": "m018",
+      "move": "e0d0"
+    },
+    {
+      "id": "m020",
+      "parent": "m019",
+      "move": "g2e3"
+    },
+    {
+      "id": "m021",
+      "parent": "m020",
+      "move": "c7d7"
+    },
+    {
+      "id": "m022",
+      "parent": "m021",
+      "move": "e3g4"
+    },
+    {
+      "id": "m023",
+      "parent": "m022",
+      "move": "c0c2"
+    },
+    {
+      "id": "m024",
+      "parent": "m023",
+      "move": "g4f2"
+    },
+    {
+      "id": "m025",
+      "parent": "m024",
+      "move": "c2e2"
+    },
+    {
+      "id": "m026",
+      "parent": "m025",
+      "move": "f2g4"
+    },
+    {
+      "id": "m027",
+      "parent": "m026",
+      "move": "e2c2"
+    },
+    {
+      "id": "m028",
+      "parent": "m027",
+      "move": "g4f2"
+    },
+    {
+      "id": "m029",
+      "parent": "m028",
+      "move": "c2e2"
+    },
+    {
+      "id": "m030",
+      "parent": "m029",
+      "move": "f2e4"
+    },
+    {
+      "id": "m031",
+      "parent": "m030",
+      "move": "e2e6"
+    },
+    {
+      "id": "m032",
+      "parent": "m031",
+      "move": "e4f6"
+    },
+    {
+      "id": "m033",
+      "parent": "m032",
+      "move": "d7e7"
+    },
+    {
+      "id": "m034",
+      "parent": "m033",
+      "move": "f6e8"
+    },
+    {
+      "id": "m035",
+      "parent": "m034",
+      "move": "e6e8"
+    },
+    {
+      "id": "m036",
+      "parent": "m035",
+      "move": "i7g9"
+    },
+    {
+      "id": "m037",
+      "parent": "m036",
+      "move": "e8e1"
+    },
+    {
+      "id": "m038",
+      "parent": "m037",
+      "move": "g9e7"
+    }
+  ]
+}
