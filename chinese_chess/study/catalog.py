@@ -9,7 +9,7 @@ from chinese_chess.paths import STUDIES_DIR
 
 from .game import StudyDataError, StudyGame, parse_study
 
-CATEGORY_ORDER = ("江湖陷阱", "古谱妙手", "基础杀法", "名局赏析")
+CATEGORY_ORDER = ("江湖陷阱", "古谱妙手", "基础杀法", "杀局解谜", "名局赏析")
 UNCATEGORIZED = "其他"
 
 

@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "id": "luzhanqiaofu",
+  "title": "路斩樵夫",
+  "category": "基础杀法",
+  "claimed_result": "红胜",
+  "original_author": "陈文乾",
+  "original_work": "渊深海阔",
+  "publication_era": "嘉庆十三年",
+  "publication_year": 1808,
+  "move_source": "渊深海阔 卷五第94局 路斩樵夫",
+  "initial_fen": "4ka3/1N2aPP2/4b2cb/4C4/9/9/9/9/4pp3/3K1A3 w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "b8d9"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "f1f0"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "f8f9"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "e9f9"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "g8f8"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "f9e9"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "f8e8"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "e9f9"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "e8f8"
+    }
+  ]
+}

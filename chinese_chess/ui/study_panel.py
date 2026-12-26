@@ -32,12 +32,13 @@ META_LINE_HEIGHT = 24
 META_MAX_LINES = 4
 CATALOG_BUTTON = pygame.Rect(408, 24, 56, 32)
 CATALOG_OVERLAY = pygame.Rect(24, 56, PANEL_WIDTH - 48, 0)
-CATALOG_HEADER_HEIGHT = 42
-CATALOG_GROUP_HEIGHT = 28
-CATALOG_GROUP_GAP = 10
-CATALOG_ROW_HEIGHT = 36
-CATALOG_COLUMNS = 2
-CATALOG_PADDING = 12
+CATALOG_HEADER_HEIGHT = 40
+CATALOG_GROUP_HEIGHT = 32
+CATALOG_GROUP_GAP = 8
+CATALOG_ROW_HEIGHT = 32
+CATALOG_COLUMNS = 3
+CATALOG_COLUMN_GAP = 8
+CATALOG_PADDING = 16
 CATALOG_MAX_HEIGHT = PANEL_HEIGHT - 80
 CATALOG_SCRIM_ALPHA = 70
 
@@ -1020,7 +1021,12 @@ class StudyPanel:
     ]:
         left = CATALOG_PADDING
         usable = CATALOG_OVERLAY.width - CATALOG_PADDING * 2
-        column_width = (usable - 8) // CATALOG_COLUMNS
+        column_width = (
+            (usable - CATALOG_COLUMN_GAP * (CATALOG_COLUMNS - 1))
+            // CATALOG_COLUMNS
+            // 8
+            * 8
+        )
         rows: List[Tuple[int, pygame.Rect]] = []
         titles: List[Tuple[str, pygame.Rect]] = []
         y = CATALOG_HEADER_HEIGHT
@@ -1036,10 +1042,10 @@ class StudyPanel:
                     (
                         index,
                         pygame.Rect(
-                            left + column * (column_width + 8),
+                            left + column * (column_width + CATALOG_COLUMN_GAP),
                             y + line * CATALOG_ROW_HEIGHT,
                             column_width,
-                            CATALOG_ROW_HEIGHT - 4,
+                            CATALOG_ROW_HEIGHT,
                         ),
                     )
                 )
@@ -1118,17 +1124,17 @@ class StudyPanel:
         self.drawing.rect(
             surface,
             (205, 197, 181),
-            overlay.move(3, 4),
-            border_radius=10,
+            overlay.move(8, 8),
+            border_radius=8,
         )
-        self.drawing.rect(surface, CARD, overlay, border_radius=10)
-        self.drawing.rect(surface, CARD_BORDER, overlay, 1, border_radius=10)
+        self.drawing.rect(surface, CARD, overlay, border_radius=8)
+        self.drawing.rect(surface, CARD_BORDER, overlay, 1, border_radius=8)
         self._text(
             surface,
             "选择棋局",
             self.heading_font,
             MUTED,
-            (overlay.left + 14, overlay.top + 10),
+            (overlay.left + 16, overlay.top + 8),
         )
         for category, rect in titles:
             placed = rect.move(overlay.left, overlay.top - scroll)
@@ -1139,7 +1145,7 @@ class StudyPanel:
                 category,
                 self.label_font,
                 MUTED,
-                (placed.left + 4, placed.top + 6),
+                (placed.left + 8, placed.top + 8),
             )
         for index, rect in rows:
             placed = rect.move(overlay.left, overlay.top - scroll)
@@ -1152,21 +1158,21 @@ class StudyPanel:
                     surface,
                     CURRENT_TOKEN,
                     placed,
-                    border_radius=6,
+                    border_radius=8,
                 )
             elif current:
                 self.drawing.rect(
                     surface,
                     VARIATION_BAND,
                     placed,
-                    border_radius=6,
+                    border_radius=8,
                 )
             self._text(
                 surface,
-                _fit_text(entry.title, self.body_font, placed.width - 20),
+                _fit_text(entry.title, self.body_font, placed.width - 16),
                 self.body_font,
                 ACCENT if current else TEXT,
-                (placed.left + 10, placed.top + 3),
+                (placed.left + 8, placed.top + 8),
             )
 
     def draw(
