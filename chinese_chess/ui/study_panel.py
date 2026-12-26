@@ -11,10 +11,10 @@ from chinese_chess.study.engine import StudyEngineStatus
 
 from .controls import draw_button, draw_value_box
 from .drawing import Drawing, ScaledFont
+from .workspace import PANEL_HEIGHT
 
 
-PANEL_WIDTH = 566
-PANEL_HEIGHT = 676
+PANEL_WIDTH = 656
 
 BACKGROUND = (232, 225, 211)
 CARD = (244, 239, 227)
@@ -25,23 +25,23 @@ ACCENT = (139, 54, 43)
 CURRENT_TOKEN = (218, 191, 157)
 VARIATION_BAND = (237, 228, 212)
 
-TITLE_POS = (20, 14)
-META_POS = (20, 52)
-META_WIDTH = 358
-META_LINE_HEIGHT = 18
+TITLE_POS = (24, 24)
+META_POS = (24, 64)
+META_WIDTH = 440
+META_LINE_HEIGHT = 24
 META_MAX_LINES = 4
-CATALOG_BUTTON = pygame.Rect(318, 20, 52, 28)
-CATALOG_OVERLAY = pygame.Rect(110, 50, 260, 0)
+CATALOG_BUTTON = pygame.Rect(408, 24, 56, 32)
+CATALOG_OVERLAY = pygame.Rect(204, 64, 260, 0)
 CATALOG_HEADER_HEIGHT = 38
 CATALOG_ROW_HEIGHT = 36
 CATALOG_PADDING = 8
 CATALOG_SCRIM_ALPHA = 70
 
-TREE_CARD = pygame.Rect(16, 132, PANEL_WIDTH - 32, 462)
-TREE_VIEW = pygame.Rect(28, 166, PANEL_WIDTH - 64, 416)
-SECTION_HEADER_HEIGHT = 25
-ROW_HEIGHT = 26
-SECTION_GAP = 7
+TREE_CARD = pygame.Rect(16, 176, PANEL_WIDTH - 32, 512)
+TREE_VIEW = pygame.Rect(32, 208, PANEL_WIDTH - 64, 464)
+SECTION_HEADER_HEIGHT = 28
+ROW_HEIGHT = 28
+SECTION_GAP = 8
 
 NOTE_LINE = pygame.Rect(20, 112, PANEL_WIDTH - 40, 24)
 NOTE_TEXT_WIDTH = NOTE_LINE.width
@@ -49,14 +49,14 @@ NOTE_OVERLAY = pygame.Rect(34, 360, PANEL_WIDTH - 68, 194)
 NOTE_OVERLAY_VIEW = pygame.Rect(48, 402, PANEL_WIDTH - 96, 138)
 NOTE_LINE_HEIGHT = 24
 
-BUTTON_Y = 604
+BUTTON_Y = 704
 BUTTON_HEIGHT = 40
 
-ENGINE_CARD = pygame.Rect(PANEL_WIDTH - 184, 20, 164, 98)
-ENGINE_TOGGLE = pygame.Rect(ENGINE_CARD.right - 62, 27, 50, 26)
-DEPTH_MINUS = pygame.Rect(ENGINE_CARD.right - 110, 56, 28, 26)
-DEPTH_VALUE = pygame.Rect(DEPTH_MINUS.right + 2, 56, 38, 26)
-DEPTH_PLUS = pygame.Rect(DEPTH_VALUE.right + 2, 56, 28, 26)
+ENGINE_CARD = pygame.Rect(PANEL_WIDTH - 176, 24, 160, 96)
+ENGINE_TOGGLE = pygame.Rect(ENGINE_CARD.right - 62, 31, 50, 26)
+DEPTH_MINUS = pygame.Rect(ENGINE_CARD.right - 110, 60, 28, 26)
+DEPTH_VALUE = pygame.Rect(DEPTH_MINUS.right + 2, 60, 38, 26)
+DEPTH_PLUS = pygame.Rect(DEPTH_VALUE.right + 2, 60, 28, 26)
 
 RETURN_BUTTON = pygame.Rect(
     TREE_CARD.right - 102,
@@ -164,28 +164,28 @@ class StudyPanel:
         self._catalog_index = 0
         self._notice = ""
         self._buttons: Dict[str, pygame.Rect] = {
-            "previous": pygame.Rect(18, BUTTON_Y, 66, BUTTON_HEIGHT),
-            "next": pygame.Rect(90, BUTTON_Y, 66, BUTTON_HEIGHT),
-            "undo": pygame.Rect(169, BUTTON_Y, 50, BUTTON_HEIGHT),
-            "redo": pygame.Rect(225, BUTTON_Y, 50, BUTTON_HEIGHT),
-            "return": pygame.Rect(288, BUTTON_Y, 76, BUTTON_HEIGHT),
-            "reset": pygame.Rect(370, BUTTON_Y, 50, BUTTON_HEIGHT),
-            "engine": pygame.Rect(433, BUTTON_Y, 104, BUTTON_HEIGHT),
+            "previous": pygame.Rect(16, BUTTON_Y, 72, BUTTON_HEIGHT),
+            "next": pygame.Rect(104, BUTTON_Y, 72, BUTTON_HEIGHT),
+            "undo": pygame.Rect(200, BUTTON_Y, 56, BUTTON_HEIGHT),
+            "redo": pygame.Rect(272, BUTTON_Y, 56, BUTTON_HEIGHT),
+            "return": pygame.Rect(352, BUTTON_Y, 88, BUTTON_HEIGHT),
+            "reset": pygame.Rect(456, BUTTON_Y, 56, BUTTON_HEIGHT),
+            "engine": pygame.Rect(536, BUTTON_Y, 104, BUTTON_HEIGHT),
         }
         self.update_drawing(drawing)
 
     def update_drawing(self, drawing: Drawing) -> None:
         self.drawing = drawing
         self.ui_scale = drawing.scale
-        self.title_font = drawing.font(26, bold=True)
+        self.title_font = drawing.font(28, bold=True)
         self.heading_font = drawing.font(15, bold=True)
         self.body_font = drawing.font(16)
         self.label_font = drawing.font(14)
-        self.marker_font = drawing.font(12, bold=True)
-        self.small_font = drawing.font(14)
-        self.key_label_font = drawing.font(12)
-        self.meta_font = drawing.font(12)
-        self.result_font = drawing.font(20, bold=True)
+        self.marker_font = drawing.font(14, bold=True)
+        self.small_font = drawing.font(15)
+        self.key_label_font = drawing.font(14)
+        self.meta_font = drawing.font(15)
+        self.result_font = drawing.font(24, bold=True)
         self.button_font = drawing.font(15, bold=True)
         self.depth_number_font = drawing.tabular_font(18)
         self.surface = drawing.new_surface((PANEL_WIDTH, PANEL_HEIGHT))
@@ -338,7 +338,7 @@ class StudyPanel:
                     if black is not None:
                         variation_count, variation_target = branch_info(black)
                         token_width = self.body_font.size(black.notation or "")[0] + 6
-                        black_x = x + 139
+                        black_x = x + 155
                         tokens.append(
                             _TokenLayout(
                                 node_id=black.id,

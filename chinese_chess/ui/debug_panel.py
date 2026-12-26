@@ -9,14 +9,15 @@ from chinese_chess.match.diagnostics import SearchTrace
 from chinese_chess.core.layout import BLACK, RED
 from ..search import MATE_SCORE
 from .drawing import Drawing
+from .workspace import PANEL_HEIGHT
 
 PANEL_MARGIN = 20
 PANEL_TOP = 0
 DEBUG_PANEL_LEFT = PANEL_MARGIN
 DEBUG_PANEL_TOP = 0
-DEBUG_PANEL_WIDTH = 400
-DEBUG_PANEL_RIGHT = DEBUG_PANEL_LEFT + DEBUG_PANEL_WIDTH
-PANEL_BOTTOM = 676
+PANEL_WIDTH = 432
+DEBUG_PANEL_RIGHT = PANEL_WIDTH
+PANEL_BOTTOM = PANEL_HEIGHT
 PANEL = (216, 210, 200)
 PANEL_ELEVATED = (232, 226, 215)
 PANEL_BORDER = (179, 173, 164)
@@ -31,15 +32,15 @@ HEADER_CENTER = CONTROL_TOP + CONTROL_HEIGHT // 2
 DEPTH_BUTTON_WIDTH = 30
 DEPTH_CONTROL_GAP = 6
 TIME_VALUE_WIDTH = 42
-DEBUG_ITERATION_ROWS = 12
+DEBUG_ITERATION_ROWS = 15
 DEBUG_TABLE_TOP = 181
 DEBUG_ROW_HEIGHT = 26
 DEBUG_NUMBER_FONT_SIZE = 15
 DEBUG_CONTROL_NUMBER_FONT_SIZE = 24
 DEPTH_NUMBER_FONT_SIZE = 18
-DEBUG_SUMMARY_SEPARATOR_Y = 605
-DEBUG_SUMMARY_LABEL_Y = 617
-DEBUG_SUMMARY_TEXT_Y = 641
+DEBUG_SUMMARY_SEPARATOR_Y = 650
+DEBUG_SUMMARY_LABEL_Y = 662
+DEBUG_SUMMARY_TEXT_Y = 686
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,7 @@ class DebugPanel:
 
     def update_drawing(self, drawing: Drawing) -> None:
         self.drawing = drawing
-        self.surface = drawing.new_surface((DEBUG_PANEL_RIGHT, PANEL_BOTTOM))
+        self.surface = drawing.new_surface((PANEL_WIDTH, PANEL_HEIGHT))
         self.title_font = drawing.font(26, bold=True)
         self.small_font = drawing.font(16)
         self.number_font = drawing.tabular_font(DEBUG_NUMBER_FONT_SIZE)
@@ -413,7 +414,7 @@ class DebugPanel:
             ("红方分", 42, 52, True),
             ("本层节点", 100, 108, True),
             ("用时/秒", 224, 55, True),
-            ("本层节点/秒", 284, 92, True),
+            ("本层节点/秒", 284, 112, True),
         )
         table_top = DEBUG_TABLE_TOP
         row_height = DEBUG_ROW_HEIGHT

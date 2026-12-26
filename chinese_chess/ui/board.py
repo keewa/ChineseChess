@@ -17,21 +17,27 @@ from chinese_chess.core.layout import (
     iter_bits,
 )
 from chinese_chess.core.position import Move, Position
-from .drawing import Drawing
+from .drawing import Drawing, ScaledFont
 
-CELL_SIZE = 60
-BOARD_LEFT = 34
-BOARD_TOP = 62
+CELL_SIZE = 64
+BOARD_LEFT = 48
+BOARD_TOP = 96
 BOARD_RIGHT = BOARD_LEFT + (BOARD_WIDTH - 1) * CELL_SIZE
 BOARD_BOTTOM = BOARD_TOP + (BOARD_HEIGHT - 1) * CELL_SIZE
-BOARD_FRAME_MARGIN = 34
+BOARD_FRAME_MARGIN = 48
 BOARD_SURFACE_WIDTH = BOARD_RIGHT - BOARD_LEFT + BOARD_FRAME_MARGIN * 2
-BOARD_SURFACE_HEIGHT = 676
+BOARD_SURFACE_HEIGHT = 768
 FILE_LABEL_FONT_SIZE = 24
-PIECE_RADIUS = 25
+PIECE_RADIUS = 28
 PIECE_SUPERSAMPLE = 4
+PIECE_OUTER_LINE_WIDTH = max(4, round(3.2 * PIECE_SUPERSAMPLE))
+PIECE_INNER_LINE_WIDTH = max(2, round(1.4 * PIECE_SUPERSAMPLE))
 PIECE_SPRITE_PADDING = 4
-SELECTED_PIECE_SCALE = 1.22
+SELECTED_PIECE_SPRITE_PADDING = 12
+PIECE_FONT_SIZE = 32
+SELECTED_PIECE_SCALE = 1.2
+SELECTED_PIECE_FONT_SIZE = round(PIECE_FONT_SIZE * SELECTED_PIECE_SCALE)
+SELECTED_PIECE_LIFT = 8
 CALLOUT_FADE_IN_MS = 130
 CALLOUT_CHECK_FADE_OUT_MS = 400
 CAPTURE_EFFECT_DURATION_MS = 340
@@ -247,9 +253,16 @@ class BoardView:
     def update_drawing(self, drawing: Drawing) -> None:
         self.drawing = drawing
         self.ui_scale = drawing.scale
-        self.river_font = drawing.font(30, bold=True)
+        self.river_font = drawing.font_from_path(BRUSH_FONT_PATH, 40)
         self.file_label_font = drawing.font(FILE_LABEL_FONT_SIZE, bold=True)
-        self.piece_highres_font = drawing.font(32 * PIECE_SUPERSAMPLE, bold=True)
+        self.piece_highres_font = drawing.font(
+            PIECE_FONT_SIZE * PIECE_SUPERSAMPLE,
+            bold=True,
+        )
+        self.selected_piece_highres_font = drawing.font(
+            SELECTED_PIECE_FONT_SIZE * PIECE_SUPERSAMPLE,
+            bold=True,
+        )
         self.callout_surfaces = self._build_callout_surfaces()
         self.piece_sprites = self._build_piece_sprites()
         self.attention_marker = self._build_attention_marker()
@@ -813,7 +826,7 @@ class BoardView:
             )
         )
         for text, center_x in river_labels:
-            spacing = 12
+            spacing = 16
             widths = [self.river_font.size(character)[0] for character in text]
             x = center_x - (sum(widths) + spacing) // 2
             for character, width in zip(text, widths):
@@ -845,7 +858,6 @@ class BoardView:
         if replay_frame is None:
             self._draw_last_move_marker(self.effect_layer)
         self._draw_move_hints(self.effect_layer)
-        self._draw_selection_shadow(self.effect_layer)
         self._draw_capture_ripple(self.effect_layer, animation_ms)
         if attention_marks:
             self._draw_attention_rings(
@@ -897,8 +909,8 @@ class BoardView:
         else:
             top_labels, top_color = black_labels, BLACK_COLOR
             bottom_labels, bottom_color = red_labels, RED_COLOR
-        top_y = BOARD_TOP - 40
-        bottom_y = BOARD_BOTTOM + 48
+        top_y = BOARD_TOP - 56
+        bottom_y = BOARD_BOTTOM + 56
         for col, (top_text, bottom_text) in enumerate(
             zip(top_labels, bottom_labels)
         ):
@@ -1368,21 +1380,6 @@ class BoardView:
                     HINT_DOT_RADIUS,
                 )
 
-    def _draw_selection_shadow(self, layer: pygame.Surface) -> None:
-        if self.selected is None:
-            return
-        center = self._board_center(*self.selected)
-        self._draw_ellipse(
-            layer,
-            (20, 10, 2, 48),
-            pygame.Rect(
-                center[0] - 22,
-                center[1] + 10,
-                44,
-                16,
-            ),
-        )
-
     def _capture_geometry(
         self,
         effect: _CaptureEffect,
@@ -1670,7 +1667,7 @@ class BoardView:
                 piece_type = piece % PIECES_PER_SIDE
                 center = self._board_center(*self.selected)
                 self._draw_piece(
-                    (center[0], center[1] - 7),
+                    (center[0], center[1] - SELECTED_PIECE_LIFT),
                     color,
                     piece_type,
                     selected=True,
@@ -1681,9 +1678,17 @@ class BoardView:
         label: str,
         piece_color: Tuple[int, int, int],
         scale: float,
+        *,
+        highres_font: ScaledFont,
+        elevated: bool,
     ) -> pygame.Surface:
         display_radius = round(PIECE_RADIUS * scale)
-        display_size = (display_radius + PIECE_SPRITE_PADDING) * 2
+        padding = (
+            SELECTED_PIECE_SPRITE_PADDING
+            if elevated
+            else PIECE_SPRITE_PADDING
+        )
+        display_size = (display_radius + padding) * 2
         render_size = display_size * PIECE_SUPERSAMPLE
         render_radius = display_radius * PIECE_SUPERSAMPLE
         center = render_size // 2
@@ -1692,11 +1697,24 @@ class BoardView:
             pygame.SRCALPHA,
         )
 
-        shadow_offset = round(3 * PIECE_SUPERSAMPLE)
+        shadow_x = round(3 * PIECE_SUPERSAMPLE * scale)
+        shadow_y = round(5 * PIECE_SUPERSAMPLE * scale)
+        if elevated:
+            soft_radius = render_radius + round(
+                1.25 * PIECE_SUPERSAMPLE * scale
+            )
+            soft_x = round(4 * PIECE_SUPERSAMPLE * scale)
+            soft_y = round(7 * PIECE_SUPERSAMPLE * scale)
+            self._draw_circle(
+                surface,
+                (69, 44, 24, 48),
+                (center + soft_x, center + soft_y),
+                soft_radius,
+            )
         self._draw_circle(
             surface,
             (69, 44, 24, 105),
-            (center + shadow_offset, center + shadow_offset + 2 * PIECE_SUPERSAMPLE),
+            (center + shadow_x, center + shadow_y),
             render_radius,
         )
         self._draw_circle(
@@ -1710,16 +1728,16 @@ class BoardView:
             piece_color,
             (center, center),
             render_radius,
-            max(4, round(3.2 * PIECE_SUPERSAMPLE)),
+            max(4, round(PIECE_OUTER_LINE_WIDTH * scale)),
         )
         self._draw_circle(
             surface,
             (205, 174, 119),
             (center, center),
             round(render_radius * 0.88),
-            max(2, round(1.4 * PIECE_SUPERSAMPLE)),
+            max(2, round(PIECE_INNER_LINE_WIDTH * scale)),
         )
-        text = self.piece_highres_font.render(label, True, piece_color)
+        text = highres_font.render(label, True, piece_color)
         self._blit_centered(
             surface,
             text,
@@ -1740,11 +1758,15 @@ class BoardView:
                     label,
                     piece_color,
                     1.0,
+                    highres_font=self.piece_highres_font,
+                    elevated=False,
                 )
                 sprites[(color, piece_type, True)] = self._make_piece_sprite(
                     label,
                     piece_color,
                     SELECTED_PIECE_SCALE,
+                    highres_font=self.selected_piece_highres_font,
+                    elevated=True,
                 )
         return sprites
 

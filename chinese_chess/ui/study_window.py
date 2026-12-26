@@ -22,11 +22,28 @@ from .drawing import Drawing
 from .shell import WindowShell
 from .sound import SoundBank
 from .study_panel import PANEL_HEIGHT, PANEL_WIDTH, StudyPanel
+from .workspace import (
+    BOARD_POSITION,
+    BOARD_SURFACE_WIDTH,
+    PANEL_TOP,
+    WINDOW_HEIGHT,
+    WORKSPACE_GAP,
+    WORKSPACE_MARGIN,
+)
 
 
-WINDOW_SIZE = (1200, 700)
-BOARD_POSITION = (16, 12)
-PANEL_POSITION = (BOARD_POSITION[0] + BOARD_SURFACE_WIDTH + 16, 12)
+WINDOW_SIZE = (
+    BOARD_POSITION[0]
+    + BOARD_SURFACE_WIDTH
+    + WORKSPACE_GAP
+    + PANEL_WIDTH
+    + WORKSPACE_MARGIN,
+    WINDOW_HEIGHT,
+)
+PANEL_POSITION = (
+    BOARD_POSITION[0] + BOARD_SURFACE_WIDTH + WORKSPACE_GAP,
+    PANEL_TOP,
+)
 BACKGROUND = (58, 55, 50)
 APP_ICON_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "app-icon.png"
 
