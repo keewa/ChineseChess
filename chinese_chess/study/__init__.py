@@ -2,7 +2,6 @@ from .catalog import StudyCatalog, StudyEntry
 from .game import (
     StudyComment,
     StudyDataError,
-    StudyEdition,
     StudyGame,
     StudyNode,
     load_bundled_study,
@@ -14,7 +13,6 @@ __all__ = [
     "StudyCatalog",
     "StudyComment",
     "StudyDataError",
-    "StudyEdition",
     "StudyEntry",
     "StudyGame",
     "StudyNode",

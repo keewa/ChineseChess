@@ -6,7 +6,7 @@ from typing import Callable, Optional
 from chinese_chess.match.engine_client import EngineClient
 
 
-DEFAULT_ENGINE_DEPTH = 8
+DEFAULT_ENGINE_DEPTH = 14
 MIN_ENGINE_DEPTH = 1
 MAX_ENGINE_DEPTH = 64
 NEXT_MOVE_DELAY = 0.12

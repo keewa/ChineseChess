@@ -21,13 +21,6 @@ class StudyComment:
 
 
 @dataclass(frozen=True)
-class StudyEdition:
-    work: str
-    version: str
-    note: str
-
-
-@dataclass(frozen=True)
 class StudyNode:
     id: str
     parent_id: Optional[str]
@@ -44,9 +37,14 @@ class StudyNode:
 class StudyGame:
     id: str
     title: str
-    edition: StudyEdition
     claimed_result: str
-    result_source: str
+    revised_result: Optional[str]
+    original_author: Optional[str]
+    original_work: Optional[str]
+    alias: Optional[str]
+    publication_era: Optional[str]
+    publication_year: Optional[int]
+    move_source: Optional[str]
     root_id: str
     nodes: Mapping[str, StudyNode]
     node_order: Tuple[str, ...]
@@ -56,6 +54,27 @@ def _required_text(value: object, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise StudyDataError("{} 必须是非空文字".format(field))
     return value.strip()
+
+
+def _optional_text(value: object, field: str) -> Optional[str]:
+    if value is None:
+        return None
+    return _required_text(value, field)
+
+
+def _optional_year(value: object, field: str) -> Optional[int]:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise StudyDataError("{}必须是正整数".format(field))
+    return value
+
+
+def _optional_result(value: object, field: str) -> Optional[str]:
+    result = _optional_text(value, field)
+    if result is not None and result not in ("和", "红胜", "黑胜"):
+        raise StudyDataError("{}只能是和、红胜或黑胜".format(field))
+    return result
 
 
 def _parse_comment(raw: object, node_id: str) -> Optional[StudyComment]:
@@ -101,15 +120,6 @@ def parse_study(raw: object) -> StudyGame:
     result = _required_text(raw.get("claimed_result"), "谱载结论")
     if result not in ("和", "红胜", "黑胜"):
         raise StudyDataError("谱载结论只能是和、红胜或黑胜")
-    result_source = _required_text(raw.get("result_source"), "结论出处")
-    edition_raw = raw.get("edition")
-    if not isinstance(edition_raw, dict):
-        raise StudyDataError("出处和版本格式不正确")
-    edition = StudyEdition(
-        _required_text(edition_raw.get("work"), "谱名"),
-        _required_text(edition_raw.get("version"), "版本"),
-        _required_text(edition_raw.get("note"), "底本说明"),
-    )
     initial_fen = _required_text(raw.get("initial_fen"), "初始局面")
     try:
         root_position = Position.from_fen(initial_fen)
@@ -202,16 +212,27 @@ def parse_study(raw: object) -> StudyGame:
     return StudyGame(
         id=game_id,
         title=title,
-        edition=edition,
         claimed_result=result,
-        result_source=result_source,
+        revised_result=_optional_result(raw.get("revised_result"), "校订结论"),
+        original_author=_optional_text(raw.get("original_author"), "原编著者"),
+        original_work=_optional_text(raw.get("original_work"), "原谱名"),
+        alias=_optional_text(raw.get("alias"), "别名"),
+        publication_era=_optional_text(
+            raw.get("publication_era"),
+            "刊印纪年",
+        ),
+        publication_year=_optional_year(
+            raw.get("publication_year"),
+            "刊印年份",
+        ),
+        move_source=_optional_text(raw.get("move_source"), "着法来源"),
         root_id=root_id,
         nodes=built,
         node_order=tuple(order),
     )
 
 
-def load_bundled_study(game_id: str = "qixing") -> StudyGame:
+def load_bundled_study(game_id: str = "qixingjuhui") -> StudyGame:
     if not game_id or not game_id.replace("_", "").replace("-", "").isalnum():
         raise StudyDataError("排局标识不正确")
     resource = resources.files(__package__).joinpath("data", game_id + ".json")

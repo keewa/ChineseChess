@@ -26,25 +26,25 @@ CURRENT_TOKEN = (218, 191, 157)
 VARIATION_BAND = (237, 228, 212)
 
 TITLE_POS = (20, 14)
-EDITION_POS = (20, 51)
-RESULT_POS = (20, 86)
-CATALOG_BUTTON = pygame.Rect(318, 14, 52, 28)
+META_POS = (20, 52)
+META_WIDTH = 358
+META_LINE_HEIGHT = 18
+META_MAX_LINES = 4
+CATALOG_BUTTON = pygame.Rect(318, 20, 52, 28)
 CATALOG_OVERLAY = pygame.Rect(110, 50, 260, 0)
 CATALOG_HEADER_HEIGHT = 38
 CATALOG_ROW_HEIGHT = 36
 CATALOG_PADDING = 8
 CATALOG_SCRIM_ALPHA = 70
 
-TREE_CARD = pygame.Rect(16, 116, PANEL_WIDTH - 32, 442)
-TREE_VIEW = pygame.Rect(28, 150, PANEL_WIDTH - 64, 396)
+TREE_CARD = pygame.Rect(16, 132, PANEL_WIDTH - 32, 462)
+TREE_VIEW = pygame.Rect(28, 166, PANEL_WIDTH - 64, 416)
 SECTION_HEADER_HEIGHT = 25
 ROW_HEIGHT = 26
 SECTION_GAP = 7
 
-NOTE_BAR = pygame.Rect(20, 566, PANEL_WIDTH - 40, 28)
-NOTE_LABEL_WIDTH = 48
-NOTE_TEXT_LEFT = NOTE_BAR.left + NOTE_LABEL_WIDTH + 8
-NOTE_TEXT_WIDTH = NOTE_BAR.right - NOTE_TEXT_LEFT - 6
+NOTE_LINE = pygame.Rect(20, 112, PANEL_WIDTH - 40, 24)
+NOTE_TEXT_WIDTH = NOTE_LINE.width
 NOTE_OVERLAY = pygame.Rect(34, 360, PANEL_WIDTH - 68, 194)
 NOTE_OVERLAY_VIEW = pygame.Rect(48, 402, PANEL_WIDTH - 96, 138)
 NOTE_LINE_HEIGHT = 24
@@ -52,11 +52,11 @@ NOTE_LINE_HEIGHT = 24
 BUTTON_Y = 604
 BUTTON_HEIGHT = 40
 
-ENGINE_CARD = pygame.Rect(PANEL_WIDTH - 184, 10, 164, 98)
-ENGINE_TOGGLE = pygame.Rect(ENGINE_CARD.right - 62, 17, 50, 26)
-DEPTH_MINUS = pygame.Rect(ENGINE_CARD.right - 110, 46, 28, 26)
-DEPTH_VALUE = pygame.Rect(DEPTH_MINUS.right + 2, 46, 38, 26)
-DEPTH_PLUS = pygame.Rect(DEPTH_VALUE.right + 2, 46, 28, 26)
+ENGINE_CARD = pygame.Rect(PANEL_WIDTH - 184, 20, 164, 98)
+ENGINE_TOGGLE = pygame.Rect(ENGINE_CARD.right - 62, 27, 50, 26)
+DEPTH_MINUS = pygame.Rect(ENGINE_CARD.right - 110, 56, 28, 26)
+DEPTH_VALUE = pygame.Rect(DEPTH_MINUS.right + 2, 56, 38, 26)
+DEPTH_PLUS = pygame.Rect(DEPTH_VALUE.right + 2, 56, 28, 26)
 
 RETURN_BUTTON = pygame.Rect(
     TREE_CARD.right - 102,
@@ -94,11 +94,18 @@ def _wrapped_lines(text: str, font: ScaledFont, width: int) -> List[str]:
     return lines
 
 
+def _ink_bounds(font: ScaledFont, text: str) -> Tuple[float, float]:
+    native = font.render(text, True, (0, 0, 0)).native
+    bounds = native.get_bounding_rect(min_alpha=1)
+    return bounds.top / font.scale, bounds.height / font.scale
+
+
 @dataclass(frozen=True)
 class _Section:
     title: str
     node_ids: Tuple[str, ...]
     is_variation: bool
+    is_red: Optional[bool]
 
 
 @dataclass(frozen=True)
@@ -116,6 +123,8 @@ class _TokenLayout:
     y: int
     width: int
     is_red: bool
+    variation_count: int
+    variation_target: Optional[str]
 
 
 @dataclass(frozen=True)
@@ -124,6 +133,7 @@ class _SectionLayout:
     top: int
     bottom: int
     is_variation: bool
+    is_red: Optional[bool]
     labels: Tuple[_LabelLayout, ...]
     tokens: Tuple[_TokenLayout, ...]
 
@@ -140,6 +150,7 @@ class StudyPanel:
         self.tree_scroll = 0
         self.note_scroll = 0
         self._row_rects: Dict[str, pygame.Rect] = {}
+        self._variation_rects: List[Tuple[pygame.Rect, str]] = []
         self._note_lines: List[str] = []
         self._note_text = ""
         self._note_attribution = ""
@@ -166,12 +177,15 @@ class StudyPanel:
     def update_drawing(self, drawing: Drawing) -> None:
         self.drawing = drawing
         self.ui_scale = drawing.scale
-        self.title_font = drawing.font(29, bold=True)
+        self.title_font = drawing.font(26, bold=True)
         self.heading_font = drawing.font(15, bold=True)
         self.body_font = drawing.font(16)
         self.label_font = drawing.font(14)
+        self.marker_font = drawing.font(12, bold=True)
         self.small_font = drawing.font(14)
-        self.result_font = drawing.font(18, bold=True)
+        self.key_label_font = drawing.font(12)
+        self.meta_font = drawing.font(12)
+        self.result_font = drawing.font(20, bold=True)
         self.button_font = drawing.font(15, bold=True)
         self.depth_number_font = drawing.tabular_font(18)
         self.surface = drawing.new_surface((PANEL_WIDTH, PANEL_HEIGHT))
@@ -206,47 +220,60 @@ class StudyPanel:
             current_id = children[0]
 
     def _sections(self, game: StudyGame) -> List[_Section]:
-        first_line, first_branches = self._trace_line(game, game.root_id)
+        mainline: List[str] = []
+        current_id = game.root_id
+        while True:
+            mainline.append(current_id)
+            children = game.nodes[current_id].child_ids
+            if not children:
+                break
+            current_id = children[0]
         sections = [
             _Section(
-                title="共同着法" if first_branches else "主变",
-                node_ids=tuple(first_line),
+                title="主变",
+                node_ids=tuple(mainline),
                 is_variation=False,
+                is_red=None,
             )
         ]
-        variation_index = 0
 
-        def add_children(
-            children: Sequence[str],
-            in_variation: bool,
-        ) -> None:
-            nonlocal variation_index
-            for index, child_id in enumerate(children):
-                line, next_children = self._trace_line(game, child_id)
-                is_variation = in_variation or index > 0
-                if index == 0:
-                    title = "续着" if in_variation else "主变"
-                else:
-                    title = "变着 " + chr(ord("A") + variation_index)
-                    variation_index += 1
-                sections.append(
-                    _Section(
-                        title=title,
-                        node_ids=tuple(line),
-                        is_variation=is_variation,
+        def add_branches(node_ids: Sequence[str], prefix: str = "") -> None:
+            for node_id in node_ids:
+                children = game.nodes[node_id].child_ids
+                if len(children) < 2:
+                    continue
+                main_child = game.nodes[children[0]]
+                anchor = (main_child.depth + 1) // 2
+                side = "红" if main_child.depth % 2 else "黑"
+                for index, child_id in enumerate(children[1:], start=1):
+                    local = "{}{}变{}".format(side, anchor, index)
+                    title = "{}·{}".format(prefix, local) if prefix else local
+                    line, _ = self._trace_line(game, child_id)
+                    sections.append(
+                        _Section(
+                            title=title,
+                            node_ids=tuple(line),
+                            is_variation=True,
+                            is_red=side == "红",
+                        )
                     )
-                )
-                if next_children:
-                    add_children(next_children, is_variation)
+                    add_branches(line, title)
 
-        if first_branches:
-            add_children(first_branches, False)
+        add_branches(mainline)
         return sections
 
     def _layout(
         self,
         game: StudyGame,
     ) -> Tuple[List[_SectionLayout], Dict[str, pygame.Rect]]:
+        def branch_info(node: StudyNode) -> Tuple[int, Optional[str]]:
+            if node.parent_id is None:
+                return 0, None
+            children = game.nodes[node.parent_id].child_ids
+            if len(children) < 2 or children[0] != node.id:
+                return 0, None
+            return len(children) - 1, children[1]
+
         sections: List[_SectionLayout] = []
         offsets: Dict[str, pygame.Rect] = {}
         cursor = 0
@@ -276,47 +303,58 @@ class StudyPanel:
                 color = node.move.piece // 7
                 by_round[round_number][color] = node
             for index in range(0, len(rounds), 2):
-                for column, round_number in enumerate(rounds[index:index + 2]):
+                row_rounds = rounds[index:index + 2]
+                for column, round_number in enumerate(row_rounds):
                     x = column * (column_width + 8)
                     y = cursor
                     labels.append(_LabelLayout("{}.".format(round_number), x, y))
                     round_nodes = by_round[round_number]
                     red = round_nodes.get(RED)
                     black = round_nodes.get(BLACK)
+                    red_x = x + 24
                     if red is None:
-                        labels.append(_LabelLayout("…", x + 34, y))
+                        labels.append(_LabelLayout("…", red_x, y))
                     else:
+                        variation_count, variation_target = branch_info(red)
+                        token_width = self.body_font.size(red.notation or "")[0] + 6
                         tokens.append(
                             _TokenLayout(
                                 node_id=red.id,
                                 text=red.notation or "",
-                                x=x + 32,
+                                x=red_x,
                                 y=y,
-                                width=72,
+                                width=token_width,
                                 is_red=True,
+                                variation_count=variation_count,
+                                variation_target=variation_target,
                             )
                         )
                         offsets[red.id] = pygame.Rect(
-                            x + 32,
+                            red_x,
                             y,
-                            72,
+                            token_width,
                             ROW_HEIGHT,
                         )
                     if black is not None:
+                        variation_count, variation_target = branch_info(black)
+                        token_width = self.body_font.size(black.notation or "")[0] + 6
+                        black_x = x + 139
                         tokens.append(
                             _TokenLayout(
                                 node_id=black.id,
                                 text=black.notation or "",
-                                x=x + 132,
+                                x=black_x,
                                 y=y,
-                                width=72,
+                                width=token_width,
                                 is_red=False,
+                                variation_count=variation_count,
+                                variation_target=variation_target,
                             )
                         )
                         offsets[black.id] = pygame.Rect(
-                            x + 132,
+                            black_x,
                             y,
-                            72,
+                            token_width,
                             ROW_HEIGHT,
                         )
                 cursor += ROW_HEIGHT
@@ -328,6 +366,7 @@ class StudyPanel:
                     top=top,
                     bottom=bottom,
                     is_variation=section.is_variation,
+                    is_red=section.is_red,
                     labels=tuple(labels),
                     tokens=tuple(tokens),
                 )
@@ -341,14 +380,66 @@ class StudyPanel:
         engine: StudyEngineStatus,
     ) -> None:
         game = state.game
-        title_width = CATALOG_BUTTON.left - TITLE_POS[0] - 8
+        conclusions = [("谱载", game.claimed_result)]
+        if game.revised_result:
+            conclusions.append(("校订", game.revised_result))
+        block_widths = [
+            (self.key_label_font.size(label)[0] + 4 if label else 0)
+            + self.result_font.size(value)[0]
+            for label, value in conclusions
+        ]
+        conclusion_width = sum(block_widths) + 10 * (len(block_widths) - 1)
+        available_width = CATALOG_BUTTON.left - TITLE_POS[0] - 8
+        title_width = (
+            available_width
+            - conclusion_width
+            - 8
+        )
+        title = _fit_text(game.title, self.title_font, title_width)
         self._text(
             surface,
-            _fit_text(game.title, self.title_font, title_width),
+            title,
             self.title_font,
             TEXT,
             TITLE_POS,
         )
+        title_ink_top, title_ink_height = _ink_bounds(self.title_font, title)
+        title_bottom = TITLE_POS[1] + title_ink_top + title_ink_height
+        cursor_x = TITLE_POS[0] + self.title_font.size(title)[0] + 10
+        for index, (label, value) in enumerate(conclusions):
+            label_width = 0
+            if label:
+                label_width, _ = self.key_label_font.size(label)
+                label_ink_top, label_ink_height = _ink_bounds(
+                    self.key_label_font,
+                    label,
+                )
+                self._text(
+                    surface,
+                    label,
+                    self.key_label_font,
+                    MUTED,
+                    (
+                        cursor_x,
+                        round(title_bottom - label_ink_top - label_ink_height),
+                    ),
+                )
+            value_ink_top, value_ink_height = _ink_bounds(
+                self.result_font,
+                value,
+            )
+            self._text(
+                surface,
+                value,
+                self.result_font,
+                ACCENT,
+                (
+                    cursor_x + label_width + (4 if label else 0),
+                    round(title_bottom - value_ink_top - value_ink_height),
+                ),
+            )
+            if index + 1 < len(conclusions):
+                cursor_x += block_widths[index] + 10
         draw_button(
             self.drawing,
             surface,
@@ -357,25 +448,59 @@ class StudyPanel:
             self.small_font,
             selected=self._catalog_open,
         )
-        edition = "{} · {}".format(game.edition.work, game.edition.version)
-        self._text(
-            surface,
-            _fit_text(edition, self.small_font, 520),
-            self.small_font,
-            MUTED,
-            EDITION_POS,
-        )
-        result = "谱载结论：{}（{}）".format(
-            game.claimed_result,
-            game.result_source,
-        )
-        self._text(
-            surface,
-            _fit_text(result, self.result_font, 520),
-            self.result_font,
-            ACCENT,
-            RESULT_POS,
-        )
+        primary_parts = []
+        if game.original_author:
+            primary_parts.append(game.original_author)
+        work = game.original_work
+        if work and not (work.startswith("《") and work.endswith("》")):
+            work = "《{}》".format(work)
+        if work:
+            primary_parts.append(work)
+        date = game.publication_era
+        if game.publication_year is not None:
+            date = "{}（{}）".format(date or "", game.publication_year).strip()
+        if date:
+            primary_parts.append(date)
+        meta_lines: List[str] = []
+        if primary_parts:
+            meta_lines.append(
+                _fit_text(
+                    "·".join(primary_parts),
+                    self.meta_font,
+                    META_WIDTH,
+                )
+            )
+        if game.alias:
+            meta_lines.append(
+                _fit_text(
+                    "别名：" + game.alias,
+                    self.meta_font,
+                    META_WIDTH,
+                )
+            )
+        if game.move_source:
+            source_lines = _wrapped_lines(
+                "着法来源：" + game.move_source,
+                self.meta_font,
+                META_WIDTH,
+            )
+            if len(source_lines) > 2:
+                source_lines = source_lines[:1] + [
+                    _fit_text(
+                        "".join(source_lines[1:]),
+                        self.meta_font,
+                        META_WIDTH,
+                    )
+                ]
+            meta_lines.extend(source_lines[:2])
+        for index, line in enumerate(meta_lines[:META_MAX_LINES]):
+            self._text(
+                surface,
+                line,
+                self.meta_font,
+                MUTED,
+                (META_POS[0], META_POS[1] + index * META_LINE_HEIGHT),
+            )
         self._draw_engine_controls(surface, engine)
 
     def _draw_engine_controls(
@@ -577,6 +702,7 @@ class StudyPanel:
         )
 
         self._row_rects.clear()
+        self._variation_rects.clear()
         previous_clip = surface.get_clip()
         surface.set_clip(self.drawing.rect_px(TREE_VIEW))
         for section in sections:
@@ -598,7 +724,13 @@ class StudyPanel:
                 )
             self.drawing.rect(
                 surface,
-                ACCENT if section.is_variation else (157, 132, 102),
+                (
+                    ACCENT
+                    if section.is_red
+                    else TEXT
+                    if section.is_variation
+                    else (157, 132, 102)
+                ),
                 pygame.Rect(TREE_VIEW.left, section_top + 2, 3, 20),
                 border_radius=1,
             )
@@ -606,7 +738,13 @@ class StudyPanel:
                 surface,
                 section.title,
                 self.heading_font,
-                ACCENT if section.is_variation else MUTED,
+                (
+                    ACCENT
+                    if section.is_red
+                    else TEXT
+                    if section.is_variation
+                    else MUTED
+                ),
                 (TREE_VIEW.left + 10, section_top + 1),
             )
             for label in section.labels:
@@ -655,6 +793,27 @@ class StudyPanel:
                     color,
                     (rect.left + 3, top + 1),
                 )
+                if token.variation_count and token.variation_target:
+                    marker = "共{}变".format(token.variation_count)
+                    marker_width = self.marker_font.size(marker)[0]
+                    marker_rect = pygame.Rect(
+                        rect.right + 1,
+                        top,
+                        marker_width,
+                        ROW_HEIGHT,
+                    )
+                    visible_rect = marker_rect.clip(TREE_VIEW)
+                    if visible_rect.width and visible_rect.height:
+                        self._variation_rects.append(
+                            (visible_rect, token.variation_target)
+                        )
+                    self._text(
+                        surface,
+                        marker,
+                        self.marker_font,
+                        ACCENT if token.is_red else TEXT,
+                        (marker_rect.left, top + 3),
+                    )
 
         root_rect = offsets.get(game.root_id)
         if root_rect is not None:
@@ -720,27 +879,11 @@ class StudyPanel:
                 border_radius=2,
             )
 
-    def _draw_note_bar(
+    def _draw_note_line(
         self,
         surface: pygame.Surface,
         state: StudyState,
     ) -> None:
-        self.drawing.rect(surface, CARD, NOTE_BAR, border_radius=7)
-        self.drawing.rect(surface, CARD_BORDER, NOTE_BAR, 1, border_radius=7)
-        self._text(
-            surface,
-            "评注",
-            self.heading_font,
-            ACCENT,
-            (NOTE_BAR.left + 9, NOTE_BAR.top + 4),
-        )
-        self.drawing.line(
-            surface,
-            CARD_BORDER,
-            (NOTE_BAR.left + NOTE_LABEL_WIDTH, NOTE_BAR.top + 5),
-            (NOTE_BAR.left + NOTE_LABEL_WIDTH, NOTE_BAR.bottom - 5),
-            1,
-        )
         comment = (
             None
             if state.is_deviated
@@ -781,7 +924,7 @@ class StudyPanel:
                 _fit_text(display, self.small_font, NOTE_TEXT_WIDTH),
                 self.small_font,
                 TEXT,
-                (NOTE_TEXT_LEFT, NOTE_BAR.top + 5),
+                (NOTE_LINE.left, NOTE_LINE.top + 3),
             )
 
     def _draw_note_overlay(self, surface: pygame.Surface) -> None:
@@ -789,9 +932,7 @@ class StudyPanel:
             return
         self.drawing.rect(surface, (247, 243, 234), NOTE_OVERLAY, border_radius=10)
         self.drawing.rect(surface, ACCENT, NOTE_OVERLAY, 1, border_radius=10)
-        heading = "评注"
-        if self._note_attribution:
-            heading += " · " + self._note_attribution
+        heading = self._note_attribution or "说明"
         self._text(
             surface,
             heading,
@@ -932,7 +1073,6 @@ class StudyPanel:
         self.surface.fill(BACKGROUND)
         self._draw_header(self.surface, state, engine)
         self._draw_tree(self.surface, state)
-        self._draw_note_bar(self.surface, state)
         self._draw_buttons(self.surface, state, engine)
         self._draw_note_overlay(self.surface)
         self._draw_catalog(self.surface, state)
@@ -977,7 +1117,7 @@ class StudyPanel:
         if self._buttons["engine"].collidepoint(x, y):
             return ("engine",)
         if (
-            NOTE_BAR.collidepoint(x, y)
+            NOTE_LINE.collidepoint(x, y)
             and self._note_overflow
             and self._note_text
         ):
@@ -986,6 +1126,9 @@ class StudyPanel:
             return ("follow",)
         if not TREE_VIEW.collidepoint(x, y):
             return None
+        for rect, target_id in self._variation_rects:
+            if rect.collidepoint(x, y):
+                return ("select", target_id)
         for node_id, rect in self._row_rects.items():
             if rect.collidepoint(x, y):
                 return ("select", node_id)
