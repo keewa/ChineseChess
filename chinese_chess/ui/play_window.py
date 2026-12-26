@@ -467,7 +467,7 @@ class ChessApp:
         base_position: Position,
         forward: bool,
     ) -> None:
-        self.board.replay(
+        self.board.enqueue_replay(
             steps,
             base_position,
             forward,
@@ -496,7 +496,9 @@ class ChessApp:
 
     def blocks_new_selection(self) -> bool:
         motion = self.board.replay_motion
-        return motion is not None and not motion.appendable
+        return self.board.has_queued_motion or (
+            motion is not None and not motion.appendable
+        )
 
     def play_sound(self, kind: str) -> None:
         self.sound.play(kind)

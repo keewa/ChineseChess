@@ -7,7 +7,7 @@ import pygame
 
 from chinese_chess.core.layout import BOARD_WIDTH
 from chinese_chess.core.layout import parse_square
-from chinese_chess.core.position import Move
+from chinese_chess.core.position import Move, Position
 from chinese_chess.study import StudyCatalog, StudyGame, StudySession
 from chinese_chess.study.engine import StudyEngine
 
@@ -81,6 +81,19 @@ class StudyApp:
     ) -> Tuple[int, int]:
         return self.drawing.point_logical(physical)
 
+    def _animate_move(
+        self,
+        move: Move,
+        base_position: Position,
+        forward: bool,
+    ) -> None:
+        self.board.enqueue_move(
+            move,
+            base_position,
+            forward,
+            int(self.shell.current_time() * 1000),
+        )
+
     def _apply(self, action: Tuple[str, ...]) -> None:
         kind = action[0]
         changed = False
@@ -128,20 +141,38 @@ class StudyApp:
         elif kind == "select" and len(action) == 2:
             changed = self.session.select(action[1])
         elif kind == "previous":
+            before = self.session.state()
             changed = self.session.previous()
+            if changed:
+                assert before.last_move is not None
+                after = self.session.state()
+                self._animate_move(
+                    before.last_move,
+                    after.position,
+                    False,
+                )
+                animated_transition = True
         elif kind == "next":
+            before = self.session.state()
             changed = self.session.next()
+            if changed:
+                after = self.session.state()
+                assert after.last_move is not None
+                self._animate_move(
+                    after.last_move,
+                    before.position,
+                    True,
+                )
+                animated_transition = True
         elif kind == "undo":
             before = self.session.state()
             changed = self.session.undo_free()
             if changed:
                 assert before.last_move is not None
                 after = self.session.state()
-                self.board.replay(
-                    (_MoveStep(before.last_move, None),),
+                self._animate_move(
+                    before.last_move,
                     after.position,
-                    False,
-                    int(self.shell.current_time() * 1000),
                     False,
                 )
                 animated_transition = True
@@ -151,12 +182,10 @@ class StudyApp:
             if changed:
                 after = self.session.state()
                 assert after.last_move is not None
-                self.board.replay(
-                    (_MoveStep(after.last_move, None),),
+                self._animate_move(
+                    after.last_move,
                     before.position,
                     True,
-                    int(self.shell.current_time() * 1000),
-                    False,
                 )
                 animated_transition = True
         elif kind == "return":
@@ -265,15 +294,9 @@ class StudyApp:
             elif event.key == pygame.K_r:
                 self._apply(("reset",))
             elif event.key == pygame.K_LEFT:
-                self.engine.interrupt(clear_score=True)
-                self.session.previous()
-                self._clear_selection()
-                self.board.reset()
+                self._apply(("previous",))
             elif event.key in (pygame.K_RIGHT, pygame.K_SPACE):
-                self.engine.interrupt(clear_score=True)
-                self.session.next()
-                self._clear_selection()
-                self.board.reset()
+                self._apply(("next",))
             elif event.key == pygame.K_PAGEUP:
                 self.panel.scroll_page(-1)
             elif event.key == pygame.K_PAGEDOWN:

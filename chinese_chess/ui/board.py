@@ -125,6 +125,13 @@ class _ReplayMotion(NamedTuple):
     appendable: bool
 
 
+class _QueuedReplay(NamedTuple):
+    steps: Tuple[_MoveStep, ...]
+    base_position: Position
+    forward: bool
+    game_over: bool
+
+
 class _AttentionMark(NamedTuple):
     square: int
     piece: int
@@ -232,6 +239,7 @@ class BoardView:
         self.landing_effects: List[_LandingEffect] = []
         self.scheduled_sounds: List[_ScheduledSound] = []
         self.replay_motion: Optional[_ReplayMotion] = None
+        self._queued_replays: List[_QueuedReplay] = []
         self.attention_marks: Dict[int, _AttentionMark] = {}
         self.picture: Optional[BoardPicture] = None
         self.update_drawing(drawing)
@@ -256,6 +264,10 @@ class BoardView:
     @property
     def screen(self) -> pygame.Surface:
         return self.surface
+
+    @property
+    def has_queued_motion(self) -> bool:
+        return bool(self._queued_replays)
 
     @property
     def position(self) -> Position:
@@ -626,11 +638,13 @@ class BoardView:
         self._schedule_sound(kind, play_at_ms)
 
     def clear_motion(self) -> None:
+        self._queued_replays.clear()
         self._clear_replay_motion()
         self._clear_capture_effects()
         self._clear_landing_effects()
 
     def clear_replay_motion(self) -> None:
+        self._queued_replays.clear()
         self._clear_replay_motion()
 
     def clear_attention(self) -> None:
@@ -644,12 +658,57 @@ class BoardView:
         started_ms: int,
         game_over: bool,
     ) -> None:
+        self._queued_replays.clear()
         self._start_replay_motion(
             steps,
             base_position,
             forward,
             started_ms,
             game_over,
+        )
+
+    def enqueue_replay(
+        self,
+        steps: Sequence[_MoveStep],
+        base_position: Position,
+        forward: bool,
+        started_ms: int,
+        game_over: bool = False,
+    ) -> None:
+        self._queued_replays.append(
+            _QueuedReplay(
+                tuple(steps),
+                base_position,
+                forward,
+                game_over,
+            )
+        )
+        self._start_next_queued_replay(started_ms)
+
+    def enqueue_move(
+        self,
+        move: Move,
+        base_position: Position,
+        forward: bool,
+        started_ms: int,
+    ) -> None:
+        self.enqueue_replay(
+            (_MoveStep(move, None),),
+            base_position,
+            forward,
+            started_ms,
+        )
+
+    def _start_next_queued_replay(self, now_ms: int) -> None:
+        if self.replay_motion is not None or not self._queued_replays:
+            return
+        queued = self._queued_replays.pop(0)
+        self._start_replay_motion(
+            queued.steps,
+            queued.base_position,
+            queued.forward,
+            now_ms,
+            queued.game_over,
         )
 
     def append_live_move(
@@ -659,6 +718,7 @@ class BoardView:
         before_position: Position,
         now_ms: int,
     ) -> None:
+        self._queued_replays.clear()
         self._enqueue_live_move(
             move,
             captured_piece,
@@ -673,6 +733,7 @@ class BoardView:
         return motion.started_ms + motion.movement_ms
 
     def reset(self) -> None:
+        self._queued_replays.clear()
         self.clear_callout()
         self.clear_motion()
         self.clear_attention()
@@ -1705,4 +1766,6 @@ class BoardView:
         assert self.picture is not None
         self.surface.fill(WOOD)
         self._draw_board(now_ms)
-        return self.take_due_sounds(now_ms)
+        sounds = self.take_due_sounds(now_ms)
+        self._start_next_queued_replay(now_ms)
+        return sounds
