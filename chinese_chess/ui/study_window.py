@@ -8,7 +8,7 @@ import pygame
 from chinese_chess.core.layout import BOARD_WIDTH
 from chinese_chess.core.layout import parse_square
 from chinese_chess.core.position import Move
-from chinese_chess.study import StudyGame, StudySession, load_bundled_study
+from chinese_chess.study import StudyCatalog, StudyGame, StudySession
 from chinese_chess.study.engine import StudyEngine
 
 from .board import (
@@ -39,8 +39,14 @@ class StudyApp:
         *,
         show_window: bool = True,
         game: Optional[StudyGame] = None,
+        catalog: Optional[StudyCatalog] = None,
     ) -> None:
-        self.session = StudySession(game or load_bundled_study())
+        self.catalog = catalog or StudyCatalog.bundled()
+        if game is None:
+            if not self.catalog.entries:
+                raise ValueError("没有可显示的排局")
+            game = self.catalog.load(self.catalog.entries[0].id)
+        self.session = StudySession(game)
         self.shell = WindowShell(
             WINDOW_SIZE,
             icon_path=APP_ICON_PATH,
@@ -50,7 +56,7 @@ class StudyApp:
         )
         self.drawing: Drawing = self.shell.drawing
         self.board = BoardView(self.drawing)
-        self.panel = StudyPanel(self.drawing)
+        self.panel = StudyPanel(self.drawing, self.catalog.entries)
         self.sound = SoundBank()
         self.engine = StudyEngine()
         self.selected_square: Optional[int] = None
@@ -79,6 +85,8 @@ class StudyApp:
         kind = action[0]
         changed = False
         animated_transition = False
+        if kind != "study":
+            self.panel.clear_notice()
         if kind == "continuous":
             self._clear_selection()
             self.engine.toggle_continuous(
@@ -104,7 +112,20 @@ class StudyApp:
             return
         if kind not in ("note", "follow"):
             self.engine.interrupt(clear_score=True)
-        if kind == "select" and len(action) == 2:
+        if kind == "study" and len(action) == 2:
+            self.panel.close_catalog()
+            if action[1] == self.session.game.id:
+                self.panel.clear_notice()
+                return
+            try:
+                game = self.catalog.load(action[1])
+            except Exception:
+                self.panel.set_notice("无法载入所选排局，仍保留当前棋局")
+                return
+            self.session = StudySession(game)
+            self.panel.reset_for_study()
+            changed = True
+        elif kind == "select" and len(action) == 2:
             changed = self.session.select(action[1])
         elif kind == "previous":
             changed = self.session.previous()
@@ -218,6 +239,21 @@ class StudyApp:
 
     def handle_event(self, event: pygame.event.Event) -> None:
         if event.type == pygame.KEYDOWN:
+            if self.panel.catalog_open:
+                if event.key in (pygame.K_ESCAPE, pygame.K_TAB):
+                    self.panel.close_catalog()
+                elif event.key == pygame.K_UP:
+                    self.panel.move_catalog(-1)
+                elif event.key == pygame.K_DOWN:
+                    self.panel.move_catalog(1)
+                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    action = self.panel.choose_catalog()
+                    if action is not None:
+                        self._apply(action)
+                return
+            if event.key == pygame.K_TAB:
+                self.panel.toggle_catalog(self.session.game.id)
+                return
             if event.key == pygame.K_ESCAPE:
                 self.panel.close_note()
             elif event.key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
@@ -251,8 +287,24 @@ class StudyApp:
             x, y = self._logical_point(event.pos)
             panel_x = x - PANEL_POSITION[0]
             panel_y = y - PANEL_POSITION[1]
+            if self.panel.catalog_open:
+                if 0 <= panel_x < PANEL_WIDTH and 0 <= panel_y < PANEL_HEIGHT:
+                    action = self.panel.click(
+                        panel_x,
+                        panel_y,
+                        self.session.game.id,
+                    )
+                    if action is not None:
+                        self._apply(action)
+                else:
+                    self.panel.close_catalog()
+                return
             if 0 <= panel_x < PANEL_WIDTH and 0 <= panel_y < PANEL_HEIGHT:
-                action = self.panel.click(panel_x, panel_y)
+                action = self.panel.click(
+                    panel_x,
+                    panel_y,
+                    self.session.game.id,
+                )
                 if action is not None:
                     self._apply(action)
             else:
@@ -264,6 +316,8 @@ class StudyApp:
                     self._handle_board_click(*square)
             return
         if event.type == pygame.MOUSEWHEEL:
+            if self.panel.catalog_open:
+                return
             x, y = self._logical_point(pygame.mouse.get_pos())
             panel_x = x - PANEL_POSITION[0]
             panel_y = y - PANEL_POSITION[1]

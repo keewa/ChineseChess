@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pygame
 
 from chinese_chess.core.layout import BLACK, RED
-from chinese_chess.study import StudyGame, StudyNode, StudyState
+from chinese_chess.study import StudyEntry, StudyGame, StudyNode, StudyState
 from chinese_chess.study.engine import StudyEngineStatus
 
 from .controls import draw_button, draw_value_box
@@ -28,6 +28,12 @@ VARIATION_BAND = (237, 228, 212)
 TITLE_POS = (20, 14)
 EDITION_POS = (20, 51)
 RESULT_POS = (20, 86)
+CATALOG_BUTTON = pygame.Rect(318, 14, 52, 28)
+CATALOG_OVERLAY = pygame.Rect(110, 50, 260, 0)
+CATALOG_HEADER_HEIGHT = 38
+CATALOG_ROW_HEIGHT = 36
+CATALOG_PADDING = 8
+CATALOG_SCRIM_ALPHA = 70
 
 TREE_CARD = pygame.Rect(16, 116, PANEL_WIDTH - 32, 442)
 TREE_VIEW = pygame.Rect(28, 150, PANEL_WIDTH - 64, 396)
@@ -125,7 +131,12 @@ class _SectionLayout:
 class StudyPanel:
     """Compact study scoresheet with clickable moves and clearly grouped lines."""
 
-    def __init__(self, drawing: Drawing) -> None:
+    def __init__(
+        self,
+        drawing: Drawing,
+        studies: Sequence[StudyEntry],
+    ) -> None:
+        self._studies = tuple(studies)
         self.tree_scroll = 0
         self.note_scroll = 0
         self._row_rects: Dict[str, pygame.Rect] = {}
@@ -138,6 +149,9 @@ class StudyPanel:
         self._last_comment: Optional[Tuple[str, str]] = None
         self._follow_requested = True
         self._return_button_visible = False
+        self._catalog_open = False
+        self._catalog_index = 0
+        self._notice = ""
         self._buttons: Dict[str, pygame.Rect] = {
             "previous": pygame.Rect(18, BUTTON_Y, 66, BUTTON_HEIGHT),
             "next": pygame.Rect(90, BUTTON_Y, 66, BUTTON_HEIGHT),
@@ -161,6 +175,11 @@ class StudyPanel:
         self.button_font = drawing.font(15, bold=True)
         self.depth_number_font = drawing.tabular_font(18)
         self.surface = drawing.new_surface((PANEL_WIDTH, PANEL_HEIGHT))
+        self._catalog_scrim = drawing.new_surface(
+            (PANEL_WIDTH, PANEL_HEIGHT),
+            pygame.SRCALPHA,
+        )
+        self._catalog_scrim.fill((0, 0, 0, CATALOG_SCRIM_ALPHA))
 
     def _text(
         self,
@@ -322,7 +341,22 @@ class StudyPanel:
         engine: StudyEngineStatus,
     ) -> None:
         game = state.game
-        self._text(surface, game.title, self.title_font, TEXT, TITLE_POS)
+        title_width = CATALOG_BUTTON.left - TITLE_POS[0] - 8
+        self._text(
+            surface,
+            _fit_text(game.title, self.title_font, title_width),
+            self.title_font,
+            TEXT,
+            TITLE_POS,
+        )
+        draw_button(
+            self.drawing,
+            surface,
+            CATALOG_BUTTON,
+            "选局",
+            self.small_font,
+            selected=self._catalog_open,
+        )
         edition = "{} · {}".format(game.edition.work, game.edition.version)
         self._text(
             surface,
@@ -498,7 +532,15 @@ class StudyPanel:
             TEXT,
             (TREE_CARD.left + 14, TREE_CARD.top + 11),
         )
-        if state.is_deviated:
+        if self._notice:
+            self._text(
+                surface,
+                _fit_text(self._notice, self.small_font, 380),
+                self.small_font,
+                ACCENT,
+                (TREE_CARD.left + 60, TREE_CARD.top + 12),
+            )
+        elif state.is_deviated:
             status = "偏离谱着 · 自由着法 {} 步".format(
                 state.free_move_count
             )
@@ -811,6 +853,77 @@ class StudyPanel:
                 enabled=enabled,
             )
 
+    def _catalog_rect(self) -> pygame.Rect:
+        height = (
+            CATALOG_HEADER_HEIGHT
+            + len(self._studies) * CATALOG_ROW_HEIGHT
+            + CATALOG_PADDING
+        )
+        return pygame.Rect(
+            CATALOG_OVERLAY.left,
+            CATALOG_OVERLAY.top,
+            CATALOG_OVERLAY.width,
+            height,
+        )
+
+    def _catalog_row(self, index: int) -> pygame.Rect:
+        overlay = self._catalog_rect()
+        return pygame.Rect(
+            overlay.left + CATALOG_PADDING,
+            overlay.top + CATALOG_HEADER_HEIGHT + index * CATALOG_ROW_HEIGHT,
+            overlay.width - CATALOG_PADDING * 2,
+            CATALOG_ROW_HEIGHT - 4,
+        )
+
+    def _draw_catalog(
+        self,
+        surface: pygame.Surface,
+        state: StudyState,
+    ) -> None:
+        if not self._catalog_open:
+            return
+        self.drawing.blit(surface, self._catalog_scrim, (0, 0))
+        overlay = self._catalog_rect()
+        self.drawing.rect(
+            surface,
+            (205, 197, 181),
+            overlay.move(3, 4),
+            border_radius=10,
+        )
+        self.drawing.rect(surface, CARD, overlay, border_radius=10)
+        self.drawing.rect(surface, CARD_BORDER, overlay, 1, border_radius=10)
+        self._text(
+            surface,
+            "选择排局",
+            self.heading_font,
+            MUTED,
+            (overlay.left + 14, overlay.top + 10),
+        )
+        for index, entry in enumerate(self._studies):
+            row = self._catalog_row(index)
+            current = entry.id == state.game.id
+            if index == self._catalog_index:
+                self.drawing.rect(
+                    surface,
+                    CURRENT_TOKEN,
+                    row,
+                    border_radius=6,
+                )
+            elif current:
+                self.drawing.rect(
+                    surface,
+                    VARIATION_BAND,
+                    row,
+                    border_radius=6,
+                )
+            self._text(
+                surface,
+                _fit_text(entry.title, self.body_font, row.width - 20),
+                self.body_font,
+                ACCENT if current else TEXT,
+                (row.left + 10, row.top + 3),
+            )
+
     def draw(
         self,
         state: StudyState,
@@ -822,10 +935,26 @@ class StudyPanel:
         self._draw_note_bar(self.surface, state)
         self._draw_buttons(self.surface, state, engine)
         self._draw_note_overlay(self.surface)
+        self._draw_catalog(self.surface, state)
 
-    def click(self, x: int, y: int) -> Optional[Tuple[str, ...]]:
+    def click(
+        self,
+        x: int,
+        y: int,
+        current_study_id: str = "",
+    ) -> Optional[Tuple[str, ...]]:
+        if self._catalog_open:
+            for index, entry in enumerate(self._studies):
+                if self._catalog_row(index).collidepoint(x, y):
+                    self._catalog_open = False
+                    return ("study", entry.id)
+            self._catalog_open = False
+            return None
         if self._note_open:
             self._note_open = False
+            return None
+        if CATALOG_BUTTON.collidepoint(x, y):
+            self.toggle_catalog(current_study_id)
             return None
         if ENGINE_TOGGLE.collidepoint(x, y):
             return ("continuous",)
@@ -895,3 +1024,55 @@ class StudyPanel:
 
     def close_note(self) -> None:
         self._note_open = False
+
+    @property
+    def catalog_open(self) -> bool:
+        return self._catalog_open
+
+    def toggle_catalog(self, current_study_id: str) -> None:
+        if self._catalog_open:
+            self._catalog_open = False
+            return
+        self._note_open = False
+        self._catalog_open = True
+        self._catalog_index = next(
+            (
+                index
+                for index, entry in enumerate(self._studies)
+                if entry.id == current_study_id
+            ),
+            0,
+        )
+
+    def move_catalog(self, delta: int) -> None:
+        if not self._studies:
+            return
+        self._catalog_index = (
+            self._catalog_index + delta
+        ) % len(self._studies)
+
+    def choose_catalog(self) -> Optional[Tuple[str, str]]:
+        if not self._catalog_open or not self._studies:
+            return None
+        entry = self._studies[self._catalog_index]
+        self._catalog_open = False
+        return ("study", entry.id)
+
+    def close_catalog(self) -> None:
+        self._catalog_open = False
+
+    def set_notice(self, message: str) -> None:
+        self._notice = message
+
+    def clear_notice(self) -> None:
+        self._notice = ""
+
+    def reset_for_study(self) -> None:
+        self.tree_scroll = 0
+        self.note_scroll = 0
+        self._last_current = None
+        self._last_comment = None
+        self._follow_requested = True
+        self._note_open = False
+        self._catalog_open = False
+        self._notice = ""

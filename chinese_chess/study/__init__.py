@@ -1,3 +1,4 @@
+from .catalog import StudyCatalog, StudyEntry
 from .game import (
     StudyComment,
     StudyDataError,
@@ -10,9 +11,11 @@ from .game import (
 from .session import StudyMoveResult, StudySession, StudyState
 
 __all__ = [
+    "StudyCatalog",
     "StudyComment",
     "StudyDataError",
     "StudyEdition",
+    "StudyEntry",
     "StudyGame",
     "StudyNode",
     "StudyMoveResult",
