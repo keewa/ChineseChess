@@ -91,6 +91,13 @@
       "tier": 4,
       "kind": "残局"
     },
+    "jianghuabadapaju": {
+      "name": "江湖八大排局",
+      "author": "佚名",
+      "era": null,
+      "year": null,
+      "kind": "江湖排局"
+    },
     "jianghubaijumipu": {
       "name": "江湖百局秘谱",
       "author": "蒋权",
@@ -103,6 +110,13 @@
       "author": "瞿问秋、杨明忠",
       "era": "1959年1月初版",
       "year": 1959,
+      "kind": "现代汇编"
+    },
+    "jianghucanju": {
+      "name": "江湖残局",
+      "author": "瞿问秋、杨明忠",
+      "era": "1985年",
+      "year": null,
       "kind": "现代汇编"
     },
     "minjiancanqijiemi": {

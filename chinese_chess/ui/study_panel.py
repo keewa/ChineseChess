@@ -53,12 +53,6 @@ SECTION_HEADER_HEIGHT = 28
 ROW_HEIGHT = 28
 SECTION_GAP = 8
 
-NOTE_LINE = pygame.Rect(20, 104, PANEL_WIDTH - 40, 24)
-NOTE_TEXT_WIDTH = NOTE_LINE.width
-NOTE_OVERLAY = pygame.Rect(34, 360, PANEL_WIDTH - 68, 194)
-NOTE_OVERLAY_VIEW = pygame.Rect(48, 402, PANEL_WIDTH - 96, 138)
-NOTE_LINE_HEIGHT = 24
-
 BUTTON_Y = 704
 BUTTON_HEIGHT = 40
 
@@ -161,16 +155,9 @@ class StudyPanel:
         self._studies = tuple(studies)
         self._entry_by_id = {entry.id: entry for entry in self._studies}
         self.tree_scroll = 0
-        self.note_scroll = 0
         self._row_rects: Dict[str, pygame.Rect] = {}
         self._variation_rects: List[Tuple[pygame.Rect, str]] = []
-        self._note_lines: List[str] = []
-        self._note_text = ""
-        self._note_attribution = ""
-        self._note_overflow = False
-        self._note_open = False
         self._last_current: Optional[str] = None
-        self._last_comment: Optional[Tuple[str, str]] = None
         self._follow_requested = True
         self._return_button_visible = False
         self._catalog_open = False
@@ -485,11 +472,6 @@ class StudyPanel:
                 date = "{}（{}）".format(date or "", game.publication_year).strip()
             if date:
                 primary_parts.append(date)
-        comment = (
-            None
-            if state.is_deviated
-            else state.game.nodes[state.current.id].comment
-        )
         meta_lines: List[str] = []
         if primary_parts:
             meta_lines.append(
@@ -507,34 +489,6 @@ class StudyPanel:
                     META_WIDTH,
                 )
             )
-        if game.move_source:
-            source_lines = _wrapped_lines(
-                "着法来源：" + game.move_source,
-                self.meta_font,
-                META_WIDTH,
-            )
-            if len(source_lines) > 2:
-                source_lines = source_lines[:1] + [
-                    _fit_text(
-                        "".join(source_lines[1:]),
-                        self.meta_font,
-                        META_WIDTH,
-                    )
-                ]
-            meta_lines.extend(source_lines[:2])
-        if comment is not None:
-            note_text = comment.text.replace("\n", " ")
-            display = (
-                "{}：{}".format(comment.attribution, note_text)
-                if comment.attribution
-                else note_text
-            )
-            if display:
-                line = _fit_text(display, self.meta_font, META_WIDTH)
-                if len(meta_lines) >= META_MAX_LINES:
-                    meta_lines[-1] = line
-                else:
-                    meta_lines.append(line)
         for index, line in enumerate(meta_lines[:META_MAX_LINES]):
             self._text(
                 surface,
@@ -741,8 +695,6 @@ class StudyPanel:
             self._last_current = current_id
             if current_id is not None:
                 self._follow_requested = True
-            self._note_open = False
-            self.note_scroll = 0
         if self._follow_requested and current_id is not None:
             self._follow_current(current_id, offsets, max_scroll)
             self._follow_requested = False
@@ -930,77 +882,6 @@ class StudyPanel:
                 pygame.Rect(track.left, thumb_top, track.width, thumb_height),
                 border_radius=2,
             )
-
-    def _draw_note_line(
-        self,
-        surface: pygame.Surface,
-        state: StudyState,
-    ) -> None:
-        comment = (
-            None
-            if state.is_deviated
-            else state.game.nodes[state.current.id].comment
-        )
-        text = comment.text if comment is not None else ""
-        attribution = comment.attribution if comment is not None else ""
-        key = (attribution, text)
-        if key != self._last_comment:
-            self._last_comment = key
-            self._note_text = text
-            self._note_attribution = attribution
-            self._note_lines = _wrapped_lines(
-                text,
-                self.body_font,
-                NOTE_OVERLAY_VIEW.width,
-            )
-            display_text = (
-                "{}：{}".format(attribution, text)
-                if attribution and text
-                else text
-            )
-            self._note_overflow = (
-                self.small_font.size(display_text)[0] > NOTE_TEXT_WIDTH
-                or "\n" in text
-            )
-            self._note_open = False
-            self.note_scroll = 0
-
-    def _draw_note_overlay(self, surface: pygame.Surface) -> None:
-        if not self._note_open or not self._note_text:
-            return
-        self.drawing.rect(surface, (247, 243, 234), NOTE_OVERLAY, border_radius=10)
-        self.drawing.rect(surface, ACCENT, NOTE_OVERLAY, 1, border_radius=10)
-        heading = self._note_attribution or "说明"
-        self._text(
-            surface,
-            heading,
-            self.heading_font,
-            ACCENT,
-            (NOTE_OVERLAY.left + 14, NOTE_OVERLAY.top + 11),
-        )
-        max_scroll = max(
-            0,
-            len(self._note_lines) * NOTE_LINE_HEIGHT
-            - NOTE_OVERLAY_VIEW.height,
-        )
-        self.note_scroll = max(0, min(max_scroll, self.note_scroll))
-        previous_clip = surface.get_clip()
-        surface.set_clip(self.drawing.rect_px(NOTE_OVERLAY_VIEW))
-        for index, line in enumerate(self._note_lines):
-            top = (
-                NOTE_OVERLAY_VIEW.top
-                + index * NOTE_LINE_HEIGHT
-                - self.note_scroll
-            )
-            if NOTE_OVERLAY_VIEW.top <= top < NOTE_OVERLAY_VIEW.bottom:
-                self._text(
-                    surface,
-                    line,
-                    self.body_font,
-                    TEXT,
-                    (NOTE_OVERLAY_VIEW.left, top),
-                )
-        surface.set_clip(previous_clip)
 
     def _draw_buttons(
         self,
@@ -1423,7 +1304,6 @@ class StudyPanel:
         self._draw_header(self.surface, state, engine)
         self._draw_tree(self.surface, state)
         self._draw_buttons(self.surface, state, engine)
-        self._draw_note_overlay(self.surface)
         self._draw_catalog(self.surface, state)
 
     def click(
@@ -1454,9 +1334,6 @@ class StudyPanel:
                     return ("study", self._studies[index].id)
             self._catalog_open = False
             return None
-        if self._note_open:
-            self._note_open = False
-            return None
         if CATALOG_BUTTON.collidepoint(x, y):
             self.toggle_catalog(current_study_id)
             return None
@@ -1480,12 +1357,6 @@ class StudyPanel:
             return ("reset",)
         if self._buttons["engine"].collidepoint(x, y):
             return ("engine",)
-        if (
-            NOTE_LINE.collidepoint(x, y)
-            and self._note_overflow
-            and self._note_text
-        ):
-            return ("note",)
         if self._return_button_visible and RETURN_BUTTON.collidepoint(x, y):
             return ("follow",)
         if not TREE_VIEW.collidepoint(x, y):
@@ -1499,12 +1370,7 @@ class StudyPanel:
         return None
 
     def scroll(self, x: int, y: int, amount: int) -> None:
-        if self._note_open:
-            self.note_scroll = max(
-                0,
-                self.note_scroll - amount * NOTE_LINE_HEIGHT,
-            )
-        elif TREE_CARD.collidepoint(x, y):
+        if TREE_CARD.collidepoint(x, y):
             self.tree_scroll = max(
                 0,
                 self.tree_scroll - amount * ROW_HEIGHT * 2,
@@ -1524,13 +1390,6 @@ class StudyPanel:
 
     def follow_current(self) -> None:
         self._follow_requested = True
-
-    def toggle_note(self) -> None:
-        if self._note_text:
-            self._note_open = not self._note_open
-
-    def close_note(self) -> None:
-        self._note_open = False
 
     @property
     def catalog_open(self) -> bool:
@@ -1560,7 +1419,6 @@ class StudyPanel:
             return
         if self._catalog_provider is not None:
             self.set_studies(self._catalog_provider())
-        self._note_open = False
         self._catalog_open = True
         self._catalog_group = None
         self._catalog_current_id = current_study_id
@@ -1617,11 +1475,8 @@ class StudyPanel:
 
     def reset_for_study(self) -> None:
         self.tree_scroll = 0
-        self.note_scroll = 0
         self._last_current = None
-        self._last_comment = None
         self._follow_requested = True
-        self._note_open = False
         self._catalog_open = False
         self._catalog_group = None
         self._notice = ""

@@ -147,7 +147,7 @@ class StudyApp:
                     self.session.state().rule_history,
                 )
             return
-        if kind not in ("note", "follow"):
+        if kind != "follow":
             self.engine.interrupt(clear_score=False)
         if kind == "study" and len(action) == 2:
             self.panel.close_catalog()
@@ -219,8 +219,6 @@ class StudyApp:
             changed = self.session.reset()
         elif kind == "follow":
             self.panel.follow_current()
-        elif kind == "note":
-            self.panel.toggle_note()
         if changed and not animated_transition:
             self.board.reset()
         if changed:
@@ -309,9 +307,7 @@ class StudyApp:
             if event.key == pygame.K_TAB:
                 self.panel.toggle_catalog(self.session.game.id)
                 return
-            if event.key == pygame.K_ESCAPE:
-                self.panel.close_note()
-            elif event.key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
+            if event.key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
                 self._apply(
                     ("redo",) if event.mod & pygame.KMOD_SHIFT else ("undo",)
                 )

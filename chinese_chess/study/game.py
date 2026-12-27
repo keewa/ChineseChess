@@ -17,12 +17,6 @@ class StudyDataError(ValueError):
 
 
 @dataclass(frozen=True)
-class StudyComment:
-    attribution: str
-    text: str
-
-
-@dataclass(frozen=True)
 class StudyNode:
     id: str
     parent_id: Optional[str]
@@ -32,7 +26,6 @@ class StudyNode:
     fen: str
     depth: int
     child_ids: Tuple[str, ...]
-    comment: Optional[StudyComment]
 
 
 @dataclass(frozen=True)
@@ -46,7 +39,6 @@ class StudyGame:
     alias: Optional[str]
     publication_era: Optional[str]
     publication_year: Optional[int]
-    move_source: Optional[str]
     root_id: str
     nodes: Mapping[str, StudyNode]
     node_order: Tuple[str, ...]
@@ -78,17 +70,6 @@ def _optional_result(value: object, field: str) -> Optional[str]:
     if result is not None and result not in ("和", "红胜", "黑胜"):
         raise StudyDataError("{}只能是和、红胜或黑胜".format(field))
     return result
-
-
-def _parse_comment(raw: object, node_id: str) -> Optional[StudyComment]:
-    if raw is None:
-        return None
-    if not isinstance(raw, dict):
-        raise StudyDataError("{} 的评注格式不正确".format(node_id))
-    return StudyComment(
-        _required_text(raw.get("attribution"), "{} 的评注出处".format(node_id)),
-        _required_text(raw.get("text"), "{} 的评注正文".format(node_id)),
-    )
 
 
 def _parse_move(position: Position, coordinate: str) -> Tuple[Move, str]:
@@ -199,7 +180,6 @@ def parse_study(
             fen=node_position.fen(),
             depth=depth,
             child_ids=tuple(children[node_id]),
-            comment=_parse_comment(raw_node.get("comment"), node_id),
         )
         if parent_id is not None:
             sibling_moves = {
@@ -243,7 +223,6 @@ def parse_study(
         alias=_optional_text(raw.get("alias"), "别名"),
         publication_era=publication_era,
         publication_year=publication_year,
-        move_source=_optional_text(raw.get("move_source"), "着法来源"),
         root_id=root_id,
         nodes=built,
         node_order=tuple(order),

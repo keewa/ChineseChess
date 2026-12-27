@@ -1,6 +1,5 @@
 from .catalog import StudyCatalog, StudyEntry
 from .game import (
-    StudyComment,
     StudyDataError,
     StudyGame,
     StudyNode,
@@ -11,7 +10,6 @@ from .session import StudyMoveResult, StudySession, StudyState
 
 __all__ = [
     "StudyCatalog",
-    "StudyComment",
     "StudyDataError",
     "StudyEntry",
     "StudyGame",
