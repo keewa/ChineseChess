@@ -166,6 +166,76 @@ class StudySelectionTest(unittest.TestCase):
                 app.shell.close()
                 pygame.quit()
 
+    def test_new_study_file_is_visible_after_opening_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            write_study(directory, "first", "第一局", ("e0f0",))
+            app = StudyApp(
+                show_window=False,
+                catalog=StudyCatalog.from_directory(directory),
+            )
+            try:
+                app.draw()
+                self.assertEqual(len(app.catalog.entries), 1)
+                write_study(directory, "second", "第二局", ("e0f0", "d9e9"))
+                (directory / "works.json").write_text(
+                    json.dumps(
+                        {
+                            "works": {
+                                "sample": {"name": "示例谱", "author": "新作者"}
+                            },
+                            "category_works": {"其他": "sample"},
+                        },
+                        ensure_ascii=False,
+                    ),
+                    encoding="utf-8",
+                )
+
+                app.handle_event(key_event(pygame.K_TAB))
+                app.draw()
+                self.assertEqual(len(app.catalog.entries), 2)
+                self.assertEqual(
+                    app.catalog.works.group_note("其他"),
+                    "新作者",
+                )
+                app.handle_event(key_event(pygame.K_RETURN))
+                app.handle_event(key_event(pygame.K_DOWN))
+                app.handle_event(key_event(pygame.K_RETURN))
+                app.draw()
+                self.assertEqual(app.session.game.title, "第二局")
+                self.assertFalse(app.panel.catalog_open)
+            finally:
+                app.shell.close()
+                pygame.quit()
+
+    def test_refreshing_catalog_keeps_current_selection(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            write_study(directory, "first", "第一局", ("e0f0",))
+            write_study(directory, "second", "第二局", ("e0f0",))
+            app = StudyApp(
+                show_window=False,
+                catalog=StudyCatalog.from_directory(directory),
+            )
+            try:
+                app.draw()
+                app.handle_event(key_event(pygame.K_TAB))
+                app.handle_event(key_event(pygame.K_RETURN))
+                app.handle_event(key_event(pygame.K_DOWN))
+                write_study(directory, "third", "第三局", ("e0f0",))
+                app.panel.set_studies(app.catalog.refresh().entries)
+                app.handle_event(key_event(pygame.K_RETURN))
+                self.assertEqual(app.session.game.title, "第二局")
+
+                app.handle_event(key_event(pygame.K_TAB))
+                app.handle_event(key_event(pygame.K_RETURN))
+                app.handle_event(key_event(pygame.K_DOWN))
+                app.handle_event(key_event(pygame.K_RETURN))
+                self.assertEqual(app.session.game.title, "第三局")
+            finally:
+                app.shell.close()
+                pygame.quit()
+
 
 class StudyWorksTest(unittest.TestCase):
     def test_bundled_work_ids_resolve_to_work_info(self) -> None:

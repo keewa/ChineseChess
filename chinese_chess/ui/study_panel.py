@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import pygame
 
@@ -155,7 +155,9 @@ class StudyPanel:
         self,
         drawing: Drawing,
         studies: Sequence[StudyEntry],
+        catalog_provider: Optional[Callable[[], Sequence[StudyEntry]]] = None,
     ) -> None:
+        self._catalog_provider = catalog_provider
         self._studies = tuple(studies)
         self._entry_by_id = {entry.id: entry for entry in self._studies}
         self.tree_scroll = 0
@@ -1041,6 +1043,44 @@ class StudyPanel:
             groups[-1][1].append((index, entry))
         return groups
 
+    def set_studies(self, studies: Sequence[StudyEntry]) -> None:
+        self._studies = tuple(studies)
+        self._entry_by_id = {entry.id: entry for entry in self._studies}
+        self._catalog_groups = self._build_catalog_groups(self._studies)
+        if not self._catalog_open:
+            return
+        if self._catalog_group is None:
+            self._catalog_group_index = min(
+                self._catalog_group_index,
+                max(0, len(self._catalog_groups) - 1),
+            )
+            return
+        groups = dict(self._catalog_groups)
+        if self._catalog_group not in groups:
+            self._catalog_group = None
+            self._catalog_scroll = 0
+            return
+        self._catalog_group_index = next(
+            (
+                index
+                for index, (name, _) in enumerate(self._catalog_groups)
+                if name == self._catalog_group
+            ),
+            0,
+        )
+        items = groups[self._catalog_group]
+        selected_id = (
+            self._studies[self._catalog_index].id
+            if 0 <= self._catalog_index < len(self._studies)
+            else self._catalog_current_id
+        )
+        self._catalog_index = next(
+            (index for index, entry in items if entry.id == selected_id),
+            items[0][0] if items else 0,
+        )
+        self._catalog_scroll = 0
+        self._ensure_catalog_visible()
+
     def _catalog_group_buttons(self) -> List[Tuple[str, pygame.Rect]]:
         left = CATALOG_PADDING
         usable = CATALOG_OVERLAY.width - CATALOG_PADDING * 2
@@ -1518,6 +1558,8 @@ class StudyPanel:
         if self._catalog_open:
             self._catalog_open = False
             return
+        if self._catalog_provider is not None:
+            self.set_studies(self._catalog_provider())
         self._note_open = False
         self._catalog_open = True
         self._catalog_group = None

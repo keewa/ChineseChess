@@ -84,10 +84,12 @@ class StudyCatalog:
         entries: Iterable[StudyEntry],
         loader: Callable[[str], StudyGame],
         works: Optional[StudyWorks] = None,
+        directory: Optional[Path] = None,
     ) -> None:
         self.entries: Tuple[StudyEntry, ...] = tuple(entries)
         self._loader = loader
         self.works = works or StudyWorks({}, {})
+        self.directory = directory
         self._paths = {
             entry.id: entry.path
             for entry in self.entries
@@ -101,6 +103,11 @@ class StudyCatalog:
         if not any(entry.id == study_id for entry in self.entries):
             raise StudyDataError("所选棋局不在局目中")
         return self._loader(study_id)
+
+    def refresh(self) -> "StudyCatalog":
+        if self.directory is None:
+            return self
+        return self.from_directory(self.directory)
 
     @classmethod
     def bundled(cls) -> "StudyCatalog":
@@ -130,4 +137,4 @@ class StudyCatalog:
                 raise StudyDataError("无法读取棋局数据：{}".format(exc)) from exc
             return parse_study(raw, works=works)
 
-        return cls(entries, load, works=works)
+        return cls(entries, load, works=works, directory=directory)

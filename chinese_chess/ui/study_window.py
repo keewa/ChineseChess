@@ -8,7 +8,7 @@ from chinese_chess.core.layout import BOARD_WIDTH
 from chinese_chess.core.layout import parse_square
 from chinese_chess.paths import APP_ICON_PATH
 from chinese_chess.core.position import Move, Position
-from chinese_chess.study import StudyCatalog, StudyGame, StudySession
+from chinese_chess.study import StudyCatalog, StudyEntry, StudyGame, StudySession
 from chinese_chess.study.engine import StudyEngine
 
 from .board import (
@@ -72,11 +72,19 @@ class StudyApp:
         )
         self.drawing: Drawing = self.shell.drawing
         self.board = BoardView(self.drawing)
-        self.panel = StudyPanel(self.drawing, self.catalog.entries)
+        self.panel = StudyPanel(
+            self.drawing,
+            self.catalog.entries,
+            catalog_provider=self._refresh_catalog,
+        )
         self.sound = SoundBank()
         self.engine = StudyEngine()
         self.selected_square: Optional[int] = None
         self.selected_targets: Sequence[Move] = ()
+
+    def _refresh_catalog(self) -> Sequence[StudyEntry]:
+        self.catalog = self.catalog.refresh()
+        return self.catalog.entries
 
     @property
     def screen(self) -> pygame.Surface:
