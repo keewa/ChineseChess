@@ -6,8 +6,8 @@ from chinese_chess.core.layout import BLACK, PIECES_PER_SIDE, RED
 from chinese_chess.core.position import Move, Position
 
 
-SEARCH_REPETITION_LIMIT = 2
 GAME_REPETITION_LIMIT = 3
+SEARCH_REPETITION_LIMIT = GAME_REPETITION_LIMIT
 NATURAL_LIMIT_PLIES = 120
 RULE_CRITICAL_PLIES = NATURAL_LIMIT_PLIES - 20
 RULESET_SIMPLIFIED = "simplified_anti_repetition_v1"

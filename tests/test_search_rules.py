@@ -26,8 +26,8 @@ class SearchRuleIntegrationTests(unittest.TestCase):
             "single_long_check_with_opponent_to_move"
         )
 
-        self.assertEqual(red_to_move, (-MATE_SCORE + 6, ()))
-        self.assertEqual(black_to_move, (MATE_SCORE - 7, ()))
+        self.assertEqual(red_to_move, (-MATE_SCORE + 8, ()))
+        self.assertEqual(black_to_move, (MATE_SCORE - 11, ()))
 
     def test_mutual_check_and_simplified_repetition_are_draws(self):
         mutual = self._decision("mutual_long_check_on_search_repetition")
@@ -67,7 +67,7 @@ class SearchRuleIntegrationTests(unittest.TestCase):
             before,
         )
 
-    def test_root_history_counts_on_the_first_repetition_in_search(self):
+    def test_a_second_occurrence_does_not_decide_the_game(self):
         history = RuleHistory.from_fen(
             START_FEN,
             ("h0g2", "h9g7", "g2h0"),
@@ -85,8 +85,23 @@ class SearchRuleIntegrationTests(unittest.TestCase):
 
         self.assertTrue(history.current_key == history.root_key)
         self.assertEqual(history.occurrence_count(), 2)
+        self.assertIsNone(
+            searcher._rule_result(position, len(history))
+        )
+
+        cycle = ("h0g2", "h9g7", "g2h0", "g7h9")
+        complete_history = RuleHistory.from_fen(
+            START_FEN,
+            cycle * 2,
+        )
+        complete_position = complete_history.rebuild_position()
+        complete_searcher = _Search(rule_history=complete_history)
+        self.assertEqual(complete_history.occurrence_count(), 3)
         self.assertEqual(
-            searcher._rule_result(position, len(history)),
+            complete_searcher._rule_result(
+                complete_position,
+                len(complete_history),
+            ),
             (0, ()),
         )
 
