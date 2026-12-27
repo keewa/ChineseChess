@@ -1,0 +1,288 @@
+{
+  "schema": 1,
+  "id": "juzhongmi-4-5",
+  "title": "破斗巡河炮",
+  "category": "橘中秘·全局",
+  "claimed_result": "红胜",
+  "revised_result": null,
+  "alias": null,
+  "work_id": "juzhongmi",
+  "work_order": [
+    4,
+    5
+  ],
+  "move_source": null,
+  "initial_fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/R1BAKAB1R w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "h2h4"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "h7h5"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "b2e2"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "b7e7"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "h4a4"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "h5a5"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "a0b0"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "b9c7"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "i0h0"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "h9i7"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "h0h5"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "a9b9"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "b0b9"
+    },
+    {
+      "id": "m014",
+      "parent": "m013",
+      "move": "c7b9"
+    },
+    {
+      "id": "m015",
+      "parent": "m014",
+      "move": "h5d5"
+    },
+    {
+      "id": "m016",
+      "parent": "m015",
+      "move": "b9a7"
+    },
+    {
+      "id": "m017",
+      "parent": "m016",
+      "move": "a4c4"
+    },
+    {
+      "id": "m018",
+      "parent": "m017",
+      "move": "a5c5"
+    },
+    {
+      "id": "m019",
+      "parent": "m018",
+      "move": "e2e6"
+    },
+    {
+      "id": "m020",
+      "parent": "m019",
+      "move": "d9e8"
+    },
+    {
+      "id": "m021",
+      "parent": "m020",
+      "move": "d0e1"
+    },
+    {
+      "id": "m022",
+      "parent": "m021",
+      "move": "a7b9"
+    },
+    {
+      "id": "m023",
+      "parent": "m022",
+      "move": "e0d0"
+    },
+    {
+      "id": "m024",
+      "parent": "m023",
+      "move": "b9c7"
+    },
+    {
+      "id": "m025",
+      "parent": "m024",
+      "move": "d5d7"
+    },
+    {
+      "id": "m026",
+      "parent": "m025",
+      "move": "i9h9"
+    },
+    {
+      "id": "m027",
+      "parent": "m026",
+      "move": "c4b4"
+    },
+    {
+      "id": "m028",
+      "parent": "m027",
+      "move": "c5b5"
+    },
+    {
+      "id": "m029",
+      "parent": "m028",
+      "move": "d7c7"
+    },
+    {
+      "id": "m030",
+      "parent": "m005",
+      "move": "b9a7"
+    },
+    {
+      "id": "m031",
+      "parent": "m030",
+      "move": "i0h0"
+    },
+    {
+      "id": "m032",
+      "parent": "m031",
+      "move": "h5g5"
+    },
+    {
+      "id": "m033",
+      "parent": "m032",
+      "move": "h0h8"
+    },
+    {
+      "id": "m034",
+      "parent": "m033",
+      "move": "g5g0"
+    },
+    {
+      "id": "m035",
+      "parent": "m034",
+      "move": "f0e1"
+    },
+    {
+      "id": "m036",
+      "parent": "m035",
+      "move": "a9b9"
+    },
+    {
+      "id": "m037",
+      "parent": "m036",
+      "move": "e2e6"
+    },
+    {
+      "id": "m038",
+      "parent": "m037",
+      "move": "e7e3"
+    },
+    {
+      "id": "m039",
+      "parent": "m038",
+      "move": "e0f0"
+    },
+    {
+      "id": "m040",
+      "parent": "m039",
+      "move": "b9b4"
+    },
+    {
+      "id": "m041",
+      "parent": "m040",
+      "move": "a0a2"
+    },
+    {
+      "id": "m042",
+      "parent": "m041",
+      "move": "b4f4"
+    },
+    {
+      "id": "m043",
+      "parent": "m042",
+      "move": "a2f2"
+    },
+    {
+      "id": "m044",
+      "parent": "m043",
+      "move": "f4f2"
+    },
+    {
+      "id": "m045",
+      "parent": "m044",
+      "move": "e1f2"
+    },
+    {
+      "id": "m046",
+      "parent": "m045",
+      "move": "e3e4"
+    },
+    {
+      "id": "m047",
+      "parent": "m046",
+      "move": "a4c4"
+    },
+    {
+      "id": "m048",
+      "parent": "m047",
+      "move": "a7c8"
+    },
+    {
+      "id": "m049",
+      "parent": "m048",
+      "move": "h8c8"
+    },
+    {
+      "id": "m050",
+      "parent": "m049",
+      "move": "h9g7"
+    },
+    {
+      "id": "m051",
+      "parent": "m050",
+      "move": "e6e5"
+    },
+    {
+      "id": "m052",
+      "parent": "m051",
+      "move": "i9h9"
+    },
+    {
+      "id": "m053",
+      "parent": "m052",
+      "move": "c8b8"
+    }
+  ]
+}

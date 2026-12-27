@@ -1,0 +1,1118 @@
+{
+  "schema": 1,
+  "id": "juzhongmi-1-3",
+  "title": "顺炮横车破直车不食弃马",
+  "category": "橘中秘·全局",
+  "claimed_result": "红胜",
+  "revised_result": null,
+  "alias": null,
+  "work_id": "juzhongmi",
+  "work_order": [
+    1,
+    3
+  ],
+  "move_source": null,
+  "initial_fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "h2e2"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "h7e7"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "h0g2"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "h9g7"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "i0i1"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "i9h9"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "i1d1"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "h9h3"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "d1d8"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "b9a7"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "a0a1"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "f9e8"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "a1f1"
+    },
+    {
+      "id": "m014",
+      "parent": "m013",
+      "move": "b7d7"
+    },
+    {
+      "id": "m015",
+      "parent": "m014",
+      "move": "f1f8"
+    },
+    {
+      "id": "m016",
+      "parent": "m015",
+      "move": "a9b9"
+    },
+    {
+      "id": "m017",
+      "parent": "m016",
+      "move": "b2b8"
+    },
+    {
+      "id": "m018",
+      "parent": "m017",
+      "move": "c6c5"
+    },
+    {
+      "id": "m019",
+      "parent": "m018",
+      "move": "e2b2"
+    },
+    {
+      "id": "m020",
+      "parent": "m019",
+      "move": "a7c6"
+    },
+    {
+      "id": "m021",
+      "parent": "m020",
+      "move": "b2b9"
+    },
+    {
+      "id": "m022",
+      "parent": "m021",
+      "move": "c6d8"
+    },
+    {
+      "id": "m023",
+      "parent": "m022",
+      "move": "b8c8"
+    },
+    {
+      "id": "m024",
+      "parent": "m023",
+      "move": "h3g3"
+    },
+    {
+      "id": "m025",
+      "parent": "m024",
+      "move": "g2i1"
+    },
+    {
+      "id": "m026",
+      "parent": "m025",
+      "move": "e7e3"
+    },
+    {
+      "id": "m027",
+      "parent": "m026",
+      "move": "b9b7"
+    },
+    {
+      "id": "m028",
+      "parent": "m027",
+      "move": "d7d5"
+    },
+    {
+      "id": "m029",
+      "parent": "m028",
+      "move": "e0e1"
+    },
+    {
+      "id": "m030",
+      "parent": "m029",
+      "move": "g3g1"
+    },
+    {
+      "id": "m031",
+      "parent": "m030",
+      "move": "e1e2"
+    },
+    {
+      "id": "m032",
+      "parent": "m031",
+      "move": "g1i1"
+    },
+    {
+      "id": "m033",
+      "parent": "m032",
+      "move": "b7c7"
+    },
+    {
+      "id": "m034",
+      "parent": "m033",
+      "move": "c9a7"
+    },
+    {
+      "id": "m035",
+      "parent": "m034",
+      "move": "c8b8"
+    },
+    {
+      "id": "m036",
+      "parent": "m035",
+      "move": "e8d7"
+    },
+    {
+      "id": "m037",
+      "parent": "m036",
+      "move": "f8d8"
+    },
+    {
+      "id": "m038",
+      "parent": "m037",
+      "move": "d5d8"
+    },
+    {
+      "id": "m039",
+      "parent": "m038",
+      "move": "c7c9"
+    },
+    {
+      "id": "m040",
+      "parent": "m039",
+      "move": "d9e8"
+    },
+    {
+      "id": "m041",
+      "parent": "m040",
+      "move": "b8b9"
+    },
+    {
+      "id": "m042",
+      "parent": "m033",
+      "move": "e8d7"
+    },
+    {
+      "id": "m043",
+      "parent": "m042",
+      "move": "b0c2"
+    },
+    {
+      "id": "m044",
+      "parent": "m043",
+      "move": "e3e4"
+    },
+    {
+      "id": "m045",
+      "parent": "m031",
+      "move": "d5e5"
+    },
+    {
+      "id": "m046",
+      "parent": "m045",
+      "move": "e2f2"
+    },
+    {
+      "id": "m047",
+      "parent": "m046",
+      "move": "e8f7"
+    },
+    {
+      "id": "m048",
+      "parent": "m047",
+      "move": "b7g7"
+    },
+    {
+      "id": "m049",
+      "parent": "m048",
+      "move": "g1i1"
+    },
+    {
+      "id": "m050",
+      "parent": "m018",
+      "move": "b8e8"
+    },
+    {
+      "id": "m051",
+      "parent": "m050",
+      "move": "d9e8"
+    },
+    {
+      "id": "m052",
+      "parent": "m051",
+      "move": "e2d2"
+    },
+    {
+      "id": "m053",
+      "parent": "m052",
+      "move": "d7d0"
+    },
+    {
+      "id": "m054",
+      "parent": "m053",
+      "move": "e0d0"
+    },
+    {
+      "id": "m055",
+      "parent": "m054",
+      "move": "b9b0"
+    },
+    {
+      "id": "m056",
+      "parent": "m055",
+      "move": "d2e2"
+    },
+    {
+      "id": "m057",
+      "parent": "m056",
+      "move": "e7d7"
+    },
+    {
+      "id": "m058",
+      "parent": "m057",
+      "move": "e2e6"
+    },
+    {
+      "id": "m059",
+      "parent": "m052",
+      "move": "d7c7"
+    },
+    {
+      "id": "m060",
+      "parent": "m059",
+      "move": "b0c2"
+    },
+    {
+      "id": "m061",
+      "parent": "m060",
+      "move": "h3g3"
+    },
+    {
+      "id": "m062",
+      "parent": "m061",
+      "move": "g2e1"
+    },
+    {
+      "id": "m063",
+      "parent": "m062",
+      "move": "e7e3"
+    },
+    {
+      "id": "m064",
+      "parent": "m063",
+      "move": "e1d3"
+    },
+    {
+      "id": "m065",
+      "parent": "m064",
+      "move": "c7d7"
+    },
+    {
+      "id": "m066",
+      "parent": "m065",
+      "move": "d2d7"
+    },
+    {
+      "id": "m067",
+      "parent": "m066",
+      "move": "e3e4"
+    },
+    {
+      "id": "m068",
+      "parent": "m067",
+      "move": "d3f2"
+    },
+    {
+      "id": "m069",
+      "parent": "m068",
+      "move": "g3e3"
+    },
+    {
+      "id": "m070",
+      "parent": "m069",
+      "move": "c2e1"
+    },
+    {
+      "id": "m071",
+      "parent": "m070",
+      "move": "e8d7"
+    },
+    {
+      "id": "m072",
+      "parent": "m071",
+      "move": "f2e4"
+    },
+    {
+      "id": "m073",
+      "parent": "m072",
+      "move": "e3e4"
+    },
+    {
+      "id": "m074",
+      "parent": "m073",
+      "move": "f8g8"
+    },
+    {
+      "id": "m075",
+      "parent": "m074",
+      "move": "g9e7"
+    },
+    {
+      "id": "m076",
+      "parent": "m075",
+      "move": "g8g7"
+    },
+    {
+      "id": "m077",
+      "parent": "m076",
+      "move": "a7c6"
+    },
+    {
+      "id": "m078",
+      "parent": "m077",
+      "move": "d8f8"
+    },
+    {
+      "id": "m079",
+      "parent": "m064",
+      "move": "b9b1"
+    },
+    {
+      "id": "m080",
+      "parent": "m079",
+      "move": "f8e8"
+    },
+    {
+      "id": "m081",
+      "parent": "m080",
+      "move": "e3e8"
+    },
+    {
+      "id": "m082",
+      "parent": "m011",
+      "move": "h3g3"
+    },
+    {
+      "id": "m083",
+      "parent": "m082",
+      "move": "a1f1"
+    },
+    {
+      "id": "m084",
+      "parent": "m083",
+      "move": "b7c7"
+    },
+    {
+      "id": "m085",
+      "parent": "m084",
+      "move": "d8d7"
+    },
+    {
+      "id": "m086",
+      "parent": "m085",
+      "move": "c7c3"
+    },
+    {
+      "id": "m087",
+      "parent": "m086",
+      "move": "f1f7"
+    },
+    {
+      "id": "m088",
+      "parent": "m087",
+      "move": "d9e8"
+    },
+    {
+      "id": "m089",
+      "parent": "m088",
+      "move": "e2e6"
+    },
+    {
+      "id": "m090",
+      "parent": "m089",
+      "move": "g3g2"
+    },
+    {
+      "id": "m091",
+      "parent": "m090",
+      "move": "d0e1"
+    },
+    {
+      "id": "m092",
+      "parent": "m091",
+      "move": "a7b9"
+    },
+    {
+      "id": "m093",
+      "parent": "m092",
+      "move": "b2b8"
+    },
+    {
+      "id": "m094",
+      "parent": "m085",
+      "move": "a9b9"
+    },
+    {
+      "id": "m095",
+      "parent": "m094",
+      "move": "d7c7"
+    },
+    {
+      "id": "m096",
+      "parent": "m095",
+      "move": "b9b2"
+    },
+    {
+      "id": "m097",
+      "parent": "m096",
+      "move": "f1f7"
+    },
+    {
+      "id": "m098",
+      "parent": "m097",
+      "move": "g3g2"
+    },
+    {
+      "id": "m099",
+      "parent": "m094",
+      "move": "f1f7"
+    },
+    {
+      "id": "m100",
+      "parent": "m099",
+      "move": "e7e3"
+    },
+    {
+      "id": "m101",
+      "parent": "m100",
+      "move": "g2e3"
+    },
+    {
+      "id": "m102",
+      "parent": "m101",
+      "move": "c7f7"
+    },
+    {
+      "id": "m103",
+      "parent": "m102",
+      "move": "e3f5"
+    },
+    {
+      "id": "m104",
+      "parent": "m103",
+      "move": "g9e7"
+    },
+    {
+      "id": "m105",
+      "parent": "m104",
+      "move": "f5g3"
+    },
+    {
+      "id": "m106",
+      "parent": "m105",
+      "move": "f7d7"
+    },
+    {
+      "id": "m107",
+      "parent": "m083",
+      "move": "b7b0"
+    },
+    {
+      "id": "m108",
+      "parent": "m107",
+      "move": "f1f7"
+    },
+    {
+      "id": "m109",
+      "parent": "m108",
+      "move": "a9b9"
+    },
+    {
+      "id": "m110",
+      "parent": "m109",
+      "move": "e2e6"
+    },
+    {
+      "id": "m111",
+      "parent": "m110",
+      "move": "d9e8"
+    },
+    {
+      "id": "m112",
+      "parent": "m111",
+      "move": "b2e2"
+    },
+    {
+      "id": "m113",
+      "parent": "m112",
+      "move": "g3g2"
+    },
+    {
+      "id": "m114",
+      "parent": "m113",
+      "move": "f7g7"
+    },
+    {
+      "id": "m115",
+      "parent": "m114",
+      "move": "g2f2"
+    },
+    {
+      "id": "m116",
+      "parent": "m115",
+      "move": "g7g9"
+    },
+    {
+      "id": "m117",
+      "parent": "m116",
+      "move": "f2f8"
+    },
+    {
+      "id": "m118",
+      "parent": "m117",
+      "move": "g9g7"
+    },
+    {
+      "id": "m119",
+      "parent": "m118",
+      "move": "b9b7"
+    },
+    {
+      "id": "m120",
+      "parent": "m119",
+      "move": "e2h2"
+    },
+    {
+      "id": "m121",
+      "parent": "m120",
+      "move": "f8h8"
+    },
+    {
+      "id": "m122",
+      "parent": "m121",
+      "move": "d8e8"
+    },
+    {
+      "id": "m123",
+      "parent": "m108",
+      "move": "f9e8"
+    },
+    {
+      "id": "m124",
+      "parent": "m123",
+      "move": "e2e6"
+    },
+    {
+      "id": "m125",
+      "parent": "m124",
+      "move": "g3g2"
+    },
+    {
+      "id": "m126",
+      "parent": "m125",
+      "move": "f7g7"
+    },
+    {
+      "id": "m127",
+      "parent": "m126",
+      "move": "e9f9"
+    },
+    {
+      "id": "m128",
+      "parent": "m127",
+      "move": "d8d9"
+    },
+    {
+      "id": "m129",
+      "parent": "m128",
+      "move": "f9f8"
+    },
+    {
+      "id": "m130",
+      "parent": "m129",
+      "move": "g7g8"
+    },
+    {
+      "id": "m131",
+      "parent": "m130",
+      "move": "f8f7"
+    },
+    {
+      "id": "m132",
+      "parent": "m131",
+      "move": "g8e8"
+    },
+    {
+      "id": "m133",
+      "parent": "m083",
+      "move": "f9e8"
+    },
+    {
+      "id": "m134",
+      "parent": "m133",
+      "move": "e2d2"
+    },
+    {
+      "id": "m135",
+      "parent": "m134",
+      "move": "b7b0"
+    },
+    {
+      "id": "m136",
+      "parent": "m135",
+      "move": "d2d9"
+    },
+    {
+      "id": "m137",
+      "parent": "m136",
+      "move": "e8d9"
+    },
+    {
+      "id": "m138",
+      "parent": "m137",
+      "move": "d8g8"
+    },
+    {
+      "id": "m139",
+      "parent": "m138",
+      "move": "d9e8"
+    },
+    {
+      "id": "m140",
+      "parent": "m139",
+      "move": "g8g7"
+    },
+    {
+      "id": "m141",
+      "parent": "m140",
+      "move": "e9d9"
+    },
+    {
+      "id": "m142",
+      "parent": "m141",
+      "move": "f1f8"
+    },
+    {
+      "id": "m143",
+      "parent": "m142",
+      "move": "a9a8"
+    },
+    {
+      "id": "m144",
+      "parent": "m143",
+      "move": "g7g9"
+    },
+    {
+      "id": "m145",
+      "parent": "m144",
+      "move": "d9d8"
+    },
+    {
+      "id": "m146",
+      "parent": "m145",
+      "move": "f8e8"
+    },
+    {
+      "id": "m147",
+      "parent": "m146",
+      "move": "d8e8"
+    },
+    {
+      "id": "m148",
+      "parent": "m147",
+      "move": "g9g8"
+    },
+    {
+      "id": "m149",
+      "parent": "m148",
+      "move": "e8e9"
+    },
+    {
+      "id": "m150",
+      "parent": "m149",
+      "move": "b2b9"
+    },
+    {
+      "id": "m151",
+      "parent": "m134",
+      "move": "b7d7"
+    },
+    {
+      "id": "m152",
+      "parent": "m151",
+      "move": "f1f8"
+    },
+    {
+      "id": "m153",
+      "parent": "m152",
+      "move": "a9b9"
+    },
+    {
+      "id": "m154",
+      "parent": "m153",
+      "move": "b2b8"
+    },
+    {
+      "id": "m155",
+      "parent": "m154",
+      "move": "g3g2"
+    },
+    {
+      "id": "m156",
+      "parent": "m155",
+      "move": "g0e2"
+    },
+    {
+      "id": "m157",
+      "parent": "m156",
+      "move": "e7e3"
+    },
+    {
+      "id": "m158",
+      "parent": "m157",
+      "move": "d0e1"
+    },
+    {
+      "id": "m159",
+      "parent": "m158",
+      "move": "g2g3"
+    },
+    {
+      "id": "m160",
+      "parent": "m159",
+      "move": "b8e8"
+    },
+    {
+      "id": "m161",
+      "parent": "m160",
+      "move": "d9e8"
+    },
+    {
+      "id": "m162",
+      "parent": "m161",
+      "move": "f8e8"
+    },
+    {
+      "id": "m163",
+      "parent": "m162",
+      "move": "g7e8"
+    },
+    {
+      "id": "m164",
+      "parent": "m163",
+      "move": "d8d9"
+    },
+    {
+      "id": "m165",
+      "parent": "m158",
+      "move": "b9b8"
+    },
+    {
+      "id": "m166",
+      "parent": "m165",
+      "move": "d8b8"
+    },
+    {
+      "id": "m167",
+      "parent": "m166",
+      "move": "g2g3"
+    },
+    {
+      "id": "m168",
+      "parent": "m167",
+      "move": "i3i4"
+    },
+    {
+      "id": "m169",
+      "parent": "m168",
+      "move": "a6a5"
+    },
+    {
+      "id": "m170",
+      "parent": "m133",
+      "move": "f1f8"
+    },
+    {
+      "id": "m171",
+      "parent": "m170",
+      "move": "b7b0"
+    },
+    {
+      "id": "m172",
+      "parent": "m171",
+      "move": "b2b7"
+    },
+    {
+      "id": "m173",
+      "parent": "m172",
+      "move": "g7f9"
+    },
+    {
+      "id": "m174",
+      "parent": "m173",
+      "move": "e2e6"
+    },
+    {
+      "id": "m175",
+      "parent": "m174",
+      "move": "g3g2"
+    },
+    {
+      "id": "m176",
+      "parent": "m175",
+      "move": "e0e1"
+    },
+    {
+      "id": "m177",
+      "parent": "m176",
+      "move": "b0b2"
+    },
+    {
+      "id": "m178",
+      "parent": "m177",
+      "move": "e1d1"
+    },
+    {
+      "id": "m179",
+      "parent": "m178",
+      "move": "b2d2"
+    },
+    {
+      "id": "m180",
+      "parent": "m179",
+      "move": "d8d2"
+    },
+    {
+      "id": "m181",
+      "parent": "m180",
+      "move": "g2d2"
+    },
+    {
+      "id": "m182",
+      "parent": "m181",
+      "move": "d1d2"
+    },
+    {
+      "id": "m183",
+      "parent": "m182",
+      "move": "a9b9"
+    },
+    {
+      "id": "m184",
+      "parent": "m183",
+      "move": "d2e2"
+    },
+    {
+      "id": "m185",
+      "parent": "m184",
+      "move": "b9b7"
+    },
+    {
+      "id": "m186",
+      "parent": "m185",
+      "move": "e2f2"
+    },
+    {
+      "id": "m187",
+      "parent": "m174",
+      "move": "b0b6"
+    },
+    {
+      "id": "m188",
+      "parent": "m187",
+      "move": "e6e4"
+    },
+    {
+      "id": "m189",
+      "parent": "m188",
+      "move": "g3g5"
+    },
+    {
+      "id": "m190",
+      "parent": "m010",
+      "move": "c3c4"
+    },
+    {
+      "id": "m191",
+      "parent": "m190",
+      "move": "h3g3"
+    },
+    {
+      "id": "m192",
+      "parent": "m191",
+      "move": "b0c2"
+    },
+    {
+      "id": "m193",
+      "parent": "m192",
+      "move": "f9e8"
+    },
+    {
+      "id": "m194",
+      "parent": "m193",
+      "move": "c2d4"
+    },
+    {
+      "id": "m195",
+      "parent": "m194",
+      "move": "g6g5"
+    },
+    {
+      "id": "m196",
+      "parent": "m195",
+      "move": "a0a1"
+    },
+    {
+      "id": "m197",
+      "parent": "m196",
+      "move": "b7d7"
+    },
+    {
+      "id": "m198",
+      "parent": "m197",
+      "move": "a1f1"
+    },
+    {
+      "id": "m199",
+      "parent": "m198",
+      "move": "a9b9"
+    },
+    {
+      "id": "m200",
+      "parent": "m199",
+      "move": "b2b8"
+    },
+    {
+      "id": "m201",
+      "parent": "m200",
+      "move": "g3g2"
+    },
+    {
+      "id": "m202",
+      "parent": "m201",
+      "move": "d4f5"
+    },
+    {
+      "id": "m203",
+      "parent": "m202",
+      "move": "g7f5"
+    },
+    {
+      "id": "m204",
+      "parent": "m203",
+      "move": "f1f5"
+    },
+    {
+      "id": "m205",
+      "parent": "m204",
+      "move": "g2g3"
+    },
+    {
+      "id": "m206",
+      "parent": "m205",
+      "move": "b8e8"
+    },
+    {
+      "id": "m207",
+      "parent": "m206",
+      "move": "g3e3"
+    },
+    {
+      "id": "m208",
+      "parent": "m207",
+      "move": "e8i8"
+    },
+    {
+      "id": "m209",
+      "parent": "m208",
+      "move": "e3h3"
+    },
+    {
+      "id": "m210",
+      "parent": "m209",
+      "move": "i8i9"
+    },
+    {
+      "id": "m211",
+      "parent": "m210",
+      "move": "h3h9"
+    },
+    {
+      "id": "m212",
+      "parent": "m211",
+      "move": "e2e7"
+    },
+    {
+      "id": "m213",
+      "parent": "m212",
+      "move": "h9i9"
+    },
+    {
+      "id": "m214",
+      "parent": "m213",
+      "move": "f5f8"
+    },
+    {
+      "id": "m215",
+      "parent": "m204",
+      "move": "e7e3"
+    },
+    {
+      "id": "m216",
+      "parent": "m215",
+      "move": "e2e6"
+    },
+    {
+      "id": "m217",
+      "parent": "m216",
+      "move": "d7e7"
+    },
+    {
+      "id": "m218",
+      "parent": "m217",
+      "move": "e0e1"
+    },
+    {
+      "id": "m219",
+      "parent": "m204",
+      "move": "g2e2"
+    }
+  ]
+}

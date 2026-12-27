@@ -1,0 +1,238 @@
+{
+  "schema": 1,
+  "id": "juzhongmi-3-5",
+  "title": "先马后炮横车",
+  "category": "橘中秘·全局",
+  "claimed_result": "红胜",
+  "revised_result": null,
+  "alias": null,
+  "work_id": "juzhongmi",
+  "work_order": [
+    3,
+    5
+  ],
+  "move_source": null,
+  "initial_fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/R1BAKABNR w - - 0 1",
+  "nodes": [
+    {
+      "id": "root",
+      "parent": null,
+      "move": null
+    },
+    {
+      "id": "m001",
+      "parent": "root",
+      "move": "h0g2"
+    },
+    {
+      "id": "m002",
+      "parent": "m001",
+      "move": "b7e7"
+    },
+    {
+      "id": "m003",
+      "parent": "m002",
+      "move": "a0a1"
+    },
+    {
+      "id": "m004",
+      "parent": "m003",
+      "move": "b9c7"
+    },
+    {
+      "id": "m005",
+      "parent": "m004",
+      "move": "a1f1"
+    },
+    {
+      "id": "m006",
+      "parent": "m005",
+      "move": "a9b9"
+    },
+    {
+      "id": "m007",
+      "parent": "m006",
+      "move": "b2e2"
+    },
+    {
+      "id": "m008",
+      "parent": "m007",
+      "move": "h9i7"
+    },
+    {
+      "id": "m009",
+      "parent": "m008",
+      "move": "f1f7"
+    },
+    {
+      "id": "m010",
+      "parent": "m009",
+      "move": "h7h5"
+    },
+    {
+      "id": "m011",
+      "parent": "m010",
+      "move": "f7f5"
+    },
+    {
+      "id": "m012",
+      "parent": "m011",
+      "move": "h5g5"
+    },
+    {
+      "id": "m013",
+      "parent": "m012",
+      "move": "h2h7"
+    },
+    {
+      "id": "m014",
+      "parent": "m013",
+      "move": "g5g2"
+    },
+    {
+      "id": "m015",
+      "parent": "m014",
+      "move": "h7c7"
+    },
+    {
+      "id": "m016",
+      "parent": "m015",
+      "move": "e7e3"
+    },
+    {
+      "id": "m017",
+      "parent": "m016",
+      "move": "f0e1"
+    },
+    {
+      "id": "m018",
+      "parent": "m017",
+      "move": "b9b7"
+    },
+    {
+      "id": "m019",
+      "parent": "m018",
+      "move": "e0f0"
+    },
+    {
+      "id": "m020",
+      "parent": "m019",
+      "move": "g9e7"
+    },
+    {
+      "id": "m021",
+      "parent": "m020",
+      "move": "e2e6"
+    },
+    {
+      "id": "m022",
+      "parent": "m021",
+      "move": "d9e8"
+    },
+    {
+      "id": "m023",
+      "parent": "m022",
+      "move": "c7i7"
+    },
+    {
+      "id": "m024",
+      "parent": "m023",
+      "move": "b7b4"
+    },
+    {
+      "id": "m025",
+      "parent": "m024",
+      "move": "i0i2"
+    },
+    {
+      "id": "m026",
+      "parent": "m025",
+      "move": "g2g1"
+    },
+    {
+      "id": "m027",
+      "parent": "m026",
+      "move": "i2f2"
+    },
+    {
+      "id": "m028",
+      "parent": "m027",
+      "move": "e9d9"
+    },
+    {
+      "id": "m029",
+      "parent": "m028",
+      "move": "f2d2"
+    },
+    {
+      "id": "m030",
+      "parent": "m029",
+      "move": "d9e9"
+    },
+    {
+      "id": "m031",
+      "parent": "m030",
+      "move": "f5d5"
+    },
+    {
+      "id": "m032",
+      "parent": "m019",
+      "move": "b7c7"
+    },
+    {
+      "id": "m033",
+      "parent": "m032",
+      "move": "f5f9"
+    },
+    {
+      "id": "m034",
+      "parent": "m033",
+      "move": "e9e8"
+    },
+    {
+      "id": "m035",
+      "parent": "m034",
+      "move": "i0h0"
+    },
+    {
+      "id": "m036",
+      "parent": "m035",
+      "move": "e8d8"
+    },
+    {
+      "id": "m037",
+      "parent": "m036",
+      "move": "f9f3"
+    },
+    {
+      "id": "m038",
+      "parent": "m037",
+      "move": "e3e5"
+    },
+    {
+      "id": "m039",
+      "parent": "m038",
+      "move": "h0h8"
+    },
+    {
+      "id": "m040",
+      "parent": "m039",
+      "move": "d9e8"
+    },
+    {
+      "id": "m041",
+      "parent": "m040",
+      "move": "f3d3"
+    },
+    {
+      "id": "m042",
+      "parent": "m041",
+      "move": "c7d7"
+    },
+    {
+      "id": "m043",
+      "parent": "m042",
+      "move": "e2d2"
+    }
+  ]
+}
