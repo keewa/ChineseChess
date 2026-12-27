@@ -37,6 +37,7 @@ def _entry_from_text(
     study_id: str,
     text: str,
     works: StudyWorks,
+    category: str = UNCATEGORIZED,
     path: Optional[Path] = None,
 ) -> Optional[StudyEntry]:
     try:
@@ -48,10 +49,6 @@ def _entry_from_text(
     title = raw.get("title")
     if not isinstance(title, str) or not title.strip():
         return None
-    category = raw.get("category")
-    if not isinstance(category, str) or not category.strip():
-        category = UNCATEGORIZED
-    category = category.strip()
     work_id = raw.get("work_id")
     if not isinstance(work_id, str) or not work_id.strip():
         work_id = None
@@ -124,7 +121,9 @@ class StudyCatalog:
                 text = path.read_text(encoding="utf-8")
             except (OSError, UnicodeError):
                 continue
-            entry = _entry_from_text(path.stem, text, works, path=path)
+            relative = path.relative_to(directory)
+            category = relative.parts[0] if len(relative.parts) > 1 else UNCATEGORIZED
+            entry = _entry_from_text(path.stem, text, works, category=category, path=path)
             if entry is not None:
                 entries.append(entry)
         entries.sort(key=_entry_sort_key)

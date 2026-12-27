@@ -271,19 +271,19 @@ class StudyWorksTest(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
+            group = directory / "示例组"
+            group.mkdir()
             first = study_data("later", "第二局", ("e0f0",))
-            first["category"] = "示例组"
             first["work_id"] = "sample"
             first["work_order"] = [1, 2]
             second = study_data("earlier", "第一局", ("e0f0",))
-            second["category"] = "示例组"
             second["work_id"] = "sample"
             second["work_order"] = [1, 1]
-            (directory / "later.json").write_text(
+            (group / "later.json").write_text(
                 json.dumps(first, ensure_ascii=False),
                 encoding="utf-8",
             )
-            (directory / "earlier.json").write_text(
+            (group / "earlier.json").write_text(
                 json.dumps(second, ensure_ascii=False),
                 encoding="utf-8",
             )
@@ -320,6 +320,7 @@ class StudyWorksTest(unittest.TestCase):
                 [entry.id for entry in catalog.entries],
                 ["sample-1-1"],
             )
+            self.assertEqual(catalog.entries[0].category, "示例组")
             self.assertEqual(catalog.load("sample-1-1").title, "第一局")
 
 
