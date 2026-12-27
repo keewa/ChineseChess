@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import unittest
 
+from chinese_chess.core.position import START_FEN
+from chinese_chess.core.rules import RuleHistory
 from chinese_chess.match.engine_client import EngineEvent
 from chinese_chess.study.engine import NEXT_MOVE_DELAY, StudyEngine
 
@@ -90,6 +92,25 @@ class StudyEngineTest(unittest.TestCase):
         engine.poll(fen, 0.5)
         self.assertEqual(fake.searches[-1][2], 9)
         self.assertEqual(engine.status().depth, 9)
+
+    def test_search_receives_the_study_root_and_its_move_history(self):
+        fake = _FakeEngine()
+        engine = StudyEngine(engine_factory=lambda: fake, depth=5)
+        history = RuleHistory.from_fen(
+            START_FEN,
+            ("h0g2", "h9g7"),
+        )
+
+        self.assertTrue(engine.request_move(history))
+
+        search_id, moves, depth, fen = fake.searches[0]
+        self.assertEqual(moves, ("h0g2", "h9g7"))
+        self.assertEqual(depth, 5)
+        self.assertEqual(fen, START_FEN)
+        fake.events = [
+            EngineEvent("bestmove", "bestmove a0a1", search_id)
+        ]
+        self.assertEqual(engine.poll(history, 0.1), "a0a1")
 
     def test_failed_start_keeps_study_usable(self):
         def fail():

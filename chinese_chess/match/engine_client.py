@@ -176,8 +176,8 @@ class EngineClient:
             position = "position fen " + fen
         else:
             position = "position startpos"
-            if moves:
-                position += " moves " + " ".join(moves)
+        if moves:
+            position += " moves " + " ".join(moves)
         self.send(position)
         command = "go depth {}".format(depth)
         if time_limit is not None:

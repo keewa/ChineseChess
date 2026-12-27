@@ -2,6 +2,7 @@ import unittest
 import tempfile
 from pathlib import Path
 
+from chinese_chess.core.position import START_FEN
 from chinese_chess.match.engine_client import EngineClient
 from chinese_chess.nnue import NNUEModel, save_model
 
@@ -42,6 +43,27 @@ class EngineClientTests(unittest.TestCase):
                 "4K1RR1 w - - 0 1"
             )
             search_id = engine.start_search((), depth=1, fen=fen)
+            events = self._poll_until_bestmove(engine)
+            bestmove = [
+                event for event in events if event.kind == "bestmove"
+            ]
+            self.assertEqual(len(bestmove), 1)
+            self.assertEqual(bestmove[0].search_id, search_id)
+            self.assertRegex(
+                bestmove[0].line,
+                r"^bestmove [a-i][0-9][a-i][0-9]$",
+            )
+        finally:
+            engine.close()
+
+    def test_search_adds_move_history_to_an_arbitrary_position_fen(self):
+        engine = EngineClient()
+        try:
+            search_id = engine.start_search(
+                ("h0g2", "h9g7"),
+                depth=1,
+                fen=START_FEN,
+            )
             events = self._poll_until_bestmove(engine)
             bestmove = [
                 event for event in events if event.kind == "bestmove"

@@ -119,7 +119,7 @@ class StudyApp:
         if kind == "continuous":
             self._clear_selection()
             self.engine.toggle_continuous(
-                self.session.state().position.fen(),
+                self.session.state().rule_history,
             )
             return
         if kind == "depth" and len(action) == 2:
@@ -136,7 +136,7 @@ class StudyApp:
                 self.engine.stop()
             else:
                 self.engine.request_move(
-                    self.session.state().position.fen(),
+                    self.session.state().rule_history,
                 )
             return
         if kind not in ("note", "follow"):
@@ -399,7 +399,7 @@ class StudyApp:
     def _frame(self) -> None:
         state = self.session.state()
         move = self.engine.poll(
-            state.position.fen(),
+            state.rule_history,
             self.shell.current_time(),
         )
         if move is not None:

@@ -120,6 +120,46 @@ class StudySessionTest(unittest.TestCase):
         self.assertTrue(session.return_to_line())
         self.assertFalse(session.state().can_redo)
 
+    def test_rule_history_follows_the_selected_line_and_free_moves(self) -> None:
+        session = StudySession(self.game)
+        root = session.state()
+        self.assertEqual(len(root.rule_history), 0)
+        self.assertEqual(
+            root.rule_history.current_key,
+            root.rule_history.root_key,
+        )
+
+        first_id = self.game.nodes[self.game.root_id].child_ids[0]
+        first = self.game.nodes[first_id].move
+        self.assertIsNotNone(first)
+        session.play_move(first.from_square, first.to_square)
+        on_line = session.state()
+        self.assertEqual(len(on_line.rule_history), 1)
+        self.assertEqual(
+            on_line.rule_history.current_key,
+            on_line.rule_history.current_key.from_position(
+                on_line.position
+            ),
+        )
+
+        self.assertTrue(session.reset())
+        root_position = session.state().position
+        tree_moves = {
+            self.game.nodes[child].move
+            for child in self.game.nodes[self.game.root_id].child_ids
+        }
+        free_move = next(
+            move
+            for move in root_position.legal_moves()
+            if move not in tree_moves
+        )
+        session.play_move(free_move.from_square, free_move.to_square)
+        self.assertEqual(len(session.state().rule_history), 1)
+        self.assertTrue(session.undo_free())
+        self.assertEqual(len(session.state().rule_history), 0)
+        self.assertTrue(session.redo_free())
+        self.assertEqual(len(session.state().rule_history), 1)
+
     def test_entire_main_line_plays_without_rule_adjudication(self) -> None:
         session = StudySession(self.game)
         visited = [session.current_id]

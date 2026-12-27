@@ -6,6 +6,7 @@ from typing import List, Optional, Tuple
 from chinese_chess.core.layout import PIECES_PER_SIDE
 from chinese_chess.core.notation import translate_move
 from chinese_chess.core.position import Move, Position
+from chinese_chess.core.rules import RuleHistory
 
 from .game import StudyGame, StudyNode
 
@@ -30,6 +31,7 @@ class StudyState:
     game: StudyGame
     current: StudyNode
     position: Position
+    rule_history: RuleHistory
     last_move: Optional[Move]
     is_deviated: bool
     free_move_count: int
@@ -66,6 +68,29 @@ class StudySession:
             position.push(record.move)
         return position
 
+    def _rule_history(self) -> RuleHistory:
+        root = Position.from_fen(
+            self.game.nodes[self.game.root_id].fen
+        )
+        history = RuleHistory(root)
+        path: List[StudyNode] = []
+        node = self.game.nodes[self._node_id]
+        while node.parent_id is not None:
+            path.append(node)
+            node = self.game.nodes[node.parent_id]
+        for record in reversed(path):
+            move = record.move
+            if move is None:
+                raise RuntimeError("non-root study node has no move")
+            captured = root.piece_at(move.to_square)
+            root.push(move)
+            history.record_move(root, move, captured)
+        for record in self._free_moves:
+            captured = root.piece_at(record.move.to_square)
+            root.push(record.move)
+            history.record_move(root, record.move, captured)
+        return history
+
     def state(self) -> StudyState:
         current = self.game.nodes[self._node_id]
         deviated = self.is_deviated
@@ -79,6 +104,7 @@ class StudySession:
             game=self.game,
             current=current,
             position=position,
+            rule_history=self._rule_history(),
             last_move=last_move,
             is_deviated=deviated,
             free_move_count=len(self._free_moves),

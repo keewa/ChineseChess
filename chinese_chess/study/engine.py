@@ -3,6 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from chinese_chess.core.layout import RED
+from chinese_chess.core.position import Position
+from chinese_chess.core.rules import RuleHistory
 from chinese_chess.match.engine_client import EngineClient
 
 
@@ -63,17 +66,28 @@ class StudyEngine:
                 pass
         self._search_id = None
 
-    def _start_search(self, fen: str) -> bool:
+    @staticmethod
+    def _rule_history(
+        source: object,
+    ) -> RuleHistory:
+        if isinstance(source, str):
+            return RuleHistory(Position.from_fen(source))
+        if isinstance(source, RuleHistory):
+            return source
+        raise TypeError("study search requires a FEN or rule history")
+
+    def _start_search(self, source: object) -> bool:
         if self._search_id is not None:
             return False
+        history = self._rule_history(source)
         try:
             engine = self._ensure_engine()
-            self._search_red_to_move = fen.split()[1] == "w"
+            self._search_red_to_move = history.current_key.side == RED
             self._search_id = int(
                 engine.start_search(
-                    (),
+                    history.entries_to_coordinates(),
                     depth=self._depth,
-                    fen=fen,
+                    fen=history.root_fen,
                 )
             )
         except Exception as exc:
@@ -87,18 +101,18 @@ class StudyEngine:
         self._next_search_at = None
         return True
 
-    def request_move(self, fen: str) -> bool:
+    def request_move(self, source: object) -> bool:
         self._continuous = False
-        return self._start_search(fen)
+        return self._start_search(source)
 
-    def toggle_continuous(self, fen: str) -> bool:
+    def toggle_continuous(self, source: object) -> bool:
         if self._continuous:
             self.stop()
             return False
         self._continuous = True
         self._error = ""
         self._next_search_at = None
-        self._start_search(fen)
+        self._start_search(source)
         return self._continuous
 
     def stop(self) -> None:
@@ -136,7 +150,7 @@ class StudyEngine:
         self._next_search_at = None
         self._error = message
 
-    def poll(self, fen: str, now: float) -> Optional[str]:
+    def poll(self, source: object, now: float) -> Optional[str]:
         engine = self._engine
         if engine is not None and self._search_id is not None:
             try:
@@ -170,7 +184,7 @@ class StudyEngine:
             and now >= self._next_search_at
         ):
             self._next_search_at = None
-            self._start_search(fen)
+            self._start_search(source)
         return None
 
     def _read_info(self, line: str) -> None:
