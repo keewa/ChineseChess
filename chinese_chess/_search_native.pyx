@@ -940,6 +940,228 @@ cdef inline bint rule_critical(Search* search) noexcept nogil:
     return search.rule.capture_age >= RULE_CRITICAL_PLIES
 
 
+cdef void load_rule_position(
+    RuleState* rule,
+    int ply,
+    Board* board,
+) noexcept nogil:
+    cdef int piece
+    cdef int square_index
+    cdef int word
+    cdef int offset
+    cdef uint64_t mask
+    memset(board, 0, sizeof(Board))
+    if ply == 0:
+        for piece in range(PIECE_TYPE_COUNT):
+            board.pieces[piece][0] = rule.root_pieces[piece][0]
+            board.pieces[piece][1] = rule.root_pieces[piece][1]
+        board.side = rule.root_side
+    else:
+        offset = (ply - 1) * PIECE_TYPE_COUNT * 2
+        for piece in range(PIECE_TYPE_COUNT):
+            board.pieces[piece][0] = rule.entry_pieces[offset + piece * 2]
+            board.pieces[piece][1] = rule.entry_pieces[offset + piece * 2 + 1]
+        board.side = rule.entry_side[ply - 1]
+    for piece in range(PIECE_TYPE_COUNT):
+        board.color_mask[piece // PIECES_PER_SIDE][0] |= board.pieces[piece][0]
+        board.color_mask[piece // PIECES_PER_SIDE][1] |= board.pieces[piece][1]
+    for square_index in range(SQUARE_COUNT):
+        board.square_piece[square_index] = -1
+    for piece in range(PIECE_TYPE_COUNT):
+        for word in range(2):
+            mask = board.pieces[piece][word]
+            while mask:
+                square_index = cc_ctz64(mask) + word * 64
+                if square_index < SQUARE_COUNT:
+                    board.square_piece[square_index] = piece
+                mask &= mask - 1
+
+
+cdef bint moved_piece_attacks(
+    Board* board,
+    int piece,
+    int source,
+    int target,
+) noexcept nogil:
+    cdef int piece_type = piece % PIECES_PER_SIDE
+    cdef int source_row = source // BOARD_WIDTH
+    cdef int source_col = source % BOARD_WIDTH
+    cdef int target_row = target // BOARD_WIDTH
+    cdef int target_col = target % BOARD_WIDTH
+    cdef int row_delta = target_row - source_row
+    cdef int col_delta = target_col - source_col
+    cdef int leg_row
+    cdef int leg_col
+    cdef int direction
+    cdef int index
+    cdef int square_index
+    cdef int blockers = 0
+    if piece_type == HORSE:
+        if not (
+            (abs(row_delta) == 2 and abs(col_delta) == 1)
+            or (abs(row_delta) == 1 and abs(col_delta) == 2)
+        ):
+            return False
+        if abs(row_delta) == 2:
+            leg_row = source_row + (1 if row_delta > 0 else -1)
+            leg_col = source_col
+        else:
+            leg_row = source_row
+            leg_col = source_col + (1 if col_delta > 0 else -1)
+        return board.square_piece[leg_row * BOARD_WIDTH + leg_col] < 0
+    if piece_type != ROOK and piece_type != CANNON:
+        return False
+    for direction in range(4):
+        blockers = 0
+        for index in range(RAY_COUNT[source][direction]):
+            square_index = RAY_SQUARE[source][direction][index]
+            if square_index == target:
+                if piece_type == ROOK:
+                    return blockers == 0
+                return blockers == 1
+            if board.square_piece[square_index] >= 0:
+                blockers += 1
+                if blockers > 1:
+                    break
+    return False
+
+
+cdef bint is_simplified_chase(
+    Board* board,
+    int attacker_piece,
+    int attacker_square,
+    int target_square,
+) noexcept nogil:
+    cdef int attacker_type = attacker_piece % PIECES_PER_SIDE
+    cdef int captured = board.square_piece[target_square]
+    cdef int target_type
+    cdef int target_color
+    cdef int target_row
+    cdef bint crossed
+    cdef bint protected
+    if captured < 0:
+        return False
+    if captured // PIECES_PER_SIDE == attacker_piece // PIECES_PER_SIDE:
+        return False
+    if not moved_piece_attacks(
+        board,
+        attacker_piece,
+        attacker_square,
+        target_square,
+    ):
+        return False
+    target_type = captured % PIECES_PER_SIDE
+    target_color = captured // PIECES_PER_SIDE
+    target_row = target_square // BOARD_WIDTH
+    crossed = (
+        target_row >= 5 if target_color == RED else target_row <= 4
+    )
+    protected = is_attacked(board, target_square, target_color) != 0
+    if attacker_type == HORSE:
+        if target_type == ROOK:
+            return True
+        return (
+            (target_type == CANNON or target_type == PAWN)
+            and (target_type != PAWN or crossed)
+            and protected
+        )
+    if attacker_type == CANNON:
+        if target_type == ROOK:
+            return True
+        return (
+            (target_type == HORSE or target_type == PAWN)
+            and (target_type != PAWN or crossed)
+            and protected
+        )
+    if attacker_type == ROOK:
+        return (
+            (
+                target_type == HORSE
+                or target_type == CANNON
+                or target_type == PAWN
+            )
+            and (target_type != PAWN or crossed)
+            and protected
+        )
+    return False
+
+
+cdef int cycle_action(
+    RuleState* rule,
+    int previous_ply,
+    int wanted_color,
+) noexcept nogil:
+    cdef Board board
+    cdef int identities[SQUARE_COUNT]
+    cdef uint8_t possible[SQUARE_COUNT]
+    cdef uint8_t found[SQUARE_COUNT]
+    cdef int next_identity = 0
+    cdef int square_index
+    cdef int entry
+    cdef int move
+    cdef int mover
+    cdef int source
+    cdef int target
+    cdef int moving_identity
+    cdef int identity
+    cdef bint has_move = False
+    cdef bint all_check = True
+    cdef bint chase_possible = True
+    for square_index in range(SQUARE_COUNT):
+        identities[square_index] = -1
+        possible[square_index] = 0
+    load_rule_position(rule, previous_ply, &board)
+    for square_index in range(SQUARE_COUNT):
+        if board.square_piece[square_index] >= 0:
+            identities[square_index] = next_identity
+            if next_identity < SQUARE_COUNT:
+                possible[next_identity] = 1
+            next_identity += 1
+    for entry in range(previous_ply, rule.entry_count):
+        move = rule.entry_move[entry]
+        if move == NO_MOVE:
+            return 0
+        source = move_from(move)
+        target = move_to(move)
+        mover = rule.entry_mover[entry]
+        moving_identity = identities[source]
+        identities[source] = -1
+        identities[target] = moving_identity
+        if mover != wanted_color:
+            continue
+        has_move = True
+        if rule.entry_gave_check[entry]:
+            chase_possible = False
+            continue
+        all_check = False
+        load_rule_position(rule, entry + 1, &board)
+        for square_index in range(SQUARE_COUNT):
+            found[square_index] = 0
+        for square_index in range(SQUARE_COUNT):
+            identity = identities[square_index]
+            if identity < 0:
+                continue
+            if is_simplified_chase(
+                &board,
+                move_piece(move),
+                target,
+                square_index,
+            ):
+                found[identity] = 1
+        for square_index in range(next_identity):
+            possible[square_index] &= found[square_index]
+    if not has_move:
+        return 0
+    if all_check:
+        return 1
+    if not chase_possible:
+        return 0
+    for square_index in range(next_identity):
+        if possible[square_index]:
+            return 2
+    return 0
+
+
 cdef inline bint check_stop_nogil(Search* search) noexcept nogil:
     cdef PyObject* result
     cdef double now
@@ -3238,14 +3460,8 @@ cdef int32_t rule_result(Search* search, int ply) noexcept nogil:
     cdef bint repeated
     cdef bint natural_limit
     cdef int previous_ply
-    cdef int entry
-    cdef int mover
-    cdef int has_move_red = 0
-    cdef int has_move_black = 0
-    cdef int all_check_red = 1
-    cdef int all_check_black = 1
-    cdef int checking_red
-    cdef int checking_black
+    cdef int red_action
+    cdef int black_action
     cdef int loser = -1
     if ply == 0:
         return INFINITY + 1
@@ -3259,23 +3475,21 @@ cdef int32_t rule_result(Search* search, int ply) noexcept nogil:
         previous_ply = previous_occurrence_ply(search)
         if previous_ply < 0:
             return 0
-        for entry in range(previous_ply, search.rule.entry_count):
-            mover = search.rule.entry_mover[entry]
-            if mover == RED:
-                has_move_red = 1
-                if not search.rule.entry_gave_check[entry]:
-                    all_check_red = 0
-            else:
-                has_move_black = 1
-                if not search.rule.entry_gave_check[entry]:
-                    all_check_black = 0
-        checking_red = has_move_red and all_check_red
-        checking_black = has_move_black and all_check_black
-        if checking_red and checking_black:
+        red_action = cycle_action(
+            &search.rule,
+            previous_ply,
+            RED,
+        )
+        black_action = cycle_action(
+            &search.rule,
+            previous_ply,
+            BLACK,
+        )
+        if red_action and black_action:
             return 0
-        if checking_red:
+        if red_action:
             loser = RED
-        elif checking_black:
+        elif black_action:
             loser = BLACK
         if loser < 0:
             return 0

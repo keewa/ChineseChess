@@ -4,12 +4,16 @@ from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position, START_FEN
 from chinese_chess.core.rules import (
     GAME_REPETITION_LIMIT,
+    LONG_CHASE_LOSS,
+    MUTUAL_LONG_ATTACK_DRAW,
     NATURAL_LIMIT_DRAW,
     NATURAL_LIMIT_PLIES,
     NO_LEGAL_MOVES,
     RuleHistory,
+    RuleDecision,
     judge_simplified_rules,
 )
+from chinese_chess.match.session import MatchSession
 from rule_cases import RULE_CASES
 
 
@@ -108,6 +112,22 @@ class SimplifiedRuleJudgeTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             judge_simplified_rules(other, history, 3)
+
+    def test_simplified_attack_results_have_clear_status_text(self):
+        session = MatchSession.__new__(MatchSession)
+
+        self.assertEqual(
+            session._rule_status(
+                RuleDecision(LONG_CHASE_LOSS, RED)
+            ),
+            "红方长捉，判负",
+        )
+        self.assertEqual(
+            session._rule_status(
+                RuleDecision(MUTUAL_LONG_ATTACK_DRAW, None)
+            ),
+            "双方长打，和棋",
+        )
 
 
 if __name__ == "__main__":

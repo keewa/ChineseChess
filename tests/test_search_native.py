@@ -108,6 +108,10 @@ class NativeSearchParityTests(unittest.TestCase):
             "mutual_long_check_on_search_repetition",
             "unclassified_chase_is_simplified_repetition_draw",
             "synthetic_neutral_repetition",
+            "synthetic_single_long_chase_same_piece",
+            "synthetic_equal_rook_exchange_is_draw",
+            "synthetic_rook_chases_protected_horse",
+            "synthetic_cannon_chases_rook",
             "synthetic_natural_limit",
         )
         by_name = {case.name: case for case in RULE_CASES}

@@ -2,7 +2,19 @@ from __future__ import annotations
 
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-from chinese_chess.core.layout import BLACK, PIECES_PER_SIDE, RED
+from chinese_chess.core.layout import (
+    BLACK,
+    BOARD_WIDTH,
+    CANNON,
+    HORSE,
+    HORSE_TARGETS,
+    PAWN,
+    PIECES_PER_SIDE,
+    RAYS,
+    RED,
+    ROOK,
+    SQUARE_COUNT,
+)
 from chinese_chess.core.position import Move, Position
 
 
@@ -10,11 +22,13 @@ GAME_REPETITION_LIMIT = 3
 SEARCH_REPETITION_LIMIT = GAME_REPETITION_LIMIT
 NATURAL_LIMIT_PLIES = 120
 RULE_CRITICAL_PLIES = NATURAL_LIMIT_PLIES - 20
-RULESET_SIMPLIFIED = "simplified_anti_repetition_v1"
+RULESET_SIMPLIFIED = "simplified_anti_repetition_v2"
 
 REPETITION_DRAW = "repetition_draw"
 MUTUAL_CHECK_DRAW = "mutual_check_draw"
+MUTUAL_LONG_ATTACK_DRAW = "mutual_long_attack_draw"
 LONG_CHECK_LOSS = "long_check_loss"
+LONG_CHASE_LOSS = "long_chase_loss"
 NATURAL_LIMIT_DRAW = "natural_limit_draw"
 NO_LEGAL_MOVES = "no_legal_moves"
 
@@ -55,22 +69,123 @@ class RuleDecision(NamedTuple):
         return self.loser is None
 
 
-def _check_cycle_loser(
-    entries: Sequence[HistoryEntry],
-) -> Tuple[Optional[int], bool]:
-    checking = {}
-    for side in (RED, BLACK):
-        moves = [entry for entry in entries if entry.mover == side]
-        checking[side] = bool(moves) and all(
-            entry.gave_check for entry in moves
+def _attacked_squares(position: Position, move: Move) -> List[int]:
+    """Return captures geometrically available to the piece that just moved."""
+    moving_color = move.piece // PIECES_PER_SIDE
+    moving_type = move.piece % PIECES_PER_SIDE
+    source = move.to_square
+    targets: List[int] = []
+    if moving_type == HORSE:
+        for target in HORSE_TARGETS[moving_color][source]:
+            if (
+                position.piece_at(target.blocker) is None
+                and (piece := position.piece_at(target.target)) is not None
+                and piece // PIECES_PER_SIDE != moving_color
+            ):
+                targets.append(target.target)
+    elif moving_type in (ROOK, CANNON):
+        for ray in RAYS[source]:
+            screen_found = moving_type == ROOK
+            for target in ray:
+                piece = position.piece_at(target)
+                if piece is None:
+                    continue
+                if screen_found:
+                    if piece // PIECES_PER_SIDE != moving_color:
+                        targets.append(target)
+                    break
+                screen_found = True
+    return targets
+
+
+def _can_chase(position: Position, move: Move, target: int) -> bool:
+    """Apply the published static computer-competition chase definition."""
+    captured = position.piece_at(target)
+    if captured is None:
+        return False
+    attacker_type = move.piece % PIECES_PER_SIDE
+    target_type = captured % PIECES_PER_SIDE
+    target_color = captured // PIECES_PER_SIDE
+    row = target // BOARD_WIDTH
+    crossed = row >= 5 if target_color == RED else row <= 4
+    protected = position._is_attacked(target, target_color)
+
+    if attacker_type == HORSE:
+        if target_type == ROOK:
+            return True
+        return (
+            target_type in (CANNON, PAWN)
+            and (target_type != PAWN or crossed)
+            and protected
         )
-    if checking[RED] and checking[BLACK]:
-        return None, True
-    if checking[RED]:
-        return RED, False
-    if checking[BLACK]:
-        return BLACK, False
-    return None, False
+    if attacker_type == CANNON:
+        if target_type == ROOK:
+            return True
+        return (
+            target_type in (HORSE, PAWN)
+            and (target_type != PAWN or crossed)
+            and protected
+        )
+    if attacker_type == ROOK:
+        return (
+            target_type in (HORSE, CANNON, PAWN)
+            and (target_type != PAWN or crossed)
+            and protected
+        )
+    return False
+
+
+def _cycle_actions(
+    entries: Sequence[HistoryEntry],
+    start_key: PositionKey,
+) -> Tuple[Optional[int], ...]:
+    position = Position(list(start_key.pieces), start_key.side)
+    identities = [-1] * SQUARE_COUNT
+    next_identity = 0
+    for square_index in range(SQUARE_COUNT):
+        if position.piece_at(square_index) is not None:
+            identities[square_index] = next_identity
+            next_identity += 1
+    actions = {RED: [], BLACK: []}
+    for entry in entries:
+        move = entry.move
+        if move is None:
+            return ()
+        moving_identity = identities[move.from_square]
+        identities[move.from_square] = -1
+        identities[move.to_square] = moving_identity
+        position.push(move)
+        if entry.gave_check:
+            actions[entry.mover].append((True, ()))
+            continue
+        chased = tuple(
+            identities[target]
+            for target in _attacked_squares(position, move)
+            if _can_chase(position, move, target)
+            and identities[target] >= 0
+        )
+        actions[entry.mover].append((False, chased))
+
+    result = []
+    for side in (RED, BLACK):
+        moves = actions[side]
+        all_check = bool(moves) and all(check for check, _ in moves)
+        common_targets = None
+        for check, targets in moves:
+            if check or not targets:
+                common_targets = ()
+                break
+            current = set(targets)
+            common_targets = (
+                current if common_targets is None else common_targets & current
+            )
+        all_chase = bool(common_targets)
+        result.append(
+            LONG_CHECK_LOSS if all_check
+            else LONG_CHASE_LOSS if all_chase
+            else None
+        )
+    return tuple(result)
 
 
 class RuleHistory:
@@ -286,11 +401,26 @@ def judge_simplified_rules(
     if repeated:
         occurrences = history.occurrences()
         previous_ply = occurrences[-2]
-        cycle = history.resolved_entries()[previous_ply:]
-        loser, mutual = _check_cycle_loser(cycle)
-        if mutual:
-            return RuleDecision(MUTUAL_CHECK_DRAW, None)
-        if loser is not None:
-            return RuleDecision(LONG_CHECK_LOSS, loser)
+        resolved = history.resolved_entries()
+        cycle = resolved[previous_ply:]
+        start_key = (
+            history.root_key
+            if previous_ply == 0
+            else resolved[previous_ply - 1].key
+        )
+        actions = _cycle_actions(cycle, start_key)
+        if len(actions) != 2:
+            return RuleDecision(REPETITION_DRAW, None)
+        if actions[RED] is not None and actions[BLACK] is not None:
+            reason = (
+                MUTUAL_CHECK_DRAW
+                if actions[RED] == LONG_CHECK_LOSS
+                and actions[BLACK] == LONG_CHECK_LOSS
+                else MUTUAL_LONG_ATTACK_DRAW
+            )
+            return RuleDecision(reason, None)
+        for side in (RED, BLACK):
+            if actions[side] is not None:
+                return RuleDecision(actions[side], side)
         return RuleDecision(REPETITION_DRAW, None)
     return RuleDecision(NATURAL_LIMIT_DRAW, None)

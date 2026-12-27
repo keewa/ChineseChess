@@ -25,7 +25,9 @@ from chinese_chess.search.root_perturbation import (
 from chinese_chess.core.rules import (
     GAME_REPETITION_LIMIT,
     LONG_CHECK_LOSS,
+    LONG_CHASE_LOSS,
     MUTUAL_CHECK_DRAW,
+    MUTUAL_LONG_ATTACK_DRAW,
     NATURAL_LIMIT_DRAW,
     NO_LEGAL_MOVES,
     REPETITION_DRAW,
@@ -742,8 +744,12 @@ class MatchSession:
             )
         if decision.reason == LONG_CHECK_LOSS:
             return "{}长将，判负".format(self._side_name(decision.loser))
+        if decision.reason == LONG_CHASE_LOSS:
+            return "{}长捉，判负".format(self._side_name(decision.loser))
         if decision.reason == MUTUAL_CHECK_DRAW:
             return "双方长将，和棋"
+        if decision.reason == MUTUAL_LONG_ATTACK_DRAW:
+            return "双方长打，和棋"
         if decision.reason == NATURAL_LIMIT_DRAW:
             return "连续六十回合无吃子，和棋"
         if decision.reason == REPETITION_DRAW:
