@@ -389,11 +389,15 @@ def judge_simplified_rules(
     position: Position,
     history: RuleHistory,
     repetition_limit: int,
+    natural_limit_enabled: bool = True,
 ) -> Optional[RuleDecision]:
     if history.current_key != PositionKey.from_position(position):
         raise ValueError("position does not match rule history")
     repeated = history.occurrence_count() >= repetition_limit
-    natural_limit = history.plies_since_capture >= NATURAL_LIMIT_PLIES
+    natural_limit = (
+        natural_limit_enabled
+        and history.plies_since_capture >= NATURAL_LIMIT_PLIES
+    )
     if not repeated and not natural_limit:
         return None
     if not position.legal_moves():

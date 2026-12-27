@@ -93,6 +93,14 @@ class SimplifiedRuleJudgeTests(unittest.TestCase):
         self.assertIsNotNone(decision)
         self.assertEqual(decision.reason, NATURAL_LIMIT_DRAW)
         self.assertTrue(decision.is_draw)
+        self.assertIsNone(
+            judge_simplified_rules(
+                position,
+                history,
+                999,
+                natural_limit_enabled=False,
+            )
+        )
 
     def test_no_legal_moves_takes_priority_over_natural_limit(self):
         position = Position.from_fen("3rkr3/9/9/9/9/9/9/9/9/4K4 w - - 0 1")

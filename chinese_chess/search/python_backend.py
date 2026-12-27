@@ -39,6 +39,7 @@ class _Search:
         node_limit: Optional[int] = None,
         evaluator: Evaluator = BASELINE_EVALUATOR,
         position: Optional[Position] = None,
+        natural_limit_enabled: bool = True,
     ) -> None:
         self.nodes = 0
         self.deadline = deadline
@@ -46,6 +47,7 @@ class _Search:
         self.rule_history = rule_history
         self.node_limit = node_limit
         self.evaluator = evaluator
+        self.natural_limit_enabled = natural_limit_enabled
         self.updates_evaluation = evaluator.stateful
         self.evaluation: Optional[EvaluationContext] = (
             evaluator.new_context(position) if position is not None else None
@@ -73,7 +75,8 @@ class _Search:
 
     def _rule_critical(self) -> bool:
         return (
-            self.rule_history is not None
+            self.natural_limit_enabled
+            and self.rule_history is not None
             and self.rule_history.plies_since_capture >= RULE_CRITICAL_PLIES
         )
 
@@ -252,6 +255,7 @@ class _Search:
             position,
             self.rule_history,
             SEARCH_REPETITION_LIMIT,
+            natural_limit_enabled=self.natural_limit_enabled,
         )
         if decision is None:
             return None
@@ -673,6 +677,7 @@ def _search_python(
     node_limit: Optional[int] = None,
     evaluator: Evaluator = BASELINE_EVALUATOR,
     mate_policy: str = MATE_POLICY_SHORTEST,
+    natural_limit_enabled: bool = True,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -698,6 +703,7 @@ def _search_python(
         node_limit,
         evaluator,
         position,
+        natural_limit_enabled=natural_limit_enabled,
     )
     iterations: List[IterationInfo] = []
     previous_best: Optional[Move] = None

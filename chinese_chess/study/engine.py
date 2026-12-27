@@ -54,7 +54,11 @@ class StudyEngine:
 
     def _ensure_engine(self) -> object:
         if self._engine is None:
-            self._engine = self._engine_factory()
+            engine = self._engine_factory()
+            set_natural_limit = getattr(engine, "set_natural_limit", None)
+            if set_natural_limit is not None:
+                set_natural_limit(False)
+            self._engine = engine
         return self._engine
 
     def _cancel_active(self) -> None:

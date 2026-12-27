@@ -76,6 +76,7 @@ def _search_native_legacy(
     on_iteration: Optional[Callable[[IterationInfo], None]],
     evaluator: Evaluator,
     mate_policy: str,
+    natural_limit_enabled: bool = True,
 ) -> SearchResult:
     iterations: List[IterationInfo] = []
     shortest_win: Optional[int] = None
@@ -104,6 +105,10 @@ def _search_native_legacy(
         ):
             raise _StopNativeSearch
 
+    native_kwargs = {"nnue_model": _native_nnue_arguments(evaluator)}
+    if "natural_limit_enabled" in inspect.signature(native.search_native).parameters:
+        native_kwargs["natural_limit_enabled"] = natural_limit_enabled
+
     try:
         raw = native.search_native(
             position,
@@ -113,7 +118,7 @@ def _search_native_legacy(
             deadline,
             stop_requested,
             legacy_callback,
-            nnue_model=_native_nnue_arguments(evaluator),
+            **native_kwargs,
         )
     except _StopNativeSearch:
         last = iterations[-1]

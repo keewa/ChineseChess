@@ -14,7 +14,11 @@ class _FakeEngine:
         self.searches = []
         self.cancelled = 0
         self.closed = False
+        self.natural_limit = True
         self._next_id = 0
+
+    def set_natural_limit(self, enabled):
+        self.natural_limit = enabled
 
     def start_search(self, moves, depth=3, time_limit=None, mate_policy="shortest", fen=None):
         self._next_id += 1
@@ -111,6 +115,14 @@ class StudyEngineTest(unittest.TestCase):
             EngineEvent("bestmove", "bestmove a0a1", search_id)
         ]
         self.assertEqual(engine.poll(history, 0.1), "a0a1")
+
+    def test_study_engine_disables_natural_limit(self):
+        fake = _FakeEngine()
+        engine = StudyEngine(engine_factory=lambda: fake, depth=4)
+        fen = "4k4/9/9/9/9/9/9/9/9/4K4 w - - 0 1"
+
+        self.assertTrue(engine.request_move(fen))
+        self.assertFalse(fake.natural_limit)
 
     def test_failed_start_keeps_study_usable(self):
         def fail():

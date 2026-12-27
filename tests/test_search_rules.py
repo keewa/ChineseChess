@@ -1,8 +1,8 @@
 import time
 import unittest
 
-from chinese_chess.core.position import START_FEN
-from chinese_chess.core.rules import RuleHistory
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.core.rules import NATURAL_LIMIT_PLIES, RuleHistory
 from chinese_chess.search import MATE_SCORE, search
 from chinese_chess.search.python_backend import _Search
 from rule_cases import RULE_CASES
@@ -130,6 +130,30 @@ class SearchRuleIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(result.best_move)
         self.assertGreater(result.score, 500)
         self.assertNotEqual(result.best_move.coordinate(), "h0g2")
+
+    def test_natural_limit_can_be_disabled_for_study_positions(self):
+        fen = "5k3/9/9/9/9/9/9/9/9/R4K3 w - - 0 1"
+        for backend in ("native", "python"):
+            history = RuleHistory(Position.from_fen(fen))
+            history._capture_age = NATURAL_LIMIT_PLIES
+            position = history.rebuild_position()
+
+            enabled = search(
+                position,
+                3,
+                backend=backend,
+                rule_history=history,
+            )
+            disabled = search(
+                position,
+                3,
+                backend=backend,
+                rule_history=history,
+                natural_limit_enabled=False,
+            )
+
+            self.assertEqual(enabled.score, 0)
+            self.assertGreater(disabled.score, 0)
 
 
 if __name__ == "__main__":

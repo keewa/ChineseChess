@@ -29,8 +29,10 @@ class Searcher:
         evaluator: Evaluator = BASELINE_EVALUATOR,
         backend: Optional[str] = None,
         transposition_size_log: int = DEEP_TRANSPOSITION_SIZE_LOG,
+        natural_limit_enabled: bool = True,
     ) -> None:
         self.evaluator = evaluator
+        self.natural_limit_enabled = natural_limit_enabled
         self.backend = backend
         self._evaluator_identity = _evaluator_identity(evaluator)
         self._native_table = None
@@ -111,6 +113,7 @@ class Searcher:
             mate_policy=mate_policy,
             transposition_table=self._native_table,
             transposition_size_log=active_size_log,
+            natural_limit_enabled=self.natural_limit_enabled,
         )
 
 def search(
@@ -126,6 +129,7 @@ def search(
     mate_policy: str = MATE_POLICY_SHORTEST,
     transposition_table: object = None,
     transposition_size_log: Optional[int] = None,
+    natural_limit_enabled: bool = True,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -146,6 +150,7 @@ def search(
             node_limit,
             evaluator,
             mate_policy,
+            natural_limit_enabled,
         )
 
     native = _load_native_backend()
@@ -174,6 +179,7 @@ def search(
             node_limit,
             evaluator,
             mate_policy,
+            natural_limit_enabled,
         )
 
     if not supports_mate_policy:
@@ -188,6 +194,7 @@ def search(
             on_iteration,
             evaluator,
             mate_policy,
+            natural_limit_enabled,
         )
 
     native_callback = None
@@ -210,6 +217,7 @@ def search(
         mate_policy=mate_policy,
         transposition_table=transposition_table,
         transposition_size_log=transposition_size_log,
+        natural_limit_enabled=natural_limit_enabled,
     )
     iterations = tuple(
         IterationInfo(depth, score, nodes, tuple(variation))

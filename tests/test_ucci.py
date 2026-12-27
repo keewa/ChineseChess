@@ -7,7 +7,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from chinese_chess.core.position import START_FEN
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.core.rules import NATURAL_LIMIT_PLIES, RuleHistory
 from chinese_chess.search import IterationInfo, SearchResult
 from chinese_chess.match.ucci import UcciEngine
 
@@ -265,6 +266,31 @@ class UcciProcessTests(unittest.TestCase):
         self.assertNotIn("nobestmove", result.stdout)
         self.assertNotIn("bestmove ", result.stdout)
         self.assertIn("readyok", result.stdout)
+
+    def test_natural_limit_option_controls_long_endgame_search(self):
+        fen = "5k3/9/9/9/9/9/9/9/9/R4K3 w - - 0 1"
+        history = RuleHistory(Position.from_fen(fen))
+        history._capture_age = NATURAL_LIMIT_PLIES
+
+        def final_score(enabled):
+            output = io.StringIO()
+            engine = UcciEngine(io.StringIO(), output)
+            engine.handle(
+                "setoption naturallimit {}".format(
+                    "true" if enabled else "false"
+                )
+            )
+            engine.position = history.rebuild_position()
+            engine.rule_history = history.copy()
+            engine.start_search(["depth", "3"])
+            engine.wait_for_search()
+            for line in output.getvalue().splitlines():
+                if line.startswith("info depth 3 score "):
+                    return int(line.split()[4])
+            self.fail("missing depth 3 score: {}".format(output.getvalue()))
+
+        self.assertEqual(final_score(True), 0)
+        self.assertGreater(final_score(False), 0)
 
 
 if __name__ == "__main__":

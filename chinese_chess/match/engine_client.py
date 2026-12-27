@@ -40,6 +40,7 @@ class EngineClient:
             Tuple[int, Tuple[str, ...], int, Optional[float], str, Optional[str]]
         ] = None
         self._closed = True
+        self.natural_limit_enabled = True
         self.process = None
         self._reader = None
         self._start_process(
@@ -89,6 +90,8 @@ class EngineClient:
             self._wait_for("ucciok", self.startup_timeout)
             self.send("isready")
             self._wait_for("readyok", self.startup_timeout)
+            if not self.natural_limit_enabled:
+                self.send("setoption naturallimit false")
         except Exception:
             self.close()
             raise
@@ -106,6 +109,14 @@ class EngineClient:
         for line in self.process.stdout:
             messages.put(line.rstrip("\r\n"))
         messages.put(None)
+
+    def set_natural_limit(self, enabled: bool) -> None:
+        if self._closed:
+            raise RuntimeError("engine process is closed")
+        self.natural_limit_enabled = enabled
+        self.send(
+            "setoption naturallimit {}".format("true" if enabled else "false")
+        )
 
     def send(self, command: str) -> None:
         if self._closed or self.process.stdin is None:

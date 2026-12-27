@@ -194,6 +194,24 @@ class EngineClientTests(unittest.TestCase):
             finally:
                 engine.close()
 
+    def test_natural_limit_option_keeps_the_engine_searchable(self):
+        engine = EngineClient()
+        try:
+            engine.set_natural_limit(False)
+            engine.start_search((), depth=1)
+            events = self._poll_until_bestmove(engine)
+            self.assertTrue(
+                any(event.kind == "bestmove" for event in events)
+            )
+            engine.set_natural_limit(True)
+            engine.start_search((), depth=1)
+            events = self._poll_until_bestmove(engine)
+            self.assertTrue(
+                any(event.kind == "bestmove" for event in events)
+            )
+        finally:
+            engine.close()
+
 
 if __name__ == "__main__":
     unittest.main()

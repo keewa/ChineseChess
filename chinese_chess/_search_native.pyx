@@ -342,6 +342,7 @@ ctypedef struct Search:
     PyObject* stop_callback
     PyObject* perf_counter_func
     bint has_deadline
+    bint natural_limit_enabled
     int32_t callback_error
     int32_t stopped
     int32_t overflow
@@ -937,7 +938,10 @@ cdef void history_pop(Search* search) noexcept nogil:
 
 
 cdef inline bint rule_critical(Search* search) noexcept nogil:
-    return search.rule.capture_age >= RULE_CRITICAL_PLIES
+    return (
+        search.natural_limit_enabled
+        and search.rule.capture_age >= RULE_CRITICAL_PLIES
+    )
 
 
 cdef void load_rule_position(
@@ -3466,7 +3470,10 @@ cdef int32_t rule_result(Search* search, int ply) noexcept nogil:
     if ply == 0:
         return INFINITY + 1
     repeated = occurrence_count_current(search) >= SEARCH_REPETITION_LIMIT
-    natural_limit = search.rule.capture_age >= NATURAL_LIMIT_PLIES
+    natural_limit = (
+        search.natural_limit_enabled
+        and search.rule.capture_age >= NATURAL_LIMIT_PLIES
+    )
     if not repeated and not natural_limit:
         return INFINITY + 1
     if not has_any_legal_move(search):
@@ -3937,6 +3944,7 @@ def search_native(
     object profile_nnue=False,
     object transposition_table=None,
     object transposition_size_log=None,
+    object natural_limit_enabled=True,
 ):
     cdef Search* search
     cdef NativeTranspositionTable table
@@ -3994,6 +4002,7 @@ def search_native(
     search.tt_age = table.ages
     search.tt_mask = (<uint32_t>1 << active_tt_log) - 1
     search.tt_generation = table.current_generation
+    search.natural_limit_enabled = 1 if natural_limit_enabled else 0
 
     try:
         initialize_board(&search.board, position)

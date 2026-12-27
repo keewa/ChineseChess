@@ -121,6 +121,12 @@ class UcciEngine:
                 self.use_milliseconds = value == "true"
             else:
                 self.write("info string error: usemillisec must be true or false")
+        elif len(args) == 2 and args[0].lower() == "naturallimit":
+            value = args[1].lower()
+            if value in ("true", "false"):
+                self.searcher.natural_limit_enabled = value == "true"
+            else:
+                self.write("info string error: naturallimit must be true or false")
 
     def set_position(self, args: Sequence[str]) -> None:
         if not args:
