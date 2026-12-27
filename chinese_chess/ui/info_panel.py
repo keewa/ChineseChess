@@ -9,9 +9,9 @@ from chinese_chess.core.layout import BLACK, BOARD_WIDTH, RED
 from chinese_chess.core.notation import ChineseMove
 from chinese_chess.core.position import Position
 from chinese_chess.core.rules import RuleDecision
-from ..search import mate_distance
 from .controls import draw_button, draw_value_box
 from .drawing import Drawing
+from .score_display import SCORE_BLACK_TEXT, SCORE_RED_TEXT, ScoreDisplay
 from .workspace import PANEL_HEIGHT
 
 PANEL_MARGIN = 20
@@ -47,9 +47,7 @@ TEXT = (37, 38, 42)
 MUTED = (92, 88, 82)
 RED_COLOR = (184, 45, 43)
 BLACK_COLOR = (37, 38, 42)
-PANEL_RED_TEXT = (159, 48, 47)
-SCORE_RED_TEXT = PANEL_RED_TEXT
-SCORE_BLACK_TEXT = TEXT
+PANEL_RED_TEXT = SCORE_RED_TEXT
 HINT_GREEN = (76, 133, 89)
 
 
@@ -128,8 +126,9 @@ class InfoPanel:
         self.title_font = drawing.font(26, bold=True)
         self.body_font = drawing.font(20)
         self.small_font = drawing.font(16)
-        self.evaluation_text_font = drawing.font(18, bold=True)
-        self.depth_number_font = drawing.tabular_font(18)
+        self.score_display = ScoreDisplay.from_drawing(drawing)
+        self.evaluation_text_font = self.score_display.mate_font
+        self.depth_number_font = self.score_display.number_font
         self.control_number_font = drawing.tabular_font(24)
 
     def __getattr__(self, name: str) -> object:
@@ -421,14 +420,11 @@ class InfoPanel:
                         round(evaluation_center_y - evaluation_ink.centery),
                     ),
                 )
-                presentation = self._seat_score_display(side)
+                presentation = self.score_display.presentation(
+                    self.side_scores[side]
+                )
                 if presentation is not None:
-                    text, color = presentation
-                    font = (
-                        self.evaluation_text_font
-                        if mate_distance(self.side_scores[side]) is not None
-                        else self.depth_number_font
-                    )
+                    text, color, font = presentation
                     evaluation = font.render(text, True, color)
                     evaluation_ink = evaluation.get_bounding_rect()
                     self._blit(
@@ -487,24 +483,6 @@ class InfoPanel:
 
     def _red_score(self, score: int) -> int:
         return score if self.search_side == RED else -score
-
-    def _seat_score_display(
-        self,
-        side: int,
-    ) -> Optional[Tuple[str, Tuple[int, int, int]]]:
-        score = self.side_scores[side]
-        if score is None:
-            return None
-        plies = mate_distance(score)
-        if plies is not None:
-            if score > 0:
-                return "胜 · {}着".format(plies), SCORE_RED_TEXT
-            return "负 · {}着".format(plies), SCORE_BLACK_TEXT
-        if score > 0:
-            return "+{}".format(score), SCORE_RED_TEXT
-        if score < 0:
-            return str(score), SCORE_BLACK_TEXT
-        return "0", MUTED
 
     def _layout_notation(
         self,

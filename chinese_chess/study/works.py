@@ -48,6 +48,15 @@ class StudyWorks:
         info = self.get(self.category_works.get(category))
         return info.group_note if info else ""
 
+    def volume_label(self, category: str, volume: int) -> str:
+        info = self.get(self.category_works.get(category))
+        if info is None or volume <= 0:
+            return ""
+        for name, number in info.volumes.items():
+            if number == volume:
+                return name
+        return ""
+
     @classmethod
     def from_directory(cls, directory: Path) -> "StudyWorks":
         path = directory / WORKS_FILENAME

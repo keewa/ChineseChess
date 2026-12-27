@@ -140,7 +140,7 @@ class StudyApp:
                 )
             return
         if kind not in ("note", "follow"):
-            self.engine.interrupt(clear_score=True)
+            self.engine.interrupt(clear_score=False)
         if kind == "study" and len(action) == 2:
             self.panel.close_catalog()
             if action[1] == self.session.game.id:
@@ -152,6 +152,7 @@ class StudyApp:
                 self.panel.set_notice("无法载入所选棋局，仍保留当前棋局")
                 return
             self.session = StudySession(game)
+            self.engine.reset_scores()
             self.panel.reset_for_study()
             changed = True
         elif kind == "select" and len(action) == 2:
@@ -216,6 +217,7 @@ class StudyApp:
             self.board.reset()
         if changed:
             self._clear_selection()
+            self.engine.restore_score(self.session.state().rule_history)
 
     def _clear_selection(self) -> None:
         self.selected_square = None

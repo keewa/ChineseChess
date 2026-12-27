@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Callable, Dict, Optional
 
 from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
@@ -39,6 +39,8 @@ class StudyEngine:
         self._search_id: Optional[int] = None
         self._search_red_to_move = True
         self._score: Optional[int] = None
+        self._score_by_key: Dict[str, int] = {}
+        self._search_key = ""
         self._error = ""
         self._next_search_at: Optional[float] = None
         self._closed = False
@@ -80,10 +82,30 @@ class StudyEngine:
             return source
         raise TypeError("study search requires a FEN or rule history")
 
+    @staticmethod
+    def _position_key(source: object) -> str:
+        if isinstance(source, str):
+            return source
+        if isinstance(source, RuleHistory):
+            return "{}|{}".format(
+                source.root_fen,
+                "".join(source.entries_to_coordinates()),
+            )
+        return ""
+
+    def restore_score(self, source: object) -> None:
+        key = self._position_key(source)
+        self._score = self._score_by_key.get(key)
+
+    def reset_scores(self) -> None:
+        self._score_by_key.clear()
+        self._score = None
+
     def _start_search(self, source: object) -> bool:
         if self._search_id is not None:
             return False
         history = self._rule_history(source)
+        self._search_key = self._position_key(history)
         try:
             engine = self._ensure_engine()
             self._search_red_to_move = history.current_key.side == RED
@@ -207,6 +229,8 @@ class StudyEngine:
                     self._score = (
                         score if self._search_red_to_move else -score
                     )
+                    if self._search_key:
+                        self._score_by_key[self._search_key] = self._score
 
     def close(self) -> None:
         if self._closed:

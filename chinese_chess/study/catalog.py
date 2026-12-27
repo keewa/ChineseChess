@@ -29,6 +29,7 @@ class StudyEntry:
     work_id: Optional[str] = None
     work_order: Tuple[int, int] = (0, 0)
     group_note: str = ""
+    volume_label: str = ""
     path: Optional[Path] = None
 
 
@@ -56,13 +57,15 @@ def _entry_from_text(
         work_id = None
     else:
         work_id = work_id.strip()
+    order = parse_work_order(raw.get("work_order"))
     return StudyEntry(
         study_id,
         title.strip(),
         category,
         work_id=work_id,
-        work_order=parse_work_order(raw.get("work_order")),
+        work_order=order,
         group_note=works.group_note(category),
+        volume_label=works.volume_label(category, order[0]),
         path=path,
     )
 

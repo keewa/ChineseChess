@@ -95,6 +95,7 @@ class StudySelectionTest(unittest.TestCase):
                 self.assertTrue(app.session.is_deviated)
 
                 app.handle_event(key_event(pygame.K_TAB))
+                app.handle_event(key_event(pygame.K_RETURN))
                 app.handle_event(key_event(pygame.K_DOWN))
                 app.handle_event(key_event(pygame.K_RETURN))
                 app.draw()
@@ -140,6 +141,7 @@ class StudySelectionTest(unittest.TestCase):
                 second.write_text("{", encoding="utf-8")
 
                 app.handle_event(key_event(pygame.K_TAB))
+                app.handle_event(key_event(pygame.K_RETURN))
                 app.handle_event(key_event(pygame.K_DOWN))
                 app.handle_event(key_event(pygame.K_RETURN))
                 app.draw()

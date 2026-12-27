@@ -124,6 +124,31 @@ class StudyEngineTest(unittest.TestCase):
         self.assertTrue(engine.request_move(fen))
         self.assertFalse(fake.natural_limit)
 
+    def test_restoring_a_previously_scored_position_keeps_its_score(self):
+        fake = _FakeEngine()
+        engine = StudyEngine(engine_factory=lambda: fake, depth=4)
+        first = RuleHistory.from_fen(START_FEN, ("h0g2", "h9g7"))
+        second = RuleHistory.from_fen(START_FEN, ("h0g2",))
+
+        engine.request_move(first)
+        search_id = fake.searches[0][0]
+        fake.events = [
+            EngineEvent("info", "info depth 4 score 80", search_id),
+            EngineEvent("bestmove", "bestmove a0a1", search_id),
+        ]
+        engine.poll(first, 0.1)
+        self.assertEqual(engine.status().score, 80)
+
+        engine.interrupt(clear_score=False)
+        engine.restore_score(second)
+        self.assertIsNone(engine.status().score)
+        engine.restore_score(first)
+        self.assertEqual(engine.status().score, 80)
+
+        engine.reset_scores()
+        engine.restore_score(first)
+        self.assertIsNone(engine.status().score)
+
     def test_failed_start_keeps_study_usable(self):
         def fail():
             raise OSError("engine missing")
