@@ -1,15 +1,13 @@
 {
   "schema": 1,
-  "id": "sanzhanlvbu",
-  "title": "三战吕布",
-  "category": "江湖陷阱",
-  "claimed_result": "红胜",
-  "original_author": "蒋权",
-  "original_work": "江湖百局秘谱",
-  "publication_era": "1994年首版",
-  "publication_year": 1994,
-  "move_source": "江湖百局秘谱 第95局 三战吕布",
-  "initial_fen": "3k1r2c/4P4/b8/P8/p8/9/3p2CCR/4p3B/5p3/4K1B2 w - - 0 1",
+  "id": "daiziruchao",
+  "title": "带子入朝",
+  "category": "名局赏析",
+  "claimed_result": "和",
+  "revised_result": null,
+  "work_id": "jiaozhuzhai",
+  "move_source": "江湖排局集成 第2局 带子入朝",
+  "initial_fen": "1rPrk4/7R1/4b4/9/9/9/6P2/9/5p3/4KA3 w - - 0 1",
   "nodes": [
     {
       "id": "root",
@@ -19,187 +17,217 @@
     {
       "id": "m001",
       "parent": "root",
-      "move": "h3h9"
+      "move": "c9d9"
     },
     {
       "id": "m002",
       "parent": "m001",
-      "move": "f9h9"
+      "move": "e9f9"
     },
     {
       "id": "m003",
       "parent": "m002",
-      "move": "e0d0"
+      "move": "h8h9"
     },
     {
       "id": "m004",
       "parent": "m003",
-      "move": "i9i2"
+      "move": "f9f8"
     },
     {
       "id": "m005",
       "parent": "m004",
-      "move": "g3g1"
+      "move": "e0d0"
     },
     {
       "id": "m006",
       "parent": "m005",
-      "move": "i2i0"
+      "move": "b9b0"
     },
     {
       "id": "m007",
       "parent": "m006",
-      "move": "i3i0"
+      "move": "d0d1"
     },
     {
       "id": "m008",
       "parent": "m007",
-      "move": "f1e1"
+      "move": "b0b5"
     },
     {
       "id": "m009",
       "parent": "m008",
-      "move": "g0e2"
+      "move": "h9h8"
     },
     {
       "id": "m010",
       "parent": "m009",
-      "move": "d3d2"
+      "move": "f8f7"
     },
     {
       "id": "m011",
       "parent": "m010",
-      "move": "e2g4"
+      "move": "h8h2"
     },
     {
       "id": "m012",
       "parent": "m011",
-      "move": "h9f9"
+      "move": "e7g9"
     },
     {
       "id": "m013",
       "parent": "m012",
-      "move": "g1h1"
+      "move": "g3g4"
     },
     {
       "id": "m014",
       "parent": "m013",
-      "move": "f9h9"
+      "move": "g9i7"
     },
     {
       "id": "m015",
       "parent": "m014",
-      "move": "i0f0"
+      "move": "h2d2"
     },
     {
       "id": "m016",
       "parent": "m015",
-      "move": "h9i9"
+      "move": "b5b1"
     },
     {
       "id": "m017",
       "parent": "m016",
-      "move": "g4i2"
+      "move": "d1d0"
     },
     {
       "id": "m018",
       "parent": "m017",
-      "move": "i9g9"
+      "move": "b1b0"
     },
     {
       "id": "m019",
       "parent": "m018",
-      "move": "h1i1"
+      "move": "d0d1"
     },
     {
       "id": "m020",
       "parent": "m019",
-      "move": "g9e9"
+      "move": "b0f0"
     },
     {
       "id": "m021",
       "parent": "m020",
-      "move": "f0f8"
+      "move": "d2d5"
     },
     {
       "id": "m022",
       "parent": "m021",
-      "move": "e9h9"
+      "move": "f0b0"
     },
     {
       "id": "m023",
       "parent": "m022",
-      "move": "f8g8"
+      "move": "g4g5"
     },
     {
       "id": "m024",
       "parent": "m023",
-      "move": "e1d1"
+      "move": "b0b6"
     },
     {
       "id": "m025",
       "parent": "m024",
-      "move": "d0e0"
+      "move": "g5f5"
     },
     {
       "id": "m026",
       "parent": "m025",
-      "move": "d2e2"
+      "move": "f7f8"
     },
     {
       "id": "m027",
       "parent": "m026",
-      "move": "e0f0"
+      "move": "d9e9"
     },
     {
       "id": "m028",
       "parent": "m027",
-      "move": "e2f2"
+      "move": "i7g9"
     },
     {
       "id": "m029",
       "parent": "m028",
-      "move": "g8g1"
+      "move": "d5d8"
     },
     {
       "id": "m030",
       "parent": "m029",
-      "move": "d1e1"
+      "move": "f8f7"
     },
     {
       "id": "m031",
       "parent": "m030",
-      "move": "i2g0"
+      "move": "d8d5"
     },
     {
       "id": "m032",
       "parent": "m031",
-      "move": "f2e2"
+      "move": "f7f8"
     },
     {
       "id": "m033",
       "parent": "m032",
-      "move": "i1e1"
+      "move": "d5d8"
     },
     {
       "id": "m034",
       "parent": "m033",
-      "move": "e2e1"
+      "move": "f8f7"
     },
     {
       "id": "m035",
       "parent": "m034",
-      "move": "g1e1"
+      "move": "d8d5"
     },
     {
       "id": "m036",
       "parent": "m035",
-      "move": "h9h0"
+      "move": "b6b1"
     },
     {
       "id": "m037",
       "parent": "m036",
-      "move": "e1d1"
+      "move": "d1d2"
+    },
+    {
+      "id": "m038",
+      "parent": "m037",
+      "move": "b1b2"
+    },
+    {
+      "id": "m039",
+      "parent": "m038",
+      "move": "d2d1"
+    },
+    {
+      "id": "m040",
+      "parent": "m039",
+      "move": "b2e2"
+    },
+    {
+      "id": "m041",
+      "parent": "m040",
+      "move": "f5f6"
+    },
+    {
+      "id": "m042",
+      "parent": "m041",
+      "move": "f7e7"
+    },
+    {
+      "id": "m043",
+      "parent": "m042",
+      "move": "d5d6"
     }
   ]
 }

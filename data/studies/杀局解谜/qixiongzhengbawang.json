@@ -1,15 +1,13 @@
 {
   "schema": 1,
-  "id": "chemalengzhao2",
-  "title": "车马冷着(二)",
-  "category": "基础杀法",
+  "id": "qixiongzhengbawang",
+  "title": "七雄争霸",
+  "category": "杀局解谜",
   "claimed_result": "红胜",
-  "original_author": "朱晋桢",
-  "original_work": "橘中秘",
-  "publication_era": "崇祯五年",
-  "publication_year": 1632,
-  "move_source": "橘中秘 残局 车马冷着(第2局)",
-  "initial_fen": "2ba1k3/4a4/4b4/5N1R1/9/9/3pp4/4B4/4rp3/2BK5 w - - 0 1",
+  "revised_result": null,
+  "work_id": "shiqingyaju",
+  "move_source": "适情雅趣 第89局 七雄争霸",
+  "initial_fen": "2bak1b2/1n3P3/3a5/4p1p1N/6P1C/2R6/C1R1Pp1n1/3A5/3K2crc/3Ar4 w - - 0 1",
   "nodes": [
     {
       "id": "root",
@@ -19,117 +17,137 @@
     {
       "id": "m001",
       "parent": "root",
-      "move": "h6h9"
+      "move": "f8f9"
     },
     {
       "id": "m002",
       "parent": "m001",
-      "move": "f9f8"
+      "move": "e9f9"
     },
     {
       "id": "m003",
       "parent": "m002",
-      "move": "f6h7"
+      "move": "i6h8"
     },
     {
       "id": "m004",
       "parent": "m003",
-      "move": "f8f7"
+      "move": "f9e9"
     },
     {
       "id": "m005",
       "parent": "m004",
-      "move": "h9h8"
+      "move": "i5i9"
     },
     {
       "id": "m006",
       "parent": "m005",
-      "move": "e7g5"
+      "move": "g9e7"
     },
     {
       "id": "m007",
       "parent": "m006",
-      "move": "h8g8"
+      "move": "h8f7"
     },
     {
       "id": "m008",
       "parent": "m007",
-      "move": "f7e7"
+      "move": "e9f9"
     },
     {
       "id": "m009",
       "parent": "m008",
-      "move": "g8g5"
+      "move": "f7g9"
     },
     {
       "id": "m010",
       "parent": "m009",
-      "move": "e8f7"
+      "move": "f9f8"
     },
     {
       "id": "m011",
       "parent": "m010",
-      "move": "h7f6"
+      "move": "c4f4"
     },
     {
       "id": "m012",
       "parent": "m011",
-      "move": "e7e8"
+      "move": "h3f4"
     },
     {
       "id": "m013",
       "parent": "m012",
-      "move": "g5g8"
+      "move": "c3c8"
     },
     {
       "id": "m014",
       "parent": "m013",
-      "move": "e8e7"
+      "move": "d7e8"
     },
     {
       "id": "m015",
       "parent": "m014",
-      "move": "g8d8"
+      "move": "a3f3"
     },
     {
       "id": "m016",
       "parent": "m015",
-      "move": "f7e8"
+      "move": "f4h3"
     },
     {
       "id": "m017",
       "parent": "m016",
-      "move": "d8d4"
+      "move": "g9f7"
     },
     {
       "id": "m018",
       "parent": "m017",
-      "move": "e7f7"
+      "move": "f8f7"
     },
     {
       "id": "m019",
       "parent": "m018",
-      "move": "d4f4"
+      "move": "g5f5"
     },
     {
       "id": "m020",
       "parent": "m019",
-      "move": "f7e7"
+      "move": "h3f4"
     },
     {
       "id": "m021",
       "parent": "m020",
-      "move": "f6g8"
+      "move": "f5f6"
     },
     {
       "id": "m022",
       "parent": "m021",
-      "move": "e7d7"
+      "move": "f7f8"
     },
     {
       "id": "m023",
       "parent": "m022",
-      "move": "f4d4"
+      "move": "f6f7"
+    },
+    {
+      "id": "m024",
+      "parent": "m023",
+      "move": "f8f9"
+    },
+    {
+      "id": "m025",
+      "parent": "m024",
+      "move": "f7f8"
+    },
+    {
+      "id": "m026",
+      "parent": "m025",
+      "move": "f9e9"
+    },
+    {
+      "id": "m027",
+      "parent": "m026",
+      "move": "f8f9"
     }
   ]
 }

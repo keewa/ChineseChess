@@ -1,0 +1,119 @@
+{
+  "works": {
+    "juzhongmi": {
+      "name": "橘中秘",
+      "author": "朱晋桢",
+      "era": "明崇祯五年",
+      "year": 1632,
+      "tier": 1,
+      "kind": "全局＋残局",
+      "catalog": "https://www.xiangqipu.com/qipu/list/8010310.html",
+      "collation": "GitHub liangqi/xqwizard《橘中秘》PGN",
+      "volumes": {
+        "得先": 1,
+        "让先": 2,
+        "让双马": 3,
+        "让左马": 4
+      }
+    },
+    "meihuapu": {
+      "name": "梅花谱",
+      "author": "王再越",
+      "era": "清康熙",
+      "year": null,
+      "tier": 1,
+      "kind": "全局",
+      "catalog": "https://www.xiangqipu.com/qipu/list/4556358.html",
+      "collation": "GitHub liangqi/xqwizard《梅花谱》PGN"
+    },
+    "shiqingyaju": {
+      "name": "适情雅趣",
+      "author": "徐芝",
+      "era": "明隆庆四年",
+      "year": 1570,
+      "tier": 1,
+      "kind": "残局",
+      "catalog": "https://www.xiangqipu.com/qipu/list/7391814.html"
+    },
+    "xinwucanbian": {
+      "name": "心武残编",
+      "author": "薛丙（橘隐居士）",
+      "era": "清嘉庆五年",
+      "year": 1800,
+      "tier": 2,
+      "kind": "排局"
+    },
+    "baijuxiangqipu": {
+      "name": "百局象棋谱",
+      "author": "三乐居士",
+      "era": "清嘉庆六年",
+      "year": 1801,
+      "tier": 2,
+      "kind": "排局"
+    },
+    "yuanshenhaikuo": {
+      "name": "渊深海阔",
+      "author": "陈文乾",
+      "era": "清嘉庆十三年",
+      "year": 1808,
+      "tier": 2,
+      "kind": "排局"
+    },
+    "jiaozhuzhai": {
+      "name": "蕉竹斋象棋谱",
+      "author": "佚名",
+      "era": "清代中叶抄本",
+      "year": null,
+      "tier": 4,
+      "kind": "排局抄本"
+    },
+    "huyaji": {
+      "name": "湖涯集",
+      "author": "佚名",
+      "era": "晚清抄本",
+      "year": null,
+      "tier": 4,
+      "kind": "排局抄本"
+    },
+    "baibianxiangqipu": {
+      "name": "百变象棋谱",
+      "author": "祖龙氏",
+      "era": "明嘉靖元年重刻",
+      "year": 1522,
+      "tier": 4,
+      "kind": "残局"
+    },
+    "jianghubaijumipu": {
+      "name": "江湖百局秘谱",
+      "author": "蒋权",
+      "era": "1994年首版",
+      "year": 1994,
+      "kind": "现代汇编"
+    },
+    "minjiancanqixuan": {
+      "name": "民间象棋排局选",
+      "author": "瞿问秋、杨明忠",
+      "era": "1959年1月初版",
+      "year": 1959,
+      "kind": "现代汇编"
+    },
+    "minjiancanqijiemi": {
+      "name": "民间残棋揭秘",
+      "author": "王伟、李中健",
+      "era": "1998年1月初版",
+      "year": 1998,
+      "kind": "现代汇编"
+    },
+    "julinsoumilu": {
+      "name": "桔林搜秘录",
+      "author": "彭树荣、冯世英",
+      "era": "当代手抄本",
+      "year": null,
+      "kind": "现代抄本"
+    }
+  },
+  "category_works": {
+    "橘中秘·全局": "juzhongmi",
+    "梅花谱·全局": "meihuapu"
+  }
+}

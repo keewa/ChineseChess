@@ -165,5 +165,91 @@ class StudySelectionTest(unittest.TestCase):
                 pygame.quit()
 
 
+class StudyWorksTest(unittest.TestCase):
+    def test_bundled_work_ids_resolve_to_work_info(self) -> None:
+        catalog = StudyCatalog.bundled()
+        for entry in catalog.entries:
+            if entry.work_id is None:
+                continue
+            work = catalog.works.get(entry.work_id)
+            self.assertIsNotNone(work, entry.work_id)
+            game = catalog.load(entry.id)
+            self.assertEqual(game.original_work, work.name)
+            self.assertEqual(game.original_author, work.author)
+            self.assertEqual(game.publication_era, work.era)
+            self.assertEqual(game.publication_year, work.year)
+
+    def test_works_file_supplies_group_note_and_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "works.json").write_text(
+                json.dumps(
+                    {
+                        "works": {
+                            "sample": {
+                                "name": "示例谱",
+                                "author": "某作者",
+                                "era": "某年代",
+                                "year": 2000,
+                            }
+                        },
+                        "category_works": {"示例组": "sample"},
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            first = study_data("later", "第二局", ("e0f0",))
+            first["category"] = "示例组"
+            first["work_id"] = "sample"
+            first["work_order"] = [1, 2]
+            second = study_data("earlier", "第一局", ("e0f0",))
+            second["category"] = "示例组"
+            second["work_id"] = "sample"
+            second["work_order"] = [1, 1]
+            (directory / "later.json").write_text(
+                json.dumps(first, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            (directory / "earlier.json").write_text(
+                json.dumps(second, ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+            catalog = StudyCatalog.from_directory(directory)
+            self.assertEqual(
+                [entry.id for entry in catalog.entries],
+                ["earlier", "later"],
+            )
+            self.assertEqual(
+                catalog.entries[0].group_note,
+                "某作者 · 某年代（2000）",
+            )
+            game = catalog.load("earlier")
+            self.assertEqual(game.original_work, "示例谱")
+            self.assertEqual(game.original_author, "某作者")
+
+    def test_subdirectories_are_scanned_and_loaded_by_id(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            group = directory / "示例组"
+            group.mkdir()
+            (directory / "works.json").write_text("{}", encoding="utf-8")
+            (group / "sample-1-1.json").write_text(
+                json.dumps(
+                    study_data("sample-1-1", "第一局", ("e0f0",)),
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            catalog = StudyCatalog.from_directory(directory)
+            self.assertEqual(
+                [entry.id for entry in catalog.entries],
+                ["sample-1-1"],
+            )
+            self.assertEqual(catalog.load("sample-1-1").title, "第一局")
+
+
 if __name__ == "__main__":
     unittest.main()

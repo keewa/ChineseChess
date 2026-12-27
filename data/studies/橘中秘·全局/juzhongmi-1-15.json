@@ -1,15 +1,13 @@
 {
   "schema": 1,
-  "id": "xiaolieshoupaoxiangxianju",
-  "title": "小列手炮弃象陷车局",
-  "category": "古谱妙手",
-  "claimed_result": "和",
+  "id": "juzhongmi-1-15",
+  "title": "右炮横车破缠角马象局",
+  "category": "橘中秘·全局",
+  "claimed_result": "红胜",
   "revised_result": null,
-  "original_author": "朱晋桢",
-  "original_work": "橘中秘",
-  "publication_era": "崇祯五年",
-  "publication_year": 1632,
-  "move_source": "橘中秘 让先第11局 小列手炮弃象陷车局",
+  "work_id": "juzhongmi",
+  "work_order": [1, 15],
+  "move_source": null,
   "initial_fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
   "nodes": [
     {
@@ -25,7 +23,7 @@
     {
       "id": "m002",
       "parent": "m001",
-      "move": "b7e7"
+      "move": "c9e7"
     },
     {
       "id": "m003",
@@ -35,57 +33,62 @@
     {
       "id": "m004",
       "parent": "m003",
-      "move": "b9c7"
+      "move": "b9d8"
     },
     {
       "id": "m005",
       "parent": "m004",
-      "move": "i0h0"
+      "move": "i0i1"
     },
     {
       "id": "m006",
       "parent": "m005",
-      "move": "h9g7"
+      "move": "h9i7"
     },
     {
       "id": "m007",
       "parent": "m006",
-      "move": "h0h6"
+      "move": "i1f1"
     },
     {
       "id": "m008",
       "parent": "m007",
-      "move": "a9a8"
+      "move": "i9h9"
     },
     {
       "id": "m009",
       "parent": "m008",
-      "move": "h6g6"
+      "move": "f1f8"
     },
     {
       "id": "m010",
       "parent": "m009",
-      "move": "g7h9"
+      "move": "d8f7"
     },
     {
       "id": "m011",
       "parent": "m010",
-      "move": "g6g9"
+      "move": "e2e6"
     },
     {
       "id": "m012",
       "parent": "m011",
-      "move": "e7g7"
+      "move": "d9e8"
     },
     {
       "id": "m013",
       "parent": "m012",
-      "move": "b0a2"
+      "move": "b2f2"
     },
     {
       "id": "m014",
       "parent": "m013",
-      "move": "c9e7"
+      "move": "f7g5"
+    },
+    {
+      "id": "m015",
+      "parent": "m014",
+      "move": "f2f9"
     }
   ]
 }

@@ -4,7 +4,7 @@ ChineseChess/
 ├─ docs/                  设计文档和 Agent 训练接手说明
 ├─ assets/                图标、字体等程序资源
 ├─ data/                  随版本分发的静态数据
-│  ├─ studies/            排局数据
+│  ├─ studies/            研习棋局，按分组子目录；works.json 记谱级信息
 │  ├─ openings/           真实开局
 │  ├─ play_book/          电脑开局库
 │  └─ models/current.npz  界面和引擎默认模型

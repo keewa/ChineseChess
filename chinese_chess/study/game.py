@@ -9,6 +9,8 @@ from chinese_chess.core.notation import translate_move
 from chinese_chess.core.position import Move, Position
 from chinese_chess.paths import STUDIES_DIR
 
+from .works import StudyWorks, study_files
+
 
 class StudyDataError(ValueError):
     """A study file cannot be shown as a verified move tree."""
@@ -48,6 +50,7 @@ class StudyGame:
     root_id: str
     nodes: Mapping[str, StudyNode]
     node_order: Tuple[str, ...]
+    work_id: Optional[str] = None
 
 
 def _required_text(value: object, field: str) -> str:
@@ -110,7 +113,10 @@ def _parse_move(position: Position, coordinate: str) -> Tuple[Move, str]:
     return move, notation
 
 
-def parse_study(raw: object) -> StudyGame:
+def parse_study(
+    raw: object,
+    works: Optional[StudyWorks] = None,
+) -> StudyGame:
     if not isinstance(raw, dict):
         raise StudyDataError("棋局文件顶层必须是对象")
     if raw.get("schema") != 1:
@@ -209,35 +215,53 @@ def parse_study(raw: object) -> StudyGame:
     if len(built) != len(order):
         raise StudyDataError("着法树含有无法从初始局面到达的节点")
 
+    work_id = _optional_text(raw.get("work_id"), "原谱标识")
+    work = works.get(work_id) if works is not None else None
+    original_author = (
+        work.author if work else _optional_text(raw.get("original_author"), "原编著者")
+    )
+    original_work = (
+        work.name if work else _optional_text(raw.get("original_work"), "原谱名")
+    )
+    publication_era = (
+        work.era
+        if work
+        else _optional_text(raw.get("publication_era"), "刊印纪年")
+    )
+    publication_year = (
+        work.year
+        if work
+        else _optional_year(raw.get("publication_year"), "刊印年份")
+    )
     return StudyGame(
         id=game_id,
         title=title,
         claimed_result=result,
         revised_result=_optional_result(raw.get("revised_result"), "校订结论"),
-        original_author=_optional_text(raw.get("original_author"), "原编著者"),
-        original_work=_optional_text(raw.get("original_work"), "原谱名"),
+        original_author=original_author,
+        original_work=original_work,
         alias=_optional_text(raw.get("alias"), "别名"),
-        publication_era=_optional_text(
-            raw.get("publication_era"),
-            "刊印纪年",
-        ),
-        publication_year=_optional_year(
-            raw.get("publication_year"),
-            "刊印年份",
-        ),
+        publication_era=publication_era,
+        publication_year=publication_year,
         move_source=_optional_text(raw.get("move_source"), "着法来源"),
         root_id=root_id,
         nodes=built,
         node_order=tuple(order),
+        work_id=work_id,
     )
 
 
 def load_bundled_study(game_id: str = "qixingjuhui") -> StudyGame:
     if not game_id or not game_id.replace("_", "").replace("-", "").isalnum():
         raise StudyDataError("棋局标识不正确")
-    path = STUDIES_DIR / (game_id + ".json")
+    path = next(
+        (item for item in study_files(STUDIES_DIR) if item.stem == game_id),
+        None,
+    )
+    if path is None:
+        raise StudyDataError("无法读取棋局数据：未找到 {}".format(game_id))
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise StudyDataError("无法读取棋局数据：{}".format(exc)) from exc
-    return parse_study(raw)
+    return parse_study(raw, works=StudyWorks.from_directory(STUDIES_DIR))

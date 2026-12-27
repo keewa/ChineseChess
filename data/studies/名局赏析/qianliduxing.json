@@ -6,10 +6,7 @@
   "claimed_result": "和",
   "revised_result": null,
   "alias": null,
-  "original_author": "三乐居士",
-  "original_work": "百局象棋谱",
-  "publication_era": "嘉庆六年",
-  "publication_year": 1801,
+  "work_id": "baijuxiangqipu",
   "move_source": "百局象棋谱 第3局 千里独行",
   "initial_fen": "4k4/9/3aP3b/p8/9/6n2/2P3p2/4R4/3p1p3/4K4 w - - 0 1",
   "nodes": [

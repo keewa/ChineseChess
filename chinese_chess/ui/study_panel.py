@@ -6,10 +6,12 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pygame
 
 from chinese_chess.core.layout import BLACK, RED
+from chinese_chess.search.results import mate_distance
 from chinese_chess.study import StudyEntry, StudyGame, StudyNode, StudyState
 from chinese_chess.study.engine import StudyEngineStatus
 
 from .controls import draw_button, draw_value_box
+from .info_panel import SCORE_BLACK_TEXT, SCORE_RED_TEXT
 from .drawing import Drawing, ScaledFont
 from .workspace import PANEL_HEIGHT
 
@@ -32,8 +34,8 @@ META_LINE_HEIGHT = 24
 META_MAX_LINES = 4
 CATALOG_BUTTON = pygame.Rect(408, 24, 56, 32)
 CATALOG_OVERLAY = pygame.Rect(24, 56, PANEL_WIDTH - 48, 0)
-CATALOG_HEADER_HEIGHT = 40
-CATALOG_GROUP_HEIGHT = 32
+CATALOG_HEADER_HEIGHT = 48
+CATALOG_GROUP_HEIGHT = 40
 CATALOG_GROUP_GAP = 8
 CATALOG_ROW_HEIGHT = 32
 CATALOG_COLUMNS = 3
@@ -152,6 +154,7 @@ class StudyPanel:
         studies: Sequence[StudyEntry],
     ) -> None:
         self._studies = tuple(studies)
+        self._entry_by_id = {entry.id: entry for entry in self._studies}
         self.tree_scroll = 0
         self.note_scroll = 0
         self._row_rects: Dict[str, pygame.Rect] = {}
@@ -186,6 +189,8 @@ class StudyPanel:
         self.ui_scale = drawing.scale
         self.title_font = drawing.font(28, bold=True)
         self.heading_font = drawing.font(15, bold=True)
+        self.catalog_title_font = drawing.font(24, bold=True)
+        self.group_title_font = drawing.font(16, bold=True)
         self.body_font = drawing.font(16)
         self.label_font = drawing.font(14)
         self.marker_font = drawing.font(14, bold=True)
@@ -195,6 +200,7 @@ class StudyPanel:
         self.result_font = drawing.font(24, bold=True)
         self.button_font = drawing.font(15, bold=True)
         self.depth_number_font = drawing.tabular_font(18)
+        self.evaluation_text_font = drawing.font(18, bold=True)
         self.surface = drawing.new_surface((PANEL_WIDTH, PANEL_HEIGHT))
         self._catalog_scrim = drawing.new_surface(
             (PANEL_WIDTH, PANEL_HEIGHT),
@@ -455,19 +461,21 @@ class StudyPanel:
             self.small_font,
             selected=self._catalog_open,
         )
+        entry = self._entry_by_id.get(game.id)
         primary_parts = []
-        if game.original_author:
-            primary_parts.append(game.original_author)
-        work = game.original_work
-        if work and not (work.startswith("《") and work.endswith("》")):
-            work = "《{}》".format(work)
-        if work:
-            primary_parts.append(work)
-        date = game.publication_era
-        if game.publication_year is not None:
-            date = "{}（{}）".format(date or "", game.publication_year).strip()
-        if date:
-            primary_parts.append(date)
+        if not (entry and entry.group_note):
+            if game.original_author:
+                primary_parts.append(game.original_author)
+            work = game.original_work
+            if work and not (work.startswith("《") and work.endswith("》")):
+                work = "《{}》".format(work)
+            if work:
+                primary_parts.append(work)
+            date = game.publication_era
+            if game.publication_year is not None:
+                date = "{}（{}）".format(date or "", game.publication_year).strip()
+            if date:
+                primary_parts.append(date)
         meta_lines: List[str] = []
         if primary_parts:
             meta_lines.append(
@@ -583,23 +591,38 @@ class StudyPanel:
             self.small_font,
         )
 
+        score_font = self.depth_number_font
         if engine.error:
             score_text = _fit_text(engine.error, self.small_font, 92)
             score_color = ACCENT
+            score_font = self.small_font
         elif engine.searching and engine.score is None:
             score_text = "计算中"
             score_color = MUTED
+            score_font = self.small_font
         elif engine.score is None:
             score_text = "—"
             score_color = MUTED
         else:
-            score_text = "红方 {:+d}".format(engine.score)
-            score_color = TEXT
-        score_width, _ = self.small_font.size(score_text)
+            score = engine.score
+            plies = mate_distance(score)
+            if plies is not None:
+                score_font = self.evaluation_text_font
+                if score > 0:
+                    score_text, score_color = "红胜{}着".format(plies), SCORE_RED_TEXT
+                else:
+                    score_text, score_color = "黑胜{}着".format(plies), SCORE_BLACK_TEXT
+            elif score > 0:
+                score_text, score_color = "+{}".format(score), SCORE_RED_TEXT
+            elif score < 0:
+                score_text, score_color = str(score), SCORE_BLACK_TEXT
+            else:
+                score_text, score_color = "0", MUTED
+        score_width, _ = score_font.size(score_text)
         score_y = ENGINE_CARD.bottom - 28
         self._text(
             surface,
-            "评分",
+            "红方分",
             self.small_font,
             MUTED,
             (label_x, score_y),
@@ -607,7 +630,7 @@ class StudyPanel:
         self._text(
             surface,
             score_text,
-            self.small_font,
+            score_font,
             score_color,
             (ENGINE_CARD.right - 12 - score_width, score_y),
         )
@@ -1016,7 +1039,7 @@ class StudyPanel:
         self,
     ) -> Tuple[
         List[Tuple[int, pygame.Rect]],
-        List[Tuple[str, pygame.Rect]],
+        List[Tuple[str, str, pygame.Rect]],
         int,
     ]:
         left = CATALOG_PADDING
@@ -1028,11 +1051,16 @@ class StudyPanel:
             * 8
         )
         rows: List[Tuple[int, pygame.Rect]] = []
-        titles: List[Tuple[str, pygame.Rect]] = []
+        titles: List[Tuple[str, str, pygame.Rect]] = []
         y = CATALOG_HEADER_HEIGHT
         for category, items in self._catalog_groups:
+            group_note = items[0][1].group_note
             titles.append(
-                (category, pygame.Rect(left, y, usable, CATALOG_GROUP_HEIGHT))
+                (
+                    category,
+                    group_note,
+                    pygame.Rect(left, y, usable, CATALOG_GROUP_HEIGHT),
+                )
             )
             y += CATALOG_GROUP_HEIGHT
             for offset, (index, _) in enumerate(items):
@@ -1132,20 +1160,46 @@ class StudyPanel:
         self._text(
             surface,
             "选择棋局",
-            self.heading_font,
-            MUTED,
+            self.catalog_title_font,
+            TEXT,
             (overlay.left + 16, overlay.top + 8),
         )
-        for category, rect in titles:
+        for category, group_note, rect in titles:
             placed = rect.move(overlay.left, overlay.top - scroll)
             if placed.top < viewport.top or placed.bottom > viewport.bottom:
                 continue
             self._text(
                 surface,
                 category,
-                self.label_font,
-                MUTED,
+                self.group_title_font,
+                TEXT,
                 (placed.left + 8, placed.top + 8),
+            )
+            if group_note:
+                label_width = self.group_title_font.size(category)[0]
+                note = _fit_text(
+                    group_note,
+                    self.label_font,
+                    max(0, placed.width - 16 - label_width - 8),
+                )
+                main_top, main_height = _ink_bounds(self.group_title_font, category)
+                note_top, note_height = _ink_bounds(self.label_font, note)
+                note_y = (
+                    placed.top
+                    + 8
+                    + int(main_top + main_height - note_top - note_height)
+                )
+                self._text(
+                    surface,
+                    note,
+                    self.label_font,
+                    MUTED,
+                    (placed.left + 8 + label_width + 8, note_y),
+                )
+            self.drawing.rect(
+                surface,
+                CARD_BORDER,
+                (placed.left + 8, placed.bottom - 8, placed.width - 16, 1),
             )
         for index, rect in rows:
             placed = rect.move(overlay.left, overlay.top - scroll)

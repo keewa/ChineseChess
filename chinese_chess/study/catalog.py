@@ -3,13 +3,21 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable, Optional, Tuple
+from typing import Callable, Dict, Iterable, Optional, Tuple
 
 from chinese_chess.paths import STUDIES_DIR
 
 from .game import StudyDataError, StudyGame, parse_study
+from .works import StudyWorks, parse_work_order, study_files
 
-CATEGORY_ORDER = ("江湖陷阱", "古谱妙手", "基础杀法", "杀局解谜", "名局赏析")
+CATEGORY_ORDER = (
+    "橘中秘·全局",
+    "梅花谱·全局",
+    "江湖陷阱",
+    "基础杀法",
+    "杀局解谜",
+    "名局赏析",
+)
 UNCATEGORIZED = "其他"
 
 
@@ -18,9 +26,18 @@ class StudyEntry:
     id: str
     title: str
     category: str = UNCATEGORIZED
+    work_id: Optional[str] = None
+    work_order: Tuple[int, int] = (0, 0)
+    group_note: str = ""
+    path: Optional[Path] = None
 
 
-def _entry_from_text(study_id: str, text: str) -> Optional[StudyEntry]:
+def _entry_from_text(
+    study_id: str,
+    text: str,
+    works: StudyWorks,
+    path: Optional[Path] = None,
+) -> Optional[StudyEntry]:
     try:
         raw = json.loads(text)
     except (json.JSONDecodeError, TypeError):
@@ -33,15 +50,29 @@ def _entry_from_text(study_id: str, text: str) -> Optional[StudyEntry]:
     category = raw.get("category")
     if not isinstance(category, str) or not category.strip():
         category = UNCATEGORIZED
-    return StudyEntry(study_id, title.strip(), category.strip())
+    category = category.strip()
+    work_id = raw.get("work_id")
+    if not isinstance(work_id, str) or not work_id.strip():
+        work_id = None
+    else:
+        work_id = work_id.strip()
+    return StudyEntry(
+        study_id,
+        title.strip(),
+        category,
+        work_id=work_id,
+        work_order=parse_work_order(raw.get("work_order")),
+        group_note=works.group_note(category),
+        path=path,
+    )
 
 
-def _entry_sort_key(entry: StudyEntry) -> Tuple[int, str, str]:
+def _entry_sort_key(entry: StudyEntry) -> Tuple[int, Tuple[int, int], str, str]:
     try:
         rank = CATEGORY_ORDER.index(entry.category)
     except ValueError:
         rank = len(CATEGORY_ORDER)
-    return (rank, entry.category, entry.id)
+    return (rank, entry.work_order, entry.id, entry.category)
 
 
 class StudyCatalog:
@@ -49,9 +80,19 @@ class StudyCatalog:
         self,
         entries: Iterable[StudyEntry],
         loader: Callable[[str], StudyGame],
+        works: Optional[StudyWorks] = None,
     ) -> None:
         self.entries: Tuple[StudyEntry, ...] = tuple(entries)
         self._loader = loader
+        self.works = works or StudyWorks({}, {})
+        self._paths = {
+            entry.id: entry.path
+            for entry in self.entries
+            if entry.path is not None
+        }
+
+    def path_of(self, study_id: str) -> Optional[Path]:
+        return self._paths.get(study_id)
 
     def load(self, study_id: str) -> StudyGame:
         if not any(entry.id == study_id for entry in self.entries):
@@ -64,23 +105,26 @@ class StudyCatalog:
 
     @classmethod
     def from_directory(cls, directory: Path) -> "StudyCatalog":
+        works = StudyWorks.from_directory(directory)
         entries = []
-        for path in sorted(directory.glob("*.json")):
+        paths: Dict[str, Path] = {}
+        for path in study_files(directory):
+            paths[path.stem] = path
             try:
                 text = path.read_text(encoding="utf-8")
             except (OSError, UnicodeError):
                 continue
-            entry = _entry_from_text(path.stem, text)
+            entry = _entry_from_text(path.stem, text, works, path=path)
             if entry is not None:
                 entries.append(entry)
         entries.sort(key=_entry_sort_key)
 
         def load(study_id: str) -> StudyGame:
-            path = directory / (study_id + ".json")
+            path = paths.get(study_id) or directory / (study_id + ".json")
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, UnicodeError, json.JSONDecodeError) as exc:
                 raise StudyDataError("无法读取棋局数据：{}".format(exc)) from exc
-            return parse_study(raw)
+            return parse_study(raw, works=works)
 
-        return cls(entries, load)
+        return cls(entries, load, works=works)

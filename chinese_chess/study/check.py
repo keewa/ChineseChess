@@ -10,6 +10,7 @@ from typing import Iterable, List, Optional, Sequence
 from chinese_chess.paths import STUDIES_DIR
 
 from .game import parse_study
+from .works import study_files
 
 
 @dataclass(frozen=True)
@@ -39,9 +40,7 @@ def _files_from_paths(paths: Iterable[Path]) -> List[Path]:
     files: List[Path] = []
     for path in paths:
         if path.is_dir():
-            files.extend(
-                sorted(item for item in path.glob("*.json") if item.is_file())
-            )
+            files.extend(study_files(path))
         else:
             files.append(path)
     return files
@@ -52,10 +51,7 @@ def check_study_paths(paths: Iterable[Path]) -> List[StudyCheck]:
 
 
 def check_bundled_studies() -> List[StudyCheck]:
-    files = sorted(
-        (item for item in STUDIES_DIR.glob("*.json") if item.is_file()),
-        key=lambda item: item.name,
-    )
+    files = study_files(STUDIES_DIR)
     return [
         _check_source(
             item.name,
