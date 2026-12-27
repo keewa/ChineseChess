@@ -12,11 +12,11 @@ from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator
 from ..nnue import NNUEEvaluator, load_model
 from chinese_chess.core.position import Move, Position, START_FEN
 from chinese_chess.search.root_perturbation import (
-    DEFAULT_ROOT_PERTURBATION_CANDIDATES,
-    DEFAULT_ROOT_PERTURBATION_END_PLY,
-    DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
     DEFAULT_ROOT_PERTURBATION_SEED,
-    DEFAULT_ROOT_PERTURBATION_START_PLY,
+    ROOT_PERTURBATION_CANDIDATES,
+    ROOT_PERTURBATION_DEPTH,
+    ROOT_PERTURBATION_MARGIN_CP,
+    ROOT_PERTURBATION_WINDOW_PLIES,
     RootPerturbationConfig,
     choose_root_candidate,
     score_root_moves,
@@ -281,11 +281,11 @@ class UcciEngine:
 
     def handle_root_candidates(self, args: Sequence[str]) -> None:
         seed = DEFAULT_ROOT_PERTURBATION_SEED
-        margin = DEFAULT_ROOT_PERTURBATION_MARGIN_CP
-        candidate_limit = DEFAULT_ROOT_PERTURBATION_CANDIDATES
-        start_ply = DEFAULT_ROOT_PERTURBATION_START_PLY
-        end_ply = DEFAULT_ROOT_PERTURBATION_END_PLY
-        opening_scatter = True
+        margin = ROOT_PERTURBATION_MARGIN_CP
+        candidate_limit = ROOT_PERTURBATION_CANDIDATES
+        start_ply = 1
+        end_ply = ROOT_PERTURBATION_WINDOW_PLIES
+        direct = False
         index = 0
         while index + 1 < len(args):
             token = args[index].lower()
@@ -297,12 +297,12 @@ class UcciEngine:
                     margin = int(value)
                 elif token == "limit":
                     candidate_limit = int(value)
-                elif token == "scatter":
-                    opening_scatter = bool(int(value))
                 elif token == "start":
                     start_ply = int(value)
                 elif token == "end":
                     end_ply = int(value)
+                elif token == "direct":
+                    direct = bool(int(value))
                 else:
                     index += 1
                     continue
@@ -318,7 +318,6 @@ class UcciEngine:
             candidate_limit=candidate_limit,
             start_ply=start_ply,
             end_ply=end_ply,
-            opening_scatter=opening_scatter,
         )
         try:
             config.validate()
@@ -331,9 +330,9 @@ class UcciEngine:
             seed,
             self.position,
             self.rule_history,
-            self.last_best_move,
-            self.last_score,
-            self.last_depth,
+            None if direct else self.last_best_move,
+            None if direct else self.last_score,
+            ROOT_PERTURBATION_DEPTH if direct else self.last_depth,
             lambda position, history, moves, depth: score_root_moves(
                 self.searcher,
                 position,

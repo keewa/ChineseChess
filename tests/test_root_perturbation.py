@@ -6,6 +6,10 @@ from chinese_chess.openings.game_file import Opening
 from chinese_chess.core.position import Position, START_FEN
 from chinese_chess.training.resumable_selfplay import _packet_for_record
 from chinese_chess.search.root_perturbation import (
+    ROOT_PERTURBATION_CANDIDATES,
+    ROOT_PERTURBATION_DEPTH,
+    ROOT_PERTURBATION_MARGIN_CP,
+    ROOT_PERTURBATION_WINDOW_PLIES,
     RootPerturbationAudit,
     RootPerturbationConfig,
     RootPerturbationEvent,
@@ -35,10 +39,10 @@ class RootPerturbationTests(unittest.TestCase):
         values = {
             "enabled": True,
             "seed": 17,
-            "score_margin_cp": 20,
-            "candidate_limit": 8,
+            "score_margin_cp": ROOT_PERTURBATION_MARGIN_CP,
+            "candidate_limit": ROOT_PERTURBATION_CANDIDATES,
             "start_ply": 1,
-            "end_ply": 6,
+            "end_ply": ROOT_PERTURBATION_WINDOW_PLIES,
         }
         values.update(overrides)
         return RootPerturbationConfig(**values)
@@ -77,87 +81,84 @@ class RootPerturbationTests(unittest.TestCase):
         self.assertIsNone(event2)
         self.assertEqual(calls, [])
 
-    def test_opening_scatter_uses_depth6_30_and_20_candidates(self):
-        calls = []
-
-        def score_moves(position, history, moves, depth):
-            calls.append((tuple(moves), depth))
-            return {
-                move: 30 if move == self.best else 10
-                for move in moves
-            }
-
-        selected, event = choose_root_candidate(
-            self._config(),
-            17,
-            self.position,
-            self.history,
-            self.best,
-            7,
-            10,
-            score_moves,
-        )
-
-        self.assertIn(selected, self.moves)
-        self.assertIsNotNone(event)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][1], 6)
-        self.assertEqual(set(calls[0][0]), set(self.moves))
-        self.assertEqual(event.candidate_depth, 6)
-        self.assertEqual(event.candidate_limit, 20)
-        self.assertEqual(event.margin_cp, 30)
-        self.assertEqual(event.best_move, self.best.coordinate())
-        self.assertEqual(event.anchor_score, 30)
-        self.assertEqual(event.search_score, 7)
-        self.assertEqual(event.candidate_count, 20)
-        self.assertIn(
-            self.best.coordinate(),
-            {item[0] for item in event.candidates},
-        )
-        self.assertLessEqual(event.score_gap_cp, 30)
-
-    def test_light_window_uses_20_and_configured_limit(self):
+    def test_unified_candidates_follow_config_constraints(self):
+        config = self._config()
         history = RuleHistory.from_fen(
             START_FEN,
             ("h0g2", "h9g7"),
         )
-        position = history.rebuild_position()
-        best = position.legal_moves()[0]
+        middle = history.rebuild_position()
+        middle_best = middle.legal_moves()[0]
+        cases = (
+            (self.position, self.history, self.best, 7, 10),
+            (middle, history, middle_best, 0, 8),
+        )
+        events = []
+        depths = []
+
+        for position, position_history, best, search_score, completed in cases:
+            calls = []
+            legal = tuple(position.legal_moves())
+
+            def score_moves(position, history, moves, depth):
+                calls.append((tuple(moves), depth))
+                return {
+                    move: 30 if move == best else 10
+                    for move in moves
+                }
+
+            selected, event = choose_root_candidate(
+                config,
+                17,
+                position,
+                position_history,
+                best,
+                search_score,
+                completed,
+                score_moves,
+            )
+
+            self.assertIn(selected, legal)
+            self.assertIsNotNone(event)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(set(calls[0][0]), set(legal))
+            self.assertGreaterEqual(calls[0][1], 1)
+            self.assertLessEqual(calls[0][1], completed)
+            self.assertLessEqual(calls[0][1], ROOT_PERTURBATION_DEPTH)
+            self.assertEqual(event.candidate_depth, calls[0][1])
+            self.assertEqual(event.candidate_limit, config.candidate_limit)
+            self.assertEqual(event.margin_cp, config.score_margin_cp)
+            self.assertEqual(event.best_move, best.coordinate())
+            self.assertEqual(event.anchor_score, 30)
+            self.assertEqual(event.search_score, search_score)
+            self.assertGreaterEqual(event.candidate_count, 1)
+            self.assertLessEqual(
+                event.candidate_count,
+                min(config.candidate_limit, len(legal)),
+            )
+            self.assertIn(
+                best.coordinate(),
+                {item[0] for item in event.candidates},
+            )
+            self.assertIn(
+                selected.coordinate(),
+                {item[0] for item in event.candidates},
+            )
+            self.assertTrue(
+                all(item[2] <= config.score_margin_cp for item in event.candidates)
+            )
+            depths.append(calls[0][1])
+            events.append(event)
+
+        self.assertEqual(depths[0], depths[1])
+        self.assertEqual(events[0].margin_cp, events[1].margin_cp)
+        self.assertEqual(events[0].candidate_limit, events[1].candidate_limit)
+
+    def test_actual_depth_caps_candidate_depth(self):
         calls = []
 
         def score_moves(position, history, moves, depth):
             calls.append(depth)
-            return {
-                move: 20 if move == best else 10
-                for move in moves
-            }
-
-        _, event = choose_root_candidate(
-            self._config(),
-            17,
-            position,
-            history,
-            best,
-            0,
-            8,
-            score_moves,
-        )
-
-        self.assertEqual(calls, [6])
-        self.assertEqual(event.candidate_depth, 6)
-        self.assertEqual(event.candidate_limit, 8)
-        self.assertEqual(event.margin_cp, 20)
-        self.assertEqual(event.candidate_count, 8)
-        self.assertIn(
-            best.coordinate(),
-            {item[0] for item in event.candidates},
-        )
-
-    def test_actual_depth_caps_both_stages(self):
-        calls = []
-
-        def score_moves(position, history, moves, depth):
-            calls.append((tuple(moves), depth))
             return {
                 move: 100 if move == self.best else 95
                 for move in moves
@@ -176,14 +177,14 @@ class RootPerturbationTests(unittest.TestCase):
 
         self.assertIn(selected, self.moves)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][1], 4)
-        self.assertEqual(event.candidate_depth, 4)
-        self.assertEqual(event.candidate_limit, 20)
-        self.assertEqual(event.margin_cp, 30)
+        self.assertGreaterEqual(calls[0], 1)
+        self.assertLessEqual(calls[0], 4)
+        self.assertLessEqual(calls[0], ROOT_PERTURBATION_DEPTH)
+        self.assertEqual(event.candidate_depth, calls[0])
+        self.assertLessEqual(event.candidate_count, event.candidate_limit)
         self.assertIn(self.best.coordinate(), {
             item[0] for item in event.candidates
         })
-        self.assertEqual(event.candidate_count, 20)
 
     def test_check_and_mate_use_only_legal_scores_without_special_cases(self):
         calls = []
@@ -298,10 +299,10 @@ class RootPerturbationTests(unittest.TestCase):
             selected_score=8,
             score_gap_cp=2,
             roll=0.05,
-            candidate_depth=6,
+            candidate_depth=3,
             candidate_limit=8,
             margin_cp=20,
-            candidate_source="hot_tt_depth6",
+            candidate_source="root_candidates",
             candidates=(("h2e2", 10, 0), ("b2e2", 8, 2)),
         )
         audit = RootPerturbationAudit(17, (event,))
@@ -356,7 +357,7 @@ class RootPerturbationTests(unittest.TestCase):
             parsed["games"][0]["root_perturbation"]["events"][0][
                 "candidate_depth"
             ],
-            6,
+            event.candidate_depth,
         )
 
     def test_selfplay_cli_exposes_switch_without_removed_limits(self):
@@ -389,8 +390,7 @@ class RootPerturbationTests(unittest.TestCase):
         before = engine.position.fen()
 
         engine.handle(
-            "rootcandidates seed 17 margin 1000 limit 8 "
-            "start 1 end 1 scatter 0"
+            "rootcandidates seed 17 margin 1000 limit 8 start 1 end 1"
         )
 
         lines = output.getvalue().splitlines()
@@ -409,6 +409,90 @@ class RootPerturbationTests(unittest.TestCase):
         )
         self.assertIn(
             engine.last_best_move.coordinate(),
+            {item["move"] for item in event["candidates"]},
+        )
+        self.assertEqual(engine.position.fen(), before)
+
+    def test_direct_selection_uses_highest_shallow_score_as_anchor(self):
+        config = self._config()
+        calls = []
+        scores = {
+            move: 10 + index for index, move in enumerate(self.moves)
+        }
+        best = max(
+            scores,
+            key=lambda move: (scores[move], move.coordinate()),
+        )
+
+        def score_moves(position, history, moves, depth):
+            calls.append(depth)
+            return scores
+
+        selected, event = choose_root_candidate(
+            config,
+            17,
+            self.position,
+            self.history,
+            None,
+            None,
+            ROOT_PERTURBATION_DEPTH,
+            score_moves,
+        )
+
+        self.assertIn(selected, self.moves)
+        self.assertIsNotNone(event)
+        self.assertEqual(len(calls), 1)
+        self.assertGreaterEqual(calls[0], 1)
+        self.assertLessEqual(calls[0], ROOT_PERTURBATION_DEPTH)
+        self.assertEqual(event.candidate_depth, calls[0])
+        self.assertEqual(event.best_move, best.coordinate())
+        self.assertEqual(event.anchor_score, scores[best])
+        self.assertEqual(event.search_score, event.anchor_score)
+        self.assertGreaterEqual(event.candidate_count, 1)
+        self.assertLessEqual(
+            event.candidate_count,
+            min(config.candidate_limit, len(self.moves)),
+        )
+        self.assertIn(
+            selected.coordinate(),
+            {item[0] for item in event.candidates},
+        )
+        self.assertTrue(
+            all(item[2] <= config.score_margin_cp for item in event.candidates)
+        )
+
+    def test_ucci_direct_rootcandidates_needs_no_main_search(self):
+        output = io.StringIO()
+        engine = UcciEngine(io.StringIO(), output)
+        engine.position = Position.from_fen(START_FEN)
+        engine.rule_history = RuleHistory(engine.position)
+        engine.last_best_move = None
+        engine.last_score = 0
+        engine.last_depth = 0
+        before = engine.position.fen()
+
+        engine.handle("rootcandidates direct 1")
+
+        lines = output.getvalue().splitlines()
+        candidate_lines = [
+            line for line in lines if line.startswith("rootcandidate ")
+        ]
+        self.assertEqual(len(candidate_lines), 1)
+        self.assertIn("rootcandidatesok", lines)
+        event = json.loads(candidate_lines[0].split(" ", 1)[1])
+        self.assertGreaterEqual(event["candidate_depth"], 1)
+        self.assertLessEqual(
+            event["candidate_depth"], ROOT_PERTURBATION_DEPTH
+        )
+        self.assertEqual(event["candidate_limit"], ROOT_PERTURBATION_CANDIDATES)
+        self.assertEqual(event["margin_cp"], ROOT_PERTURBATION_MARGIN_CP)
+        self.assertEqual(event["search_score"], event["anchor_score"])
+        self.assertIn(
+            event["best_move"],
+            {item["move"] for item in event["candidates"]},
+        )
+        self.assertIn(
+            event["selected_move"],
             {item["move"] for item in event["candidates"]},
         )
         self.assertEqual(engine.position.fen(), before)

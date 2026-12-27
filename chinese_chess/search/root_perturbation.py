@@ -4,29 +4,24 @@ import hashlib
 import random
 from typing import Callable, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from chinese_chess.core.position import Move, Position, START_FEN
+from chinese_chess.core.position import Move, Position
 from chinese_chess.core.rules import RuleHistory
 
 
 DEFAULT_ROOT_PERTURBATION_SEED = 20261224
-DEFAULT_ROOT_PERTURBATION_MARGIN_CP = 20
-DEFAULT_ROOT_PERTURBATION_START_PLY = 1
-DEFAULT_ROOT_PERTURBATION_END_PLY = 6
-BOOK_EXIT_ROOT_PERTURBATION_PLIES = 4
-ROOT_PERTURBATION_DEPTH = 6
-OPENING_SCATTER_MARGIN_CP = 30
-OPENING_SCATTER_CANDIDATES = 20
-DEFAULT_ROOT_PERTURBATION_CANDIDATES = 8
+ROOT_PERTURBATION_DEPTH = 5
+ROOT_PERTURBATION_MARGIN_CP = 60
+ROOT_PERTURBATION_CANDIDATES = 20
+ROOT_PERTURBATION_WINDOW_PLIES = 4
 
 
 class RootPerturbationConfig(NamedTuple):
     enabled: bool = False
     seed: int = DEFAULT_ROOT_PERTURBATION_SEED
-    score_margin_cp: int = DEFAULT_ROOT_PERTURBATION_MARGIN_CP
-    candidate_limit: int = DEFAULT_ROOT_PERTURBATION_CANDIDATES
-    start_ply: int = DEFAULT_ROOT_PERTURBATION_START_PLY
-    end_ply: int = DEFAULT_ROOT_PERTURBATION_END_PLY
-    opening_scatter: bool = True
+    score_margin_cp: int = ROOT_PERTURBATION_MARGIN_CP
+    candidate_limit: int = ROOT_PERTURBATION_CANDIDATES
+    start_ply: int = 1
+    end_ply: int = ROOT_PERTURBATION_WINDOW_PLIES
 
     def validate(self) -> None:
         if self.score_margin_cp < 0:
@@ -45,7 +40,6 @@ class RootPerturbationConfig(NamedTuple):
             "candidate_limit": int(self.candidate_limit),
             "start_ply": int(self.start_ply),
             "end_ply": int(self.end_ply),
-            "opening_scatter": bool(self.opening_scatter),
         }
 
     @classmethod
@@ -55,31 +49,10 @@ class RootPerturbationConfig(NamedTuple):
         config = cls(
             bool(value.get("enabled", True)),
             int(value.get("seed", DEFAULT_ROOT_PERTURBATION_SEED)),
-            int(
-                value.get(
-                    "score_margin_cp",
-                    DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
-                )
-            ),
-            int(
-                value.get(
-                    "candidate_limit",
-                    DEFAULT_ROOT_PERTURBATION_CANDIDATES,
-                )
-            ),
-            int(
-                value.get(
-                    "start_ply",
-                    DEFAULT_ROOT_PERTURBATION_START_PLY,
-                )
-            ),
-            int(
-                value.get(
-                    "end_ply",
-                    DEFAULT_ROOT_PERTURBATION_END_PLY,
-                )
-            ),
-            bool(value.get("opening_scatter", True)),
+            int(value.get("score_margin_cp", ROOT_PERTURBATION_MARGIN_CP)),
+            int(value.get("candidate_limit", ROOT_PERTURBATION_CANDIDATES)),
+            int(value.get("start_ply", 1)),
+            int(value.get("end_ply", ROOT_PERTURBATION_WINDOW_PLIES)),
         )
         config.validate()
         return config
@@ -212,7 +185,7 @@ def choose_root_candidate(
     completed_depth: int,
     score_moves: ScoreMoves,
 ) -> Tuple[Optional[Move], Optional[RootPerturbationEvent]]:
-    if not config.enabled or best_move is None or completed_depth < 1:
+    if not config.enabled or completed_depth < 1:
         return best_move, None
     config.validate()
     ply = len(history) + 1
@@ -230,25 +203,17 @@ def choose_root_candidate(
         legal_moves,
         candidate_depth,
     )
+    if best_move is None:
+        best_move = max(
+            scores.items(),
+            key=lambda item: (item[1], item[0].coordinate()),
+        )[0]
     anchor_score = scores.get(best_move)
     if anchor_score is None:
         return best_move, None
     anchor_score = int(anchor_score)
-    opening_scatter = (
-        config.opening_scatter
-        and history.root_fen == START_FEN
-        and len(history) < 2
-    )
-    margin = (
-        OPENING_SCATTER_MARGIN_CP
-        if opening_scatter
-        else config.score_margin_cp
-    )
-    limit = (
-        OPENING_SCATTER_CANDIDATES
-        if opening_scatter
-        else config.candidate_limit
-    )
+    margin = config.score_margin_cp
+    limit = config.candidate_limit
     candidates = []
     for move, score in scores.items():
         gap = abs(anchor_score - int(score))
@@ -277,7 +242,7 @@ def choose_root_candidate(
         ply=ply,
         best_move=best_move.coordinate(),
         selected_move=selected_move.coordinate(),
-        search_score=int(best_score),
+        search_score=int(best_score) if best_score is not None else anchor_score,
         anchor_score=anchor_score,
         selected_score=int(selected_score),
         score_gap_cp=int(gap),
@@ -285,11 +250,7 @@ def choose_root_candidate(
         candidate_depth=int(candidate_depth),
         candidate_limit=int(limit),
         margin_cp=int(margin),
-        candidate_source=(
-            "hot_tt_opening_scatter"
-            if opening_scatter
-            else "hot_tt_depth6"
-        ),
+        candidate_source="root_candidates",
         candidates=tuple(
             (move.coordinate(), score, item_gap)
             for move, score, item_gap in candidates

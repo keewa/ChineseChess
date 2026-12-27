@@ -39,8 +39,8 @@ from chinese_chess.training.resumable_selfplay import (
     set_worker_count,
 )
 from chinese_chess.search.root_perturbation import (
-    DEFAULT_ROOT_PERTURBATION_CANDIDATES,
-    DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+    ROOT_PERTURBATION_CANDIDATES,
+    ROOT_PERTURBATION_MARGIN_CP,
     DEFAULT_ROOT_PERTURBATION_SEED,
     RootPerturbationConfig,
 )
@@ -566,12 +566,12 @@ def _build_parser() -> argparse.ArgumentParser:
     data.add_argument(
         "--root-perturbation-margin-cp",
         type=int,
-        default=DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+        default=ROOT_PERTURBATION_MARGIN_CP,
     )
     data.add_argument(
         "--root-perturbation-candidates",
         type=int,
-        default=DEFAULT_ROOT_PERTURBATION_CANDIDATES,
+        default=ROOT_PERTURBATION_CANDIDATES,
     )
     return parser
 

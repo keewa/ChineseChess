@@ -15,9 +15,7 @@ from chinese_chess.openings.play_book import DEFAULT_PLAY_BOOK_PATH, PlayBook, P
 from chinese_chess.paths import DEFAULT_NNUE_MODEL
 from chinese_chess.core.position import Move, Position, START_FEN
 from chinese_chess.search.root_perturbation import (
-    BOOK_EXIT_ROOT_PERTURBATION_PLIES,
-    DEFAULT_ROOT_PERTURBATION_END_PLY,
-    DEFAULT_ROOT_PERTURBATION_START_PLY,
+    ROOT_PERTURBATION_WINDOW_PLIES,
     RootPerturbationConfig,
     RootPerturbationEvent,
     should_trigger,
@@ -888,19 +886,15 @@ class MatchSession:
             self.status = "切换评估失败：缺少网络模型"
             return
         if self._variation_window_start is None:
-            if self._opening_book_used:
-                self._variation_window_start = len(self.history) + 1
-                self._variation_window_end = (
-                    len(self.history)
-                    + BOOK_EXIT_ROOT_PERTURBATION_PLIES
-                )
-            else:
-                self._variation_window_start = (
-                    DEFAULT_ROOT_PERTURBATION_START_PLY
-                )
-                self._variation_window_end = (
-                    DEFAULT_ROOT_PERTURBATION_END_PLY
-                )
+            start = (
+                len(self.history) + 1
+                if self._opening_book_used
+                else 1
+            )
+            self._variation_window_start = start
+            self._variation_window_end = (
+                start + ROOT_PERTURBATION_WINDOW_PLIES - 1
+            )
         engine = self._engine_for(side)
         if self._applied_evaluator.get(side) != mode:
             model = self.nnue_model if mode == "nnue" else None
@@ -928,6 +922,40 @@ class MatchSession:
         self.search_side = side
         self.current_search_trace = trace
         self._active_engine_side = side
+        self._engine_search_id = None
+        ply = len(self.history) + 1
+        if (
+            self.variation_enabled
+            and self._variation_window_end is not None
+            and self._variation_window_start <= ply <= self._variation_window_end
+            and len(self.legal_moves) > 1
+        ):
+            config = self.variation_config._replace(
+                enabled=True,
+                seed=self.variation_seed,
+                start_ply=self._variation_window_start,
+                end_ply=self._variation_window_end,
+            )
+            request = getattr(engine, "request_root_candidates", None)
+            if request is not None:
+                try:
+                    engine.set_position(self.history)
+                    request(
+                        config.seed,
+                        config.score_margin_cp,
+                        config.candidate_limit,
+                        config.start_ply,
+                        config.end_ply,
+                        True,
+                    )
+                except (AttributeError, RuntimeError):
+                    pass
+                else:
+                    self.awaiting_engine = False
+                    self._pending_variation_move = None
+                    self._pending_variation_event = None
+                    self._pending_variation_side = side
+                    return
         selected_depth = self.search_depths[side]
         effective_depth = (
             selected_depth if selected_depth > 0 else MAX_SEARCH_DEPTH
@@ -953,8 +981,7 @@ class MatchSession:
         for engine, event in pending:
             if event.kind in ("rootcandidate", "rootcandidates"):
                 if (
-                    self._pending_variation_move is None
-                    or self._pending_variation_side is None
+                    self._pending_variation_side is None
                     or engine is not self.engines.get(
                         self._pending_variation_side
                     )
@@ -965,9 +992,16 @@ class MatchSession:
                         payload = json.loads(
                             event.line.split(" ", 1)[1]
                         )
-                        self._pending_variation_event = (
-                            self._root_event_from_dict(payload)
-                        )
+                        variation = self._root_event_from_dict(payload)
+                        self._pending_variation_event = variation
+                        if self._pending_variation_move is None:
+                            self.engine_info = {
+                                "depth": variation.candidate_depth,
+                                "score": variation.anchor_score,
+                            }
+                            side = self._pending_variation_side
+                            if side is not None:
+                                self.side_scores[side] = variation.anchor_score
                     except (
                         OSError,
                         ValueError,
@@ -1071,7 +1105,6 @@ class MatchSession:
                 seed=self.variation_seed,
                 start_ply=self._variation_window_start,
                 end_ply=self._variation_window_end,
-                opening_scatter=not self._opening_book_used,
             )
             if should_trigger(
                 config,
@@ -1093,7 +1126,6 @@ class MatchSession:
                             config.candidate_limit,
                             config.start_ply,
                             config.end_ply,
-                            config.opening_scatter,
                         )
                     except (AttributeError, RuntimeError):
                         pass
@@ -1110,12 +1142,11 @@ class MatchSession:
 
     def _finish_root_candidates(self) -> None:
         move = self._pending_variation_move
+        direct = move is None
         event = self._pending_variation_event
         self._pending_variation_move = None
         self._pending_variation_event = None
         self._pending_variation_side = None
-        if move is None:
-            return
         if event is not None:
             selected = next(
                 (
@@ -1128,6 +1159,18 @@ class MatchSession:
             if selected is not None:
                 move = selected
                 self.variation_events.append(event)
+        if move is None:
+            self.awaiting_engine = False
+            self._active_engine_side = None
+            self._engine_search_id = None
+            self.status = "引擎返回了非法着法：none"
+            return
+        if self.current_search_trace is not None:
+            if direct and event is not None:
+                self.current_search_trace.max_depth = event.candidate_depth
+            self.current_search_trace.finish(move.coordinate())
+            self.search_traces.append(self.current_search_trace)
+            self.current_search_trace = None
         self._commit_engine_move(move, move.coordinate())
 
     def _commit_engine_move(self, move: Move, coordinate: str) -> None:

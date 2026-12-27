@@ -31,8 +31,8 @@ from chinese_chess.openings.game_file import Opening, load_openings, opening_pos
 from chinese_chess.paths import PROJECT_ROOT
 from chinese_chess.core.position import Move, Position, START_FEN
 from chinese_chess.search.root_perturbation import (
-    DEFAULT_ROOT_PERTURBATION_CANDIDATES,
-    DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+    ROOT_PERTURBATION_CANDIDATES,
+    ROOT_PERTURBATION_MARGIN_CP,
     DEFAULT_ROOT_PERTURBATION_SEED,
     RootPerturbationAudit,
     RootPerturbationConfig,
@@ -1682,12 +1682,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--root-perturbation-margin-cp",
         type=int,
-        default=DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+        default=ROOT_PERTURBATION_MARGIN_CP,
     )
     parser.add_argument(
         "--root-perturbation-candidates",
         type=int,
-        default=DEFAULT_ROOT_PERTURBATION_CANDIDATES,
+        default=ROOT_PERTURBATION_CANDIDATES,
     )
     parser.add_argument("--max-plies", type=int, default=DEFAULT_MAX_PLIES)
     parser.add_argument(

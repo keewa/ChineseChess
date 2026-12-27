@@ -160,6 +160,20 @@ class EngineClient:
         self._stop_pending = False
         return search[0]
 
+    def set_position(
+        self,
+        moves: Sequence[str],
+        fen: Optional[str] = None,
+    ) -> None:
+        if self._closed:
+            raise RuntimeError("engine process is closed")
+        position = (
+            "position fen " + fen if fen is not None else "position startpos"
+        )
+        if moves:
+            position += " moves " + " ".join(moves)
+        self.send(position)
+
     def _launch_search(
         self,
         search: Tuple[
@@ -172,13 +186,7 @@ class EngineClient:
         ],
     ) -> None:
         search_id, moves, depth, time_limit, mate_policy, fen = search
-        if fen is not None:
-            position = "position fen " + fen
-        else:
-            position = "position startpos"
-        if moves:
-            position += " moves " + " ".join(moves)
-        self.send(position)
+        self.set_position(moves, fen)
         command = "go depth {}".format(depth)
         if time_limit is not None:
             command += " movetime {}".format(max(1, round(time_limit * 1000)))
@@ -225,23 +233,24 @@ class EngineClient:
         candidate_limit: int,
         start_ply: int,
         end_ply: int,
-        opening_scatter: bool,
+        direct: bool = False,
     ) -> None:
         if self._closed:
             raise RuntimeError("engine process is closed")
         if self._state != _IDLE:
             raise RuntimeError("engine is busy")
-        self.send(
-            "rootcandidates seed {} margin {} limit {} start {} end {} "
-            "scatter {}".format(
+        command = (
+            "rootcandidates seed {} margin {} limit {} start {} end {}".format(
                 int(seed),
                 int(margin),
                 int(candidate_limit),
                 int(start_ply),
                 int(end_ply),
-                1 if opening_scatter else 0,
             )
         )
+        if direct:
+            command += " direct 1"
+        self.send(command)
 
     def set_evaluator(self, nnue_model: Optional[Path]) -> None:
         if self._closed:

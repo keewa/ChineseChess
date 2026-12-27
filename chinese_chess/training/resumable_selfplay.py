@@ -12,8 +12,8 @@ from typing import List, Optional, Sequence
 from chinese_chess.openings.game_file import Opening, load_openings, opening_position
 from chinese_chess.core.position import Position
 from chinese_chess.search.root_perturbation import (
-    DEFAULT_ROOT_PERTURBATION_CANDIDATES,
-    DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+    ROOT_PERTURBATION_CANDIDATES,
+    ROOT_PERTURBATION_MARGIN_CP,
     DEFAULT_ROOT_PERTURBATION_SEED,
     RootPerturbationConfig,
 )
@@ -699,12 +699,12 @@ def _build_parser() -> argparse.ArgumentParser:
     start.add_argument(
         "--root-perturbation-margin-cp",
         type=int,
-        default=DEFAULT_ROOT_PERTURBATION_MARGIN_CP,
+        default=ROOT_PERTURBATION_MARGIN_CP,
     )
     start.add_argument(
         "--root-perturbation-candidates",
         type=int,
-        default=DEFAULT_ROOT_PERTURBATION_CANDIDATES,
+        default=ROOT_PERTURBATION_CANDIDATES,
     )
     start.add_argument("--workers", type=_worker_count, default=40)
     resume = commands.add_parser("resume")

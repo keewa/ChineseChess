@@ -24,9 +24,6 @@ from chinese_chess.paths import (
 )
 from chinese_chess.core.position import Move, Position, START_FEN
 from chinese_chess.search.root_perturbation import (
-    BOOK_EXIT_ROOT_PERTURBATION_PLIES,
-    DEFAULT_ROOT_PERTURBATION_END_PLY,
-    DEFAULT_ROOT_PERTURBATION_START_PLY,
     RootPerturbationConfig,
     RootPerturbationEvent,
     should_trigger,
