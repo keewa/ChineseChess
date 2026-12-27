@@ -28,6 +28,16 @@ BOARD_FRAME_MARGIN = 48
 BOARD_SURFACE_WIDTH = BOARD_RIGHT - BOARD_LEFT + BOARD_FRAME_MARGIN * 2
 BOARD_SURFACE_HEIGHT = 768
 FILE_LABEL_FONT_SIZE = 24
+STAR_MARK_GAP = 5
+STAR_MARK_ARM = 12
+STAR_MARK_WIDTH = 2
+STAR_MARK_SQUARES = (
+    (2, 1),
+    (2, 7),
+    (7, 1),
+    (7, 7),
+    *((row, col) for row in (3, 6) for col in (0, 2, 4, 6, 8)),
+)
 PIECE_RADIUS = 28
 PIECE_SUPERSAMPLE = 4
 PIECE_OUTER_LINE_WIDTH = max(4, round(3.2 * PIECE_SUPERSAMPLE))
@@ -815,6 +825,7 @@ class BoardView:
                 self._board_center(row_b, 3),
                 2,
             )
+        self._draw_star_marks()
         river_y = BOARD_TOP + 4 * CELL_SIZE + CELL_SIZE // 2
         river_labels = (
             (("汉界", BOARD_LEFT + 2 * CELL_SIZE), ("楚河", BOARD_LEFT + 6 * CELL_SIZE))
@@ -898,6 +909,33 @@ class BoardView:
                 attention_marks,
             )
         self._draw_board_callout(animation_ms)
+
+    def _draw_star_marks(self) -> None:
+        gap = STAR_MARK_GAP
+        reach = gap + STAR_MARK_ARM
+        for row, col in STAR_MARK_SQUARES:
+            cx, cy = self._board_center(row, col)
+            for dx in (-1, 1):
+                outer_x = cx + dx * reach
+                if outer_x < BOARD_LEFT or outer_x > BOARD_RIGHT:
+                    continue
+                for dy in (-1, 1):
+                    corner_x = cx + dx * gap
+                    corner_y = cy + dy * gap
+                    self._draw_line(
+                        self.screen,
+                        WOOD_DARK,
+                        (outer_x, corner_y),
+                        (corner_x, corner_y),
+                        STAR_MARK_WIDTH,
+                    )
+                    self._draw_line(
+                        self.screen,
+                        WOOD_DARK,
+                        (corner_x, corner_y),
+                        (corner_x, cy + dy * reach),
+                        STAR_MARK_WIDTH,
+                    )
 
     def _draw_file_labels(self) -> None:
         red_labels = ("九", "八", "七", "六", "五", "四", "三", "二", "一")
