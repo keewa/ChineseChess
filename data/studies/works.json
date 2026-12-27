@@ -24,7 +24,15 @@
       "tier": 1,
       "kind": "全局",
       "catalog": "https://www.xiangqipu.com/qipu/list/4556358.html",
-      "collation": "GitHub liangqi/xqwizard《梅花谱》PGN"
+      "collation": "GitHub liangqi/xqwizard《梅花谱》PGN",
+      "volumes": {
+        "列手炮": 1,
+        "屏风马破当头炮": 2,
+        "当头炮破转角马": 3,
+        "当头炮破过宫炮": 4,
+        "顺炮横车破直车": 5,
+        "顺炮直车破横车": 6
+      }
     },
     "shiqingyaju": {
       "name": "适情雅趣",
