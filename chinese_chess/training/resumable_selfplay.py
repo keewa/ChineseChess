@@ -19,6 +19,7 @@ from chinese_chess.search.root_perturbation import (
 )
 from chinese_chess.core.rules import RULESET_SIMPLIFIED
 from chinese_chess.training.selfplay import (
+    EngineConfig,
     _ScheduledGame,
     _WorkerSettings,
     _WORKER_PLAYERS,
@@ -118,6 +119,7 @@ def initialize_job(
     nodes_per_move: Optional[int],
     workers: int,
     root_perturbation: Optional[RootPerturbationConfig] = None,
+    nnue_model: Optional[Path] = None,
 ) -> dict:
     if depth < 1 or max_plies < 1 or workers < 0:
         raise ValueError("depth, max_plies and workers are out of range")
@@ -130,18 +132,29 @@ def initialize_job(
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
     job_path = job_dir / "job.json"
+    requested_model = str(Path(nnue_model).resolve()) if nnue_model else None
     if job_path.exists():
         job = json.loads(job_path.read_text(encoding="utf-8"))
         if job.get("format") != JOB_FORMAT or job.get("version") != JOB_VERSION:
             raise ValueError("unsupported existing job")
+        if job.get("nnue_model") != requested_model:
+            raise ValueError("existing job uses a different evaluator")
         if "workers" in _read_control(job_dir):
             set_worker_count(job_dir, workers)
         else:
             _write_control(job_dir, workers)
         return job
 
+    model_path = Path(requested_model) if requested_model else None
+    if model_path is not None and not model_path.is_file():
+        raise FileNotFoundError(model_path)
     openings = load_openings(Path(openings_file))
     selected = balanced_opening_order(openings)
+    engine = (
+        EngineConfig("nnue-" + model_path.stem, None, str(model_path))
+        if model_path is not None
+        else DEFAULT_ENGINE
+    )
     config = {
         "openings_file_sha256": _input_digest(Path(openings_file)),
         "dataset_role": dataset_role,
@@ -150,15 +163,20 @@ def initialize_job(
         "max_plies": max_plies,
         "nodes_per_move": nodes_per_move,
         "engines": {
-            "red": DEFAULT_ENGINE.identifier,
-            "black": DEFAULT_ENGINE.identifier,
+            "red": engine.identifier,
+            "black": engine.identifier,
         },
-        "search_profile": "baseline_search_v1",
+        "search_profile": (
+            "nnue_search_v1" if model_path is not None else "baseline_search_v1"
+        ),
         "ruleset": RULESET_SIMPLIFIED,
         "max_attempts": 3,
     }
     if root_perturbation is not None and root_perturbation.enabled:
         config["root_perturbation"] = root_perturbation.as_dict()
+    if model_path is not None:
+        config["nnue_model"] = str(model_path)
+        config["nnue_model_sha256"] = sha256_file(model_path)
     fingerprint = _job_fingerprint(config)
     job = {
         "format": JOB_FORMAT,
@@ -394,6 +412,16 @@ def _worker_main(
     job_dir = Path(job_dir_text)
     job = _load_job(job_dir)
     openings = [_opening_from_dict(value) for value in job["selected_openings"]]
+    engine = DEFAULT_ENGINE
+    model_path = job.get("nnue_model")
+    if model_path:
+        model = Path(model_path)
+        if not model.is_file():
+            raise FileNotFoundError(model)
+        expected_sha256 = job.get("nnue_model_sha256")
+        if expected_sha256 and sha256_file(model) != expected_sha256:
+            raise RuntimeError("NNUE model changed after the job was created")
+        engine = EngineConfig("nnue-" + model.stem, None, str(model))
     root_perturbation = RootPerturbationConfig.from_dict(
         job.get("root_perturbation")
     )
@@ -401,8 +429,8 @@ def _worker_main(
         int(job["depth"]),
         int(job["max_plies"]),
         job["nodes_per_move"],
-        DEFAULT_ENGINE,
-        DEFAULT_ENGINE,
+        engine,
+        engine,
         None,
         root_perturbation,
     )
@@ -441,12 +469,12 @@ def _worker_main(
             scheduled = _ScheduledGame(
                 setup,
                 Position.from_fen(position.fen()),
-                DEFAULT_ENGINE,
-                DEFAULT_ENGINE,
+                engine,
+                engine,
             )
             # Leave a failed task claimed. The supervisor inspects the dead
             # worker's attempt count and either retries it or marks it failed.
-            player = _WORKER_PLAYERS[DEFAULT_ENGINE]
+            player = _WORKER_PLAYERS[engine]
             record = play_game(
                 settings.depth,
                 settings.max_plies,
@@ -687,6 +715,11 @@ def _build_parser() -> argparse.ArgumentParser:
     start.add_argument("--max-plies", type=_positive_int, default=300)
     start.add_argument("--nodes-per-move", type=_positive_int)
     start.add_argument(
+        "--nnue-model",
+        type=Path,
+        help="use this NNUE model as the evaluator for both players",
+    )
+    start.add_argument(
         "--root-perturbation",
         action="store_true",
         help="enable bounded root-move perturbation for generated games",
@@ -739,6 +772,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.nodes_per_move,
             args.workers,
             root_perturbation,
+            args.nnue_model,
         )
         result = run_job(args.job_dir)
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))

@@ -18,6 +18,7 @@ from chinese_chess.training.resumable_selfplay import (
     _release_claims,
     _state_directory,
     _packet_for_record,
+    initialize_job,
 )
 from chinese_chess.core.rules import RULESET_SIMPLIFIED
 from chinese_chess.training.selfplay import GameRecord, MoveRecord, all_training_samples
@@ -67,6 +68,58 @@ def packet(task_id, training_sample):
 
 
 class ShardDataTests(unittest.TestCase):
+    def test_initialize_job_pins_nnue_evaluator_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            openings = root / "openings.json"
+            write_json_atomic(
+                openings,
+                {
+                    "openings": [
+                        {
+                            "name": "start",
+                            "moves": [],
+                            "fen": START_FEN,
+                        }
+                    ]
+                },
+            )
+            model = root / "model.npz"
+            model.write_bytes(b"candidate22")
+            job = initialize_job(
+                root / "job",
+                openings,
+                "train",
+                4,
+                300,
+                None,
+                1,
+                nnue_model=model,
+            )
+            self.assertEqual(job["nnue_model"], str(model.resolve()))
+            self.assertEqual(
+                job["nnue_model_sha256"],
+                __import__(
+                    "chinese_chess.training.shard_data",
+                    fromlist=["sha256_file"],
+                ).sha256_file(model),
+            )
+            self.assertEqual(job["search_profile"], "nnue_search_v1")
+
+            other = root / "other.npz"
+            other.write_bytes(b"other")
+            with self.assertRaises(ValueError):
+                initialize_job(
+                    root / "job",
+                    openings,
+                    "train",
+                    4,
+                    300,
+                    None,
+                    1,
+                    nnue_model=other,
+                )
+
     def test_process_exists_distinguishes_live_and_exited_process(self):
         self.assertTrue(_process_exists(os.getpid()))
         process = subprocess.Popen(
