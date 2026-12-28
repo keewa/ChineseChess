@@ -28,6 +28,98 @@ cdef extern from *:
     static inline int cc_popcount64(uint64_t value) {
         return (int)__popcnt64(value);
     }
+    static inline int64_t cc_bound_load(volatile int64_t* value) {
+        return (int64_t)_InterlockedCompareExchange64(
+            (volatile LONG64*)value, 0, 0
+        );
+    }
+    static inline int cc_bound_raise(
+        volatile int64_t* value,
+        int64_t candidate
+    ) {
+        LONG64 current = _InterlockedCompareExchange64(
+            (volatile LONG64*)value, 0, 0
+        );
+        while (candidate > current) {
+            LONG64 previous = _InterlockedCompareExchange64(
+                (volatile LONG64*)value, candidate, current
+            );
+            if (previous == current) {
+                return 1;
+            }
+            current = previous;
+        }
+        return 0;
+    }
+    static inline uint64_t cc_tt_load_u64(const volatile uint64_t* value) {
+        return *value;
+    }
+    static inline uint32_t cc_tt_load_u32(const volatile uint32_t* value) {
+        return *value;
+    }
+    static inline int32_t cc_tt_load_i32(const volatile int32_t* value) {
+        return *value;
+    }
+    static inline uint16_t cc_tt_load_u16(const volatile uint16_t* value) {
+        return *value;
+    }
+    static inline int16_t cc_tt_load_i16(const volatile int16_t* value) {
+        return *value;
+    }
+    static inline uint8_t cc_tt_load_u8(const volatile uint8_t* value) {
+        return *value;
+    }
+    static inline void cc_tt_store_u64(
+        volatile uint64_t* target,
+        uint64_t value
+    ) {
+        *target = value;
+    }
+    static inline void cc_tt_store_u32(
+        volatile uint32_t* target,
+        uint32_t value
+    ) {
+        *target = value;
+    }
+    static inline void cc_tt_store_i32(
+        volatile int32_t* target,
+        int32_t value
+    ) {
+        *target = value;
+    }
+    static inline void cc_tt_store_u16(
+        volatile uint16_t* target,
+        uint16_t value
+    ) {
+        *target = value;
+    }
+    static inline void cc_tt_store_i16(
+        volatile int16_t* target,
+        int16_t value
+    ) {
+        *target = value;
+    }
+    static inline void cc_tt_store_u8(
+        volatile uint8_t* target,
+        uint8_t value
+    ) {
+        *target = value;
+    }
+    static inline uint64_t cc_tt_load_acquire_u64(
+        const volatile uint64_t* value
+    ) {
+        uint64_t result = *value;
+        _ReadWriteBarrier();
+        return result;
+    }
+    static inline void cc_tt_store_release_u64(
+        volatile uint64_t* target,
+        uint64_t value
+    ) {
+        _ReadWriteBarrier();
+        *target = value;
+        _ReadWriteBarrier();
+    }
     #else
     static inline int cc_ctz64(uint64_t value) {
         return __builtin_ctzll(value);
@@ -38,11 +130,140 @@ cdef extern from *:
     static inline int cc_popcount64(uint64_t value) {
         return __builtin_popcountll(value);
     }
+    static inline int64_t cc_bound_load(volatile int64_t* value) {
+        return __atomic_load_n(value, __ATOMIC_RELAXED);
+    }
+    static inline int cc_bound_raise(
+        volatile int64_t* value,
+        int64_t candidate
+    ) {
+        int64_t current = __atomic_load_n(value, __ATOMIC_RELAXED);
+        while (candidate > current) {
+            if (__atomic_compare_exchange_n(
+                value,
+                &current,
+                candidate,
+                0,
+                __ATOMIC_RELAXED,
+                __ATOMIC_RELAXED
+            )) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    static inline uint64_t cc_tt_load_u64(const volatile uint64_t* value) {
+        return __atomic_load_n(value, __ATOMIC_RELAXED);
+    }
+    static inline uint32_t cc_tt_load_u32(const volatile uint32_t* value) {
+        return __atomic_load_n(value, __ATOMIC_RELAXED);
+    }
+    static inline int32_t cc_tt_load_i32(const volatile int32_t* value) {
+        return __atomic_load_n(value, __ATOMIC_RELAXED);
+    }
+    static inline uint16_t cc_tt_load_u16(const volatile uint16_t* value) {
+        return __atomic_load_n(value, __ATOMIC_RELAXED);
+    }
+    static inline int16_t cc_tt_load_i16(const volatile int16_t* value) {
+        return __atomic_load_n(value, __ATOMIC_RELAXED);
+    }
+    static inline uint8_t cc_tt_load_u8(const volatile uint8_t* value) {
+        return __atomic_load_n(value, __ATOMIC_RELAXED);
+    }
+    static inline void cc_tt_store_u64(
+        volatile uint64_t* target,
+        uint64_t value
+    ) {
+        __atomic_store_n(target, value, __ATOMIC_RELAXED);
+    }
+    static inline void cc_tt_store_u32(
+        volatile uint32_t* target,
+        uint32_t value
+    ) {
+        __atomic_store_n(target, value, __ATOMIC_RELAXED);
+    }
+    static inline void cc_tt_store_i32(
+        volatile int32_t* target,
+        int32_t value
+    ) {
+        __atomic_store_n(target, value, __ATOMIC_RELAXED);
+    }
+    static inline void cc_tt_store_u16(
+        volatile uint16_t* target,
+        uint16_t value
+    ) {
+        __atomic_store_n(target, value, __ATOMIC_RELAXED);
+    }
+    static inline void cc_tt_store_i16(
+        volatile int16_t* target,
+        int16_t value
+    ) {
+        __atomic_store_n(target, value, __ATOMIC_RELAXED);
+    }
+    static inline void cc_tt_store_u8(
+        volatile uint8_t* target,
+        uint8_t value
+    ) {
+        __atomic_store_n(target, value, __ATOMIC_RELAXED);
+    }
+    static inline uint64_t cc_tt_load_acquire_u64(
+        const volatile uint64_t* value
+    ) {
+        return __atomic_load_n(value, __ATOMIC_ACQUIRE);
+    }
+    static inline void cc_tt_store_release_u64(
+        volatile uint64_t* target,
+        uint64_t value
+    ) {
+        __atomic_store_n(target, value, __ATOMIC_RELEASE);
+    }
     #endif
     """
     int cc_ctz64(uint64_t value) noexcept nogil
     int cc_msb64(uint64_t value) noexcept nogil
     int cc_popcount64(uint64_t value) noexcept nogil
+    int64_t cc_bound_load(volatile int64_t* value) noexcept nogil
+    int cc_bound_raise(
+        volatile int64_t* value,
+        int64_t candidate,
+    ) noexcept nogil
+    uint64_t cc_tt_load_u64(const volatile uint64_t* value) noexcept nogil
+    uint32_t cc_tt_load_u32(const volatile uint32_t* value) noexcept nogil
+    int32_t cc_tt_load_i32(const volatile int32_t* value) noexcept nogil
+    uint16_t cc_tt_load_u16(const volatile uint16_t* value) noexcept nogil
+    int16_t cc_tt_load_i16(const volatile int16_t* value) noexcept nogil
+    uint8_t cc_tt_load_u8(const volatile uint8_t* value) noexcept nogil
+    void cc_tt_store_u64(
+        volatile uint64_t* target,
+        uint64_t value,
+    ) noexcept nogil
+    void cc_tt_store_u32(
+        volatile uint32_t* target,
+        uint32_t value,
+    ) noexcept nogil
+    void cc_tt_store_i32(
+        volatile int32_t* target,
+        int32_t value,
+    ) noexcept nogil
+    void cc_tt_store_u16(
+        volatile uint16_t* target,
+        uint16_t value,
+    ) noexcept nogil
+    void cc_tt_store_i16(
+        volatile int16_t* target,
+        int16_t value,
+    ) noexcept nogil
+    void cc_tt_store_u8(
+        volatile uint8_t* target,
+        uint8_t value,
+    ) noexcept nogil
+    uint64_t cc_tt_load_acquire_u64(
+        const volatile uint64_t* value,
+    ) noexcept nogil
+    void cc_tt_store_release_u64(
+        volatile uint64_t* target,
+        uint64_t value,
+    ) noexcept nogil
 
 
 cdef extern from "Python.h":
@@ -358,8 +579,42 @@ ctypedef struct Search:
     uint8_t* tt_meta
     uint8_t* tt_recapture
     uint16_t* tt_age
+    uint64_t* tt_version
     uint32_t tt_mask
     uint16_t tt_generation
+    bint tt_versioned
+    bint has_peer_table
+    uint64_t* peer_tt_key
+    int32_t* peer_tt_score
+    uint32_t* peer_tt_move
+    int16_t* peer_tt_depth
+    uint8_t* peer_tt_meta
+    uint8_t* peer_tt_recapture
+    uint16_t* peer_tt_age
+    uint64_t* peer_tt_version
+    uint32_t peer_tt_mask
+    int64_t peer_tt_probes
+    int64_t peer_tt_key_matches
+    int64_t peer_tt_valid
+    int64_t peer_tt_moves
+    int64_t peer_tt_cutoffs
+    int64_t peer_tt_races
+    int32_t root_moves[MAX_MOVES]
+    int root_move_count
+    int64_t* root_bound
+    int root_bound_depth
+    bint root_improved
+
+
+cdef class NativeRootBound:
+    cdef int64_t value
+
+    def __cinit__(self, int64_t initial=-2000000):
+        self.value = initial
+
+    @property
+    def score(self):
+        return int(cc_bound_load(&self.value))
 
 
 cdef class NativeTranspositionTable:
@@ -370,11 +625,16 @@ cdef class NativeTranspositionTable:
     cdef uint8_t* metas
     cdef uint8_t* recaptures
     cdef uint16_t* ages
+    cdef uint64_t* versions
     cdef uint32_t entry_count
     cdef uint16_t current_generation
     cdef int configured_size_log
 
-    def __cinit__(self, int size_log=DEFAULT_TT_SIZE_LOG):
+    def __cinit__(
+        self,
+        int size_log=DEFAULT_TT_SIZE_LOG,
+        bint shared=False,
+    ):
         if size_log < MIN_TT_SIZE_LOG or size_log > MAX_TT_SIZE_LOG:
             raise ValueError(
                 "transposition table size log must be between {} and {}".format(
@@ -389,6 +649,7 @@ cdef class NativeTranspositionTable:
         self.metas = NULL
         self.recaptures = NULL
         self.ages = NULL
+        self.versions = NULL
         self.configured_size_log = size_log
         self.entry_count = <uint32_t>1 << size_log
         self.current_generation = 0
@@ -399,6 +660,11 @@ cdef class NativeTranspositionTable:
         self.metas = <uint8_t*>calloc(self.entry_count, sizeof(uint8_t))
         self.recaptures = <uint8_t*>calloc(self.entry_count, sizeof(uint8_t))
         self.ages = <uint16_t*>calloc(self.entry_count, sizeof(uint16_t))
+        if shared:
+            self.versions = <uint64_t*>calloc(
+                self.entry_count,
+                sizeof(uint64_t),
+            )
         if (
             self.keys == NULL
             or self.scores == NULL
@@ -407,6 +673,7 @@ cdef class NativeTranspositionTable:
             or self.metas == NULL
             or self.recaptures == NULL
             or self.ages == NULL
+            or (shared and self.versions == NULL)
         ):
             free(self.keys)
             free(self.scores)
@@ -415,6 +682,7 @@ cdef class NativeTranspositionTable:
             free(self.metas)
             free(self.recaptures)
             free(self.ages)
+            free(self.versions)
             self.keys = NULL
             self.scores = NULL
             self.moves = NULL
@@ -422,6 +690,7 @@ cdef class NativeTranspositionTable:
             self.metas = NULL
             self.recaptures = NULL
             self.ages = NULL
+            self.versions = NULL
             raise MemoryError()
 
     def __dealloc__(self):
@@ -432,6 +701,7 @@ cdef class NativeTranspositionTable:
         free(self.metas)
         free(self.recaptures)
         free(self.ages)
+        free(self.versions)
 
     @property
     def size_log(self):
@@ -447,6 +717,8 @@ cdef class NativeTranspositionTable:
 
     def clear(self):
         memset(self.metas, 0, self.entry_count * sizeof(uint8_t))
+        if self.versions != NULL:
+            memset(self.versions, 0, self.entry_count * sizeof(uint64_t))
         self.current_generation = 0
 
     cdef void advance_generation(self) noexcept:
@@ -3250,6 +3522,59 @@ cdef inline bint tt_probe(Search* search, uint64_t key, TTEntry* entry) noexcept
     return True
 
 
+cdef inline bint tt_probe_peer(
+    Search* search,
+    uint64_t key,
+    TTEntry* entry,
+) noexcept nogil:
+    cdef int index
+    cdef uint64_t version
+    cdef uint8_t meta
+    cdef uint64_t stored_key
+    cdef uint8_t recapture
+    if not search.has_peer_table:
+        return False
+    search.peer_tt_probes += 1
+    if rule_critical(search):
+        return False
+    index = <int>(key & search.peer_tt_mask)
+    stored_key = cc_tt_load_u64(&search.peer_tt_key[index])
+    if stored_key != key:
+        return False
+    search.peer_tt_key_matches += 1
+    version = cc_tt_load_acquire_u64(&search.peer_tt_version[index])
+    if version == 0:
+        return False
+    if version & 1:
+        search.peer_tt_races += 1
+        return False
+    stored_key = cc_tt_load_u64(&search.peer_tt_key[index])
+    meta = cc_tt_load_u8(&search.peer_tt_meta[index])
+    entry.depth = cc_tt_load_i16(&search.peer_tt_depth[index])
+    recapture = cc_tt_load_u8(&search.peer_tt_recapture[index])
+    entry.score = cc_tt_load_i32(&search.peer_tt_score[index])
+    entry.best_move = cc_tt_load_u32(&search.peer_tt_move[index])
+    if (
+        cc_tt_load_acquire_u64(&search.peer_tt_version[index])
+        != version
+    ):
+        search.peer_tt_races += 1
+        return False
+    if (
+        stored_key != key
+        or not (meta & 1)
+    ):
+        return False
+    entry.key = key
+    entry.bound = (meta >> 1) & 3
+    entry.extensions_left = (meta >> 3) & 1
+    entry.recapture_square = (
+        NO_SQUARE if recapture == 255 else <int>recapture
+    )
+    search.peer_tt_valid += 1
+    return True
+
+
 cdef inline void tt_store(
     Search* search,
     int32_t depth,
@@ -3268,6 +3593,7 @@ cdef inline void tt_store(
     cdef uint16_t old_generation
     cdef bint same_key
     cdef uint8_t best_move_value
+    cdef uint64_t next_version
     if rule_critical(search):
         return
     index = <int>(search.board.hash & search.tt_mask)
@@ -3291,17 +3617,47 @@ cdef inline void tt_store(
                 old_bound = (meta >> 1) & 3
                 if old_bound == TT_EXACT and bound != TT_EXACT:
                     return
-    search.tt_key[index] = search.board.hash
-    search.tt_score[index] = score_to_table(score, ply)
-    search.tt_depth[index] = <int16_t>depth
-    search.tt_move[index] = (<uint32_t>best_move) if best_move >= 0 else 0xFFFFFFFF
-    search.tt_recapture[index] = (<uint8_t>recapture_square) if recapture_square >= 0 else 255
-    search.tt_age[index] = search.tt_generation
-    search.tt_meta[index] = (
-        1
-        | ((<uint8_t>bound & 3) << 1)
-        | ((<uint8_t>extensions_left & 1) << 3)
-    )
+    if search.tt_versioned:
+        next_version = cc_tt_load_u64(&search.tt_version[index]) + 1
+        cc_tt_store_release_u64(&search.tt_version[index], next_version)
+        cc_tt_store_u64(&search.tt_key[index], search.board.hash)
+        cc_tt_store_i32(
+            &search.tt_score[index],
+            score_to_table(score, ply),
+        )
+        cc_tt_store_i16(&search.tt_depth[index], <int16_t>depth)
+        cc_tt_store_u32(
+            &search.tt_move[index],
+            (<uint32_t>best_move) if best_move >= 0 else 0xFFFFFFFF,
+        )
+        cc_tt_store_u8(
+            &search.tt_recapture[index],
+            (<uint8_t>recapture_square) if recapture_square >= 0 else 255,
+        )
+        cc_tt_store_u16(&search.tt_age[index], search.tt_generation)
+        cc_tt_store_u8(
+            &search.tt_meta[index],
+            1
+            | ((<uint8_t>bound & 3) << 1)
+            | ((<uint8_t>extensions_left & 1) << 3),
+        )
+        cc_tt_store_release_u64(&search.tt_version[index], next_version + 1)
+    else:
+        search.tt_key[index] = search.board.hash
+        search.tt_score[index] = score_to_table(score, ply)
+        search.tt_depth[index] = <int16_t>depth
+        search.tt_move[index] = (
+            <uint32_t>best_move if best_move >= 0 else 0xFFFFFFFF
+        )
+        search.tt_recapture[index] = (
+            <uint8_t>recapture_square if recapture_square >= 0 else 255
+        )
+        search.tt_age[index] = search.tt_generation
+        search.tt_meta[index] = (
+            1
+            | ((<uint8_t>bound & 3) << 1)
+            | ((<uint8_t>extensions_left & 1) << 3)
+        )
 
 
 cdef inline int32_t move_score(
@@ -3617,7 +3973,9 @@ cdef int32_t negamax(
     cdef int32_t original_alpha
     cdef bint zero_window
     cdef TTEntry entry
+    cdef TTEntry peer_entry
     cdef bint has_entry
+    cdef bint has_peer_entry
     cdef int32_t tt_move = NO_MOVE
     cdef int32_t score
     cdef int32_t child_score
@@ -3640,6 +3998,11 @@ cdef int32_t negamax(
     cdef Undo undo
     cdef int32_t rule_score
     cdef bint node_rule_critical
+    cdef int32_t filtered_moves[MAX_MOVES]
+    cdef int filtered_count
+    cdef int allowed_index
+    cdef bint move_allowed
+    cdef int64_t shared_bound
 
     if ply >= MAX_PLY:
         search.overflow = 1
@@ -3656,7 +4019,9 @@ cdef int32_t negamax(
 
     original_alpha = alpha
     zero_window = beta - alpha == 1
-    has_entry = tt_probe(search, search.board.hash, &entry)
+    has_entry = False
+    if not (ply == 0 and search.root_move_count > 0):
+        has_entry = tt_probe(search, search.board.hash, &entry)
     if has_entry:
         tt_move = (
             <int32_t>entry.best_move
@@ -3677,9 +4042,59 @@ cdef int32_t negamax(
             if entry.bound == TT_UPPER and score <= alpha:
                 return score
 
+    has_peer_entry = False
+    if (
+        search.has_peer_table
+        and (not has_entry or entry.depth < depth)
+        and not (ply == 0 and search.root_move_count > 0)
+    ):
+        has_peer_entry = tt_probe_peer(
+            search,
+            search.board.hash,
+            &peer_entry,
+        )
+    if has_peer_entry:
+        if (
+            zero_window
+            and peer_entry.depth >= depth
+            and peer_entry.extensions_left == extensions_left
+            and peer_entry.recapture_square == recapture_square
+        ):
+            score = score_from_table(peer_entry.score, ply)
+            if peer_entry.bound == TT_EXACT:
+                search.peer_tt_cutoffs += 1
+                return score
+            if peer_entry.bound == TT_LOWER and score >= beta:
+                search.peer_tt_cutoffs += 1
+                return score
+            if peer_entry.bound == TT_UPPER and score <= alpha:
+                search.peer_tt_cutoffs += 1
+                return score
+        if (
+            (not has_entry or peer_entry.depth > entry.depth)
+            and peer_entry.best_move != <uint32_t>0xFFFFFFFF
+        ):
+            tt_move = <int32_t>peer_entry.best_move
+            search.peer_tt_moves += 1
+
     move_count = generate_moves(search, moves, False)
     if search.overflow:
         return 0
+    if ply == 0 and search.root_move_count > 0:
+        filtered_count = 0
+        for index in range(move_count):
+            move = moves[index]
+            move_allowed = False
+            for allowed_index in range(search.root_move_count):
+                if move == search.root_moves[allowed_index]:
+                    move_allowed = True
+                    break
+            if move_allowed:
+                filtered_moves[filtered_count] = move
+                filtered_count += 1
+        move_count = filtered_count
+        for index in range(move_count):
+            moves[index] = filtered_moves[index]
     if move_count == 0:
         return -MATE_SCORE + ply
 
@@ -3735,6 +4150,14 @@ cdef int32_t negamax(
         move = moves[index]
         if move_to(move) == enemy_king_square:
             continue
+        if (
+            ply == 0
+            and search.root_bound != NULL
+            and depth == search.root_bound_depth
+        ):
+            shared_bound = cc_bound_load(search.root_bound)
+            if shared_bound > alpha:
+                alpha = <int32_t>shared_bound
         make_move(&search.board, move, &undo)
         if is_in_check(&search.board, moving_color):
             unmake_move(&search.board, &undo)
@@ -3871,6 +4294,13 @@ cdef int32_t negamax(
         unmake_move(&search.board, &undo)
         if score > alpha:
             alpha = score
+            if (
+                ply == 0
+                and search.root_bound != NULL
+                and depth == search.root_bound_depth
+            ):
+                if cc_bound_raise(search.root_bound, score):
+                    search.root_improved = 1
         if alpha >= beta:
             record_cutoff(search, move, depth, ply)
             break
@@ -3885,16 +4315,17 @@ cdef int32_t negamax(
         bound = TT_UPPER
     else:
         bound = TT_EXACT
-    tt_store(
-        search,
-        depth,
-        best_score,
-        bound,
-        best_move,
-        ply,
-        extensions_left,
-        recapture_square,
-    )
+    if not (ply == 0 and search.root_move_count > 0):
+        tt_store(
+            search,
+            depth,
+            best_score,
+            bound,
+            best_move,
+            ply,
+            extensions_left,
+            recapture_square,
+        )
     return best_score
 
 
@@ -3905,9 +4336,19 @@ cdef int32_t legal_fallback(Search* search) noexcept nogil:
     cdef int moving_color = search.board.side
     cdef int enemy_king_square = king_square(&search.board, moving_color ^ 1)
     cdef Undo undo
+    cdef int allowed_index
+    cdef bint move_allowed
     for index in range(count):
         if move_to(moves[index]) == enemy_king_square:
             continue
+        if search.root_move_count > 0:
+            move_allowed = False
+            for allowed_index in range(search.root_move_count):
+                if moves[index] == search.root_moves[allowed_index]:
+                    move_allowed = True
+                    break
+            if not move_allowed:
+                continue
         make_move(&search.board, moves[index], &undo)
         if not is_in_check(&search.board, moving_color):
             unmake_move(&search.board, &undo)
@@ -3945,9 +4386,16 @@ def search_native(
     object transposition_table=None,
     object transposition_size_log=None,
     object natural_limit_enabled=True,
+    object root_moves=None,
+    object root_bound=None,
+    object profile_root=False,
+    object peer_transposition_table=None,
+    object publish_versions=False,
 ):
     cdef Search* search
     cdef NativeTranspositionTable table
+    cdef NativeTranspositionTable peer_table
+    cdef NativeRootBound root_bound_owner
     cdef int active_tt_log
     cdef int index
     cdef int ply
@@ -3964,6 +4412,8 @@ def search_native(
     cdef object pv
     cdef object last_variation = ()
     cdef object iterations = []
+    cdef int root_move_index
+    cdef int root_move_count
 
     if mate_policy not in ("first", "shortest"):
         raise ValueError("unknown mate policy: {}".format(mate_policy))
@@ -4000,9 +4450,66 @@ def search_native(
     search.tt_meta = table.metas
     search.tt_recapture = table.recaptures
     search.tt_age = table.ages
+    search.tt_version = table.versions
     search.tt_mask = (<uint32_t>1 << active_tt_log) - 1
     search.tt_generation = table.current_generation
+    if publish_versions and table.versions == NULL:
+        free(search)
+        raise ValueError(
+            "publish_versions requires a shared transposition table"
+        )
+    search.tt_versioned = 1 if publish_versions else 0
     search.natural_limit_enabled = 1 if natural_limit_enabled else 0
+    search.has_peer_table = False
+    if peer_transposition_table is not None:
+        if not isinstance(
+            peer_transposition_table,
+            NativeTranspositionTable,
+        ):
+            free(search)
+            raise TypeError(
+                "peer_transposition_table must be NativeTranspositionTable"
+            )
+        peer_table = <NativeTranspositionTable>peer_transposition_table
+        search.has_peer_table = True
+        search.peer_tt_key = peer_table.keys
+        search.peer_tt_score = peer_table.scores
+        search.peer_tt_move = peer_table.moves
+        search.peer_tt_depth = peer_table.depths
+        search.peer_tt_meta = peer_table.metas
+        search.peer_tt_recapture = peer_table.recaptures
+        search.peer_tt_age = peer_table.ages
+        search.peer_tt_version = peer_table.versions
+        search.peer_tt_mask = (
+            (<uint32_t>1 << peer_table.configured_size_log) - 1
+        )
+    search.peer_tt_probes = 0
+    search.peer_tt_key_matches = 0
+    search.peer_tt_valid = 0
+    search.peer_tt_moves = 0
+    search.peer_tt_cutoffs = 0
+    search.peer_tt_races = 0
+    search.root_bound = NULL
+    search.root_bound_depth = max_depth
+    search.root_improved = False
+    if root_bound is not None:
+        if not isinstance(root_bound, NativeRootBound):
+            raise TypeError("root_bound must be NativeRootBound")
+        root_bound_owner = <NativeRootBound>root_bound
+        search.root_bound = &root_bound_owner.value
+    search.root_move_count = 0
+    if root_moves is not None:
+        root_move_count = len(root_moves)
+        if root_move_count < 1 or root_move_count > MAX_MOVES:
+            raise ValueError("root_moves must contain between 1 and MAX_MOVES moves")
+        for root_move_index in range(root_move_count):
+            move = root_moves[root_move_index]
+            search.root_moves[root_move_index] = encode_move(
+                move.piece,
+                move.from_square,
+                move.to_square,
+            )
+        search.root_move_count = root_move_count
 
     try:
         initialize_board(&search.board, position)
@@ -4123,6 +4630,14 @@ def search_native(
         else:
             best_move = fallback
             pv = (decode_move(fallback),)
+        if (
+            search.root_bound != NULL
+            and completed_depth > 0
+            and completed_depth < max_depth
+            and last_score >= MATE_DISTANCE_THRESHOLD
+        ):
+            if cc_bound_raise(search.root_bound, last_score):
+                search.root_improved = True
         result = (
             decode_move(best_move),
             int(last_score),
@@ -4132,7 +4647,7 @@ def search_native(
             tuple(iterations),
         )
         if profile_nnue:
-            return result + (
+            result += (
                 {
                     "orientation_flips": int(search.nnue.flips),
                     "accumulator_refreshes": int(search.nnue.refreshes),
@@ -4141,6 +4656,23 @@ def search_native(
                     "transposition_generation": int(
                         table.current_generation
                     ),
+                },
+            )
+        if profile_root:
+            result += (
+                {
+                    "root_improved": bool(search.root_improved),
+                    "root_bound": int(
+                        cc_bound_load(search.root_bound)
+                    )
+                    if search.root_bound != NULL
+                    else 0,
+                    "peer_probes": int(search.peer_tt_probes),
+                    "peer_key_matches": int(search.peer_tt_key_matches),
+                    "peer_valid": int(search.peer_tt_valid),
+                    "peer_moves": int(search.peer_tt_moves),
+                    "peer_cutoffs": int(search.peer_tt_cutoffs),
+                    "peer_races": int(search.peer_tt_races),
                 },
             )
         return result

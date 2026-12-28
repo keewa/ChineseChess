@@ -8,7 +8,7 @@ from typing import Optional, Sequence
 from chinese_chess.core.evaluation import BASELINE_EVALUATOR
 from chinese_chess.core.position import Move, Position, START_FEN
 from .results import *
-from .searcher import Searcher, search
+from .searcher import Searcher
 
 def _variation_text(variation: Sequence[Move]) -> str:
     return " ".join(move.coordinate() for move in variation)
@@ -29,6 +29,22 @@ def _build_parser() -> argparse.ArgumentParser:
         default=MATE_POLICY_SHORTEST,
         help="stop at the first decisive result or keep seeking a shorter one",
     )
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=1,
+        help="number of search threads",
+    )
+    parser.add_argument(
+        "--share-transposition",
+        action="store_true",
+        help="allow worker threads to read one another's transposition tables",
+    )
+    parser.add_argument(
+        "--table-size-log",
+        type=int,
+        help="active transposition table size as a base-2 exponent",
+    )
     return parser
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -36,10 +52,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         position = Position.from_fen(args.fen)
         started = time.perf_counter()
-        result = search(
+        searcher = Searcher(
+            evaluator=BASELINE_EVALUATOR,
+            backend=args.backend,
+            transposition_size_log=(
+                DEEP_TRANSPOSITION_SIZE_LOG
+                if args.table_size_log is None
+                else args.table_size_log
+            ),
+            threads=args.threads,
+            share_transposition=args.share_transposition,
+            active_transposition_size_log=args.table_size_log,
+        )
+        result = searcher.search(
             position,
             args.depth,
-            backend=args.backend,
             mate_policy=args.mate_policy,
         )
     except ValueError as exc:

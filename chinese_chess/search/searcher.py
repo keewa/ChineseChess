@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from typing import Callable, Optional, Tuple
 
 from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator
@@ -30,12 +31,31 @@ class Searcher:
         backend: Optional[str] = None,
         transposition_size_log: int = DEEP_TRANSPOSITION_SIZE_LOG,
         natural_limit_enabled: bool = True,
+        threads: int = 1,
+        share_transposition: bool = False,
+        active_transposition_size_log: Optional[int] = None,
     ) -> None:
+        if threads < 1:
+            raise ValueError("threads must be at least 1")
+        if active_transposition_size_log is not None and not (
+            1 <= active_transposition_size_log <= transposition_size_log
+        ):
+            raise ValueError(
+                "active transposition size log must be between 1 and {}".format(
+                    transposition_size_log
+                )
+            )
         self.evaluator = evaluator
         self.natural_limit_enabled = natural_limit_enabled
         self.backend = backend
+        self.threads = threads
+        self.share_transposition = bool(share_transposition and threads > 1)
+        self.active_transposition_size_log_override = (
+            active_transposition_size_log
+        )
         self._evaluator_identity = _evaluator_identity(evaluator)
         self._native_table = None
+        self._parallel_tables = ()
         self._active_transposition_size: Optional[int] = None
         self._capacity_size_log = transposition_size_log
         selected = _resolve_search_backend(backend)
@@ -46,9 +66,18 @@ class Searcher:
             and _native_unsupported_reason(evaluator=evaluator) is None
             and hasattr(native, "NativeTranspositionTable")
         ):
-            self._native_table = native.NativeTranspositionTable(
-                transposition_size_log
-            )
+            if threads == 1:
+                self._native_table = native.NativeTranspositionTable(
+                    transposition_size_log
+                )
+            else:
+                self._parallel_tables = tuple(
+                    native.NativeTranspositionTable(
+                        transposition_size_log,
+                        shared=self.share_transposition,
+                    )
+                    for _ in range(threads)
+                )
 
     @property
     def transposition_size(self) -> Optional[int]:
@@ -69,6 +98,8 @@ class Searcher:
     def clear(self) -> None:
         if self._native_table is not None:
             self._native_table.clear()
+        for table in self._parallel_tables:
+            table.clear()
 
     def set_evaluator(self, evaluator: Evaluator) -> None:
         identity = _evaluator_identity(evaluator)
@@ -76,8 +107,118 @@ class Searcher:
             identity != self._evaluator_identity
         ):
             self._native_table.clear()
+            for table in self._parallel_tables:
+                table.clear()
         self.evaluator = evaluator
         self._evaluator_identity = identity
+
+    def _search_parallel(
+        self,
+        position: Position,
+        max_depth: int,
+        rule_history: Optional[RuleHistory],
+        mate_policy: str,
+    ) -> SearchResult:
+        native = _load_native_backend()
+        moves = tuple(position.legal_moves())
+        if not moves:
+            return _search_python(
+                position,
+                max_depth,
+                None,
+                None,
+                None,
+                rule_history,
+                None,
+                self.evaluator,
+                mate_policy,
+                self.natural_limit_enabled,
+            )
+
+        active_size_log = self.active_transposition_size_log_override
+        if active_size_log is None:
+            active_size_log = _active_transposition_size_log(
+                max_depth,
+                None,
+                self._capacity_size_log,
+            )
+        shared_bound = native.NativeRootBound(-INFINITY)
+        worker_count = min(self.threads, len(moves))
+        groups = tuple(
+            moves[index::worker_count]
+            for index in range(worker_count)
+        )
+        ready = threading.Barrier(worker_count + 1)
+        start = threading.Event()
+        results = [None] * worker_count
+        profiles = [None] * worker_count
+        errors = []
+
+        def worker(index: int) -> None:
+            try:
+                ready.wait()
+                start.wait()
+                raw = native.search_native(
+                    position,
+                    max_depth,
+                    rule_history,
+                    nnue_model=_native_nnue_arguments(self.evaluator),
+                    mate_policy=mate_policy,
+                    transposition_table=self._parallel_tables[index],
+                    transposition_size_log=active_size_log,
+                    natural_limit_enabled=self.natural_limit_enabled,
+                    root_moves=groups[index],
+                    root_bound=shared_bound,
+                    profile_root=True,
+                    peer_transposition_table=(
+                        self._parallel_tables[
+                            (index + 1) % worker_count
+                        ]
+                        if self.share_transposition and worker_count > 1
+                        else None
+                    ),
+                    publish_versions=(
+                        self.share_transposition and worker_count > 1
+                    ),
+                )
+                results[index] = raw
+                profiles[index] = raw[6]
+            except BaseException as exc:
+                errors.append(exc)
+                ready.abort()
+
+        workers = [
+            threading.Thread(target=worker, args=(index,))
+            for index in range(worker_count)
+        ]
+        for thread in workers:
+            thread.start()
+        ready.wait()
+        start.set()
+        for thread in workers:
+            thread.join()
+        if errors:
+            raise RuntimeError("parallel search failed") from errors[0]
+
+        improved = [
+            raw for raw, profile in zip(results, profiles)
+            if profile is not None and profile["root_improved"]
+        ]
+        if not improved:
+            raise RuntimeError("parallel search completed without a result")
+        best = max(improved, key=lambda raw: raw[1])
+        iterations = tuple(
+            IterationInfo(depth, score, nodes, tuple(variation))
+            for depth, score, nodes, variation in best[5]
+        )
+        return SearchResult(
+            best[0],
+            best[1],
+            best[2],
+            sum(raw[3] for raw in results if raw is not None),
+            tuple(best[4]),
+            iterations,
+        )
 
     def search(
         self,
@@ -90,11 +231,32 @@ class Searcher:
         node_limit: Optional[int] = None,
         mate_policy: str = MATE_POLICY_SHORTEST,
     ) -> SearchResult:
-        active_size_log = _active_transposition_size_log(
-            max_depth,
-            node_limit,
-            self._capacity_size_log,
-        )
+        if max_depth < 1:
+            raise ValueError("max depth must be at least 1")
+        if mate_policy not in MATE_POLICIES:
+            raise ValueError("unknown mate policy: {}".format(mate_policy))
+        if (
+            self.threads > 1
+            and deadline is None
+            and stop_requested is None
+            and on_iteration is None
+            and node_limit is None
+        ):
+            if self._parallel_tables:
+                return self._search_parallel(
+                    position,
+                    max_depth,
+                    rule_history,
+                    mate_policy,
+                )
+            raise RuntimeError("native parallel search is unavailable")
+        active_size_log = self.active_transposition_size_log_override
+        if active_size_log is None:
+            active_size_log = _active_transposition_size_log(
+                max_depth,
+                node_limit,
+                self._capacity_size_log,
+            )
         self._active_transposition_size = (
             None
             if self._native_table is None
@@ -130,6 +292,9 @@ def search(
     transposition_table: object = None,
     transposition_size_log: Optional[int] = None,
     natural_limit_enabled: bool = True,
+    threads: int = 1,
+    share_transposition: bool = False,
+    active_transposition_size_log: Optional[int] = None,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -137,6 +302,33 @@ def search(
         raise ValueError("node limit must be at least 1")
     if mate_policy not in MATE_POLICIES:
         raise ValueError("unknown mate policy: {}".format(mate_policy))
+    if threads != 1:
+        if transposition_table is not None:
+            raise ValueError(
+                "a custom transposition table requires a Searcher"
+            )
+        return Searcher(
+            evaluator=evaluator,
+            backend=backend,
+            transposition_size_log=(
+                DEEP_TRANSPOSITION_SIZE_LOG
+                if transposition_size_log is None
+                else transposition_size_log
+            ),
+            natural_limit_enabled=natural_limit_enabled,
+            threads=threads,
+            share_transposition=share_transposition,
+            active_transposition_size_log=active_transposition_size_log,
+        ).search(
+            position,
+            max_depth,
+            deadline=deadline,
+            stop_requested=stop_requested,
+            on_iteration=on_iteration,
+            rule_history=rule_history,
+            node_limit=node_limit,
+            mate_policy=mate_policy,
+        )
 
     selected = _resolve_search_backend(backend)
     if selected == "python":

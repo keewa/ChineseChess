@@ -487,5 +487,20 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
         self.assertEqual(deep[6]["transposition_size"], 1 << 20)
         self.assertEqual(deep[6]["transposition_capacity"], 1 << 20)
 
+    def test_parallel_fixed_depth_returns_legal_result(self):
+        position = Position.from_fen(START_FEN)
+        searcher = Searcher(
+            backend="native",
+            threads=3,
+            share_transposition=True,
+            transposition_size_log=20,
+            active_transposition_size_log=18,
+        )
+        result = searcher.search(position, 3)
+
+        self.assertEqual(result.depth, 3)
+        self.assertIn(result.best_move, position.legal_moves())
+        self.assertGreater(result.nodes, 0)
+
 if __name__ == "__main__":
     unittest.main()
