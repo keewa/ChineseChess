@@ -118,12 +118,22 @@ class StudySession:
                 if self._free_moves
                 else False
             ),
-            can_previous=not deviated and current.parent_id is not None,
-            can_next=not deviated and bool(current.child_ids),
+            can_previous=(
+                bool(self._free_moves)
+                or (not deviated and current.parent_id is not None)
+            ),
+            can_next=(
+                bool(self._redo_moves)
+                or (not deviated and bool(current.child_ids))
+            ),
             can_undo=deviated,
             can_redo=bool(self._redo_moves),
-            can_return_to_line=deviated,
-            can_reset=deviated or current.id != self.game.root_id,
+            can_return_to_line=bool(self._free_moves or self._redo_moves),
+            can_reset=(
+                deviated
+                or bool(self._redo_moves)
+                or current.id != self.game.root_id
+            ),
         )
 
     def select(self, node_id: str) -> bool:
@@ -136,7 +146,7 @@ class StudySession:
 
     def previous(self) -> bool:
         if self.is_deviated:
-            return False
+            return self.undo_free()
         current = self.game.nodes[self._node_id]
         if current.parent_id is None:
             return False
@@ -145,6 +155,8 @@ class StudySession:
         return True
 
     def next(self) -> bool:
+        if self._redo_moves:
+            return self.redo_free()
         if self.is_deviated:
             return False
         current = self.game.nodes[self._node_id]
@@ -155,7 +167,11 @@ class StudySession:
         return True
 
     def reset(self) -> bool:
-        if self._node_id == self.game.root_id and not self._free_moves:
+        if (
+            self._node_id == self.game.root_id
+            and not self._free_moves
+            and not self._redo_moves
+        ):
             return False
         self._node_id = self.game.root_id
         self._free_moves.clear()
@@ -175,7 +191,7 @@ class StudySession:
         return True
 
     def return_to_line(self) -> bool:
-        if not self._free_moves:
+        if not self._free_moves and not self._redo_moves:
             return False
         self._free_moves.clear()
         self._redo_moves.clear()

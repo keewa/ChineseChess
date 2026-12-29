@@ -137,10 +137,19 @@ class StudyApp:
                 return
             self.engine.change_depth(delta, self.shell.current_time())
             return
+        if kind == "threads" and len(action) == 2:
+            try:
+                delta = int(action[1])
+            except ValueError:
+                return
+            self.engine.change_threads(delta, self.shell.current_time())
+            return
         if kind == "engine":
             self._clear_selection()
             status = self.engine.status()
-            if status.searching or status.continuous:
+            if status.continuous:
+                return
+            if status.searching:
                 self.engine.stop()
             else:
                 self.engine.request_move(
@@ -180,30 +189,6 @@ class StudyApp:
         elif kind == "next":
             before = self.session.state()
             changed = self.session.next()
-            if changed:
-                after = self.session.state()
-                assert after.last_move is not None
-                self._animate_move(
-                    after.last_move,
-                    before.position,
-                    True,
-                )
-                animated_transition = True
-        elif kind == "undo":
-            before = self.session.state()
-            changed = self.session.undo_free()
-            if changed:
-                assert before.last_move is not None
-                after = self.session.state()
-                self._animate_move(
-                    before.last_move,
-                    after.position,
-                    False,
-                )
-                animated_transition = True
-        elif kind == "redo":
-            before = self.session.state()
-            changed = self.session.redo_free()
             if changed:
                 after = self.session.state()
                 assert after.last_move is not None
@@ -309,10 +294,14 @@ class StudyApp:
                 return
             if event.key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
                 self._apply(
-                    ("redo",) if event.mod & pygame.KMOD_SHIFT else ("undo",)
+                    (
+                        ("next",)
+                        if event.mod & pygame.KMOD_SHIFT
+                        else ("previous",)
+                    )
                 )
             elif event.key == pygame.K_y and event.mod & pygame.KMOD_CTRL:
-                self._apply(("redo",))
+                self._apply(("next",))
             elif event.key == pygame.K_r:
                 self._apply(("reset",))
             elif event.key == pygame.K_LEFT:

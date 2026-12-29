@@ -160,8 +160,13 @@ class StudySelectionTest(unittest.TestCase):
                         mod=pygame.KMOD_CTRL,
                     )
                 )
+                self.assertFalse(app.session.is_deviated)
                 app.handle_event(key_event(pygame.K_RIGHT))
-                self.assertNotEqual(app.session.current_id, current_id)
+                self.assertTrue(app.session.is_deviated)
+                self.assertEqual(
+                    app.session.state().position.fen(),
+                    position_before,
+                )
             finally:
                 app.shell.close()
                 pygame.quit()

@@ -57,10 +57,30 @@ BUTTON_Y = 704
 BUTTON_HEIGHT = 40
 
 ENGINE_CARD = pygame.Rect(PANEL_WIDTH - 176, 24, 160, 96)
-ENGINE_TOGGLE = pygame.Rect(ENGINE_CARD.right - 62, 31, 50, 26)
-DEPTH_MINUS = pygame.Rect(ENGINE_CARD.right - 110, 60, 28, 26)
-DEPTH_VALUE = pygame.Rect(DEPTH_MINUS.right + 2, 60, 38, 26)
-DEPTH_PLUS = pygame.Rect(DEPTH_VALUE.right + 2, 60, 28, 26)
+ENGINE_CONTROL_HEIGHT = 24
+ENGINE_CONTROL_WIDTH = 32
+ENGINE_CONTROL_GAP = 2
+DEPTH_MINUS = pygame.Rect(
+    ENGINE_CARD.right - 112,
+    32,
+    ENGINE_CONTROL_WIDTH,
+    ENGINE_CONTROL_HEIGHT,
+)
+DEPTH_VALUE = pygame.Rect(
+    DEPTH_MINUS.right + ENGINE_CONTROL_GAP,
+    DEPTH_MINUS.top,
+    ENGINE_CONTROL_WIDTH,
+    ENGINE_CONTROL_HEIGHT,
+)
+DEPTH_PLUS = pygame.Rect(
+    DEPTH_VALUE.right + ENGINE_CONTROL_GAP,
+    DEPTH_MINUS.top,
+    ENGINE_CONTROL_WIDTH,
+    ENGINE_CONTROL_HEIGHT,
+)
+THREAD_MINUS = DEPTH_MINUS.move(0, 32)
+THREAD_VALUE = DEPTH_VALUE.move(0, 32)
+THREAD_PLUS = DEPTH_PLUS.move(0, 32)
 
 RETURN_BUTTON = pygame.Rect(
     TREE_CARD.right - 102,
@@ -170,12 +190,11 @@ class StudyPanel:
         self._notice = ""
         self._buttons: Dict[str, pygame.Rect] = {
             "previous": pygame.Rect(16, BUTTON_Y, 72, BUTTON_HEIGHT),
-            "next": pygame.Rect(104, BUTTON_Y, 72, BUTTON_HEIGHT),
-            "undo": pygame.Rect(200, BUTTON_Y, 56, BUTTON_HEIGHT),
-            "redo": pygame.Rect(272, BUTTON_Y, 56, BUTTON_HEIGHT),
-            "return": pygame.Rect(352, BUTTON_Y, 88, BUTTON_HEIGHT),
-            "reset": pygame.Rect(456, BUTTON_Y, 56, BUTTON_HEIGHT),
-            "engine": pygame.Rect(536, BUTTON_Y, 104, BUTTON_HEIGHT),
+            "next": pygame.Rect(112, BUTTON_Y, 72, BUTTON_HEIGHT),
+            "return": pygame.Rect(208, BUTTON_Y, 88, BUTTON_HEIGHT),
+            "continuous": pygame.Rect(320, BUTTON_Y, 112, BUTTON_HEIGHT),
+            "engine": pygame.Rect(456, BUTTON_Y, 104, BUTTON_HEIGHT),
+            "reset": pygame.Rect(584, BUTTON_Y, 56, BUTTON_HEIGHT),
         }
         self.update_drawing(drawing)
 
@@ -499,6 +518,47 @@ class StudyPanel:
             )
         self._draw_engine_controls(surface, engine)
 
+    def _draw_engine_stepper(
+        self,
+        surface: pygame.Surface,
+        label: str,
+        minus: pygame.Rect,
+        value_box: pygame.Rect,
+        plus: pygame.Rect,
+        value: int,
+    ) -> None:
+        label_surface = self.small_font.render(label, True, MUTED)
+        label_ink = label_surface.get_bounding_rect()
+        self.drawing.blit(
+            surface,
+            label_surface,
+            (
+                ENGINE_CARD.left + 12,
+                round(minus.centery - label_ink.centery),
+            ),
+        )
+        draw_button(
+            self.drawing,
+            surface,
+            minus,
+            "−",
+            self.small_font,
+        )
+        draw_value_box(
+            self.drawing,
+            surface,
+            value_box,
+            str(value),
+            self.depth_number_font,
+        )
+        draw_button(
+            self.drawing,
+            surface,
+            plus,
+            "+",
+            self.small_font,
+        )
+
     def _draw_engine_controls(
         self,
         surface: pygame.Surface,
@@ -518,97 +578,60 @@ class StudyPanel:
             border_radius=10,
         )
         label_x = ENGINE_CARD.left + 12
-        continuous_label = "连续推演"
-        _, label_height = self.small_font.size(continuous_label)
-        self._text(
+        self._draw_engine_stepper(
             surface,
-            continuous_label,
-            self.small_font,
-            MUTED,
-            (
-                label_x,
-                ENGINE_TOGGLE.centery - label_height // 2,
-            ),
-        )
-        draw_button(
-            self.drawing,
-            surface,
-            ENGINE_TOGGLE,
-            "开启" if engine.continuous else "关闭",
-            self.small_font,
-            selected=engine.continuous,
-        )
-        depth_label = "深度"
-        depth_width, depth_height = self.small_font.size(depth_label)
-        self._text(
-            surface,
-            depth_label,
-            self.small_font,
-            MUTED,
-            (
-                label_x,
-                DEPTH_MINUS.centery - depth_height // 2,
-            ),
-        )
-        draw_button(
-            self.drawing,
-            surface,
+            "深度",
             DEPTH_MINUS,
-            "−",
-            self.small_font,
-        )
-        draw_value_box(
-            self.drawing,
-            surface,
             DEPTH_VALUE,
-            str(engine.depth),
-            self.depth_number_font,
-        )
-        draw_button(
-            self.drawing,
-            surface,
             DEPTH_PLUS,
-            "+",
-            self.small_font,
+            engine.depth,
+        )
+        self._draw_engine_stepper(
+            surface,
+            "线程",
+            THREAD_MINUS,
+            THREAD_VALUE,
+            THREAD_PLUS,
+            engine.threads,
         )
 
         score_font = self.depth_number_font
+        score_text: Optional[str] = None
         if engine.error:
             score_text = _fit_text(engine.error, self.small_font, 92)
             score_color = ACCENT
             score_font = self.small_font
-        elif engine.searching and engine.score is None:
-            score_text = "计算中"
-            score_color = MUTED
-            score_font = self.small_font
-        elif engine.score is None:
-            score_text = "—"
-            score_color = MUTED
-        else:
+        elif engine.score is not None:
             presentation = self.score_display.presentation(
                 engine.score,
                 mate_labels=("红胜", "黑胜"),
                 mate_join="",
             )
-            if presentation is None:
-                score_text, score_color = "—", MUTED
-            else:
+            if presentation is not None:
                 score_text, score_color, score_font = presentation
+        if score_text is None:
+            return
         score_width, _ = score_font.size(score_text)
-        score_y = ENGINE_CARD.bottom - 28
-        self._text(
+        score_center_y = ENGINE_CARD.bottom - 16
+        label_surface = self.small_font.render("红方分", True, MUTED)
+        label_ink = label_surface.get_bounding_rect()
+        self.drawing.blit(
             surface,
-            "红方分",
-            self.small_font,
-            MUTED,
-            (label_x, score_y),
+            label_surface,
+            (
+                label_x,
+                round(score_center_y - label_ink.centery),
+            ),
         )
-        self._text(
+        score_surface = score_font.render(score_text, True, score_color)
+        score_ink = score_surface.get_bounding_rect()
+        self.drawing.blit(
             surface,
-            score_text,
-            score_font,
-            score_color,
-            (ENGINE_CARD.right - 12 - score_width, score_y),
+            score_surface,
+            (
+                ENGINE_CARD.right - 12 - score_width,
+                round(score_center_y - score_ink.centery),
+            ),
         )
 
     def _current_is_visible(
@@ -892,15 +915,22 @@ class StudyPanel:
         labels = (
             ("previous", "上一步", state.can_previous),
             ("next", "下一步", state.can_next),
-            ("undo", "悔棋", state.can_undo),
-            ("redo", "重走", state.can_redo),
             ("return", "回到谱线", state.can_return_to_line),
-            ("reset", "复位", state.can_reset),
             (
-                "engine",
-                "停止" if engine.searching or engine.continuous else "引擎走一步",
+                "continuous",
+                "停止" if engine.continuous else "连续推演",
                 True,
             ),
+            (
+                "engine",
+                (
+                    "停止"
+                    if engine.searching and not engine.continuous
+                    else "单步推演"
+                ),
+                not engine.continuous,
+            ),
+            ("reset", "复位", state.can_reset),
         )
         for action, label, enabled in labels:
             rect = self._buttons[action]
@@ -1337,22 +1367,22 @@ class StudyPanel:
         if CATALOG_BUTTON.collidepoint(x, y):
             self.toggle_catalog(current_study_id)
             return None
-        if ENGINE_TOGGLE.collidepoint(x, y):
-            return ("continuous",)
         if DEPTH_MINUS.collidepoint(x, y):
             return ("depth", "-1")
         if DEPTH_PLUS.collidepoint(x, y):
             return ("depth", "1")
+        if THREAD_MINUS.collidepoint(x, y):
+            return ("threads", "-1")
+        if THREAD_PLUS.collidepoint(x, y):
+            return ("threads", "1")
         if self._buttons["previous"].collidepoint(x, y):
             return ("previous",)
         if self._buttons["next"].collidepoint(x, y):
             return ("next",)
-        if self._buttons["undo"].collidepoint(x, y):
-            return ("undo",)
-        if self._buttons["redo"].collidepoint(x, y):
-            return ("redo",)
         if self._buttons["return"].collidepoint(x, y):
             return ("return",)
+        if self._buttons["continuous"].collidepoint(x, y):
+            return ("continuous",)
         if self._buttons["reset"].collidepoint(x, y):
             return ("reset",)
         if self._buttons["engine"].collidepoint(x, y):

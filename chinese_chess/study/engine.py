@@ -10,7 +10,9 @@ from chinese_chess.match.engine_client import EngineClient
 
 
 DEFAULT_ENGINE_DEPTH = 14
+DEFAULT_ENGINE_THREADS = 2
 MIN_ENGINE_DEPTH = 1
+MIN_ENGINE_THREADS = 1
 MAX_ENGINE_DEPTH = 64
 NEXT_MOVE_DELAY = 0.12
 
@@ -20,6 +22,7 @@ class StudyEngineStatus:
     continuous: bool
     searching: bool
     depth: int
+    threads: int
     score: Optional[int]
     error: str
 
@@ -29,12 +32,14 @@ class StudyEngine:
 
     def __init__(
         self,
-        engine_factory: Callable[[], object] = EngineClient,
+        engine_factory: Callable[..., object] = EngineClient,
         depth: int = DEFAULT_ENGINE_DEPTH,
+        threads: int = DEFAULT_ENGINE_THREADS,
     ) -> None:
         self._engine_factory = engine_factory
         self._engine: Optional[object] = None
         self._depth = max(MIN_ENGINE_DEPTH, min(MAX_ENGINE_DEPTH, depth))
+        self._threads = max(MIN_ENGINE_THREADS, threads)
         self._continuous = False
         self._search_id: Optional[int] = None
         self._search_red_to_move = True
@@ -50,17 +55,31 @@ class StudyEngine:
             continuous=self._continuous,
             searching=self._search_id is not None,
             depth=self._depth,
+            threads=self._threads,
             score=self._score,
             error=self._error,
         )
 
     def _ensure_engine(self) -> object:
         if self._engine is None:
-            engine = self._engine_factory()
+            try:
+                engine = self._engine_factory(
+                    threads=self._threads,
+                    share_transposition=True,
+                )
+            except TypeError:
+                engine = self._engine_factory()
             set_natural_limit = getattr(engine, "set_natural_limit", None)
             if set_natural_limit is not None:
                 set_natural_limit(False)
+            set_threads = getattr(engine, "set_threads", None)
+            if set_threads is not None:
+                set_threads(self._threads)
             self._engine = engine
+        else:
+            set_threads = getattr(self._engine, "set_threads", None)
+            if set_threads is not None:
+                set_threads(self._threads)
         return self._engine
 
     def _cancel_active(self) -> None:
@@ -164,6 +183,28 @@ class StudyEngine:
         if depth == self._depth:
             return False
         self._depth = depth
+        if self._search_id is not None:
+            self._cancel_active()
+            if self._continuous:
+                self._next_search_at = now
+        return True
+
+    def change_threads(
+        self,
+        delta: int,
+        now: float,
+    ) -> bool:
+        threads = max(MIN_ENGINE_THREADS, self._threads + delta)
+        if threads == self._threads:
+            return False
+        self._threads = threads
+        set_threads = (
+            getattr(self._engine, "set_threads", None)
+            if self._engine is not None
+            else None
+        )
+        if set_threads is not None:
+            set_threads(threads)
         if self._search_id is not None:
             self._cancel_active()
             if self._continuous:
