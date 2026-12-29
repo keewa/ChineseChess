@@ -146,6 +146,14 @@ class Searcher:
             try:
                 ready.wait()
                 start.wait()
+                peer_options = {}
+                if self.share_transposition and worker_count > 1:
+                    peer_options["peer_transposition_tables"] = tuple(
+                        self._parallel_tables[
+                            (index + offset) % worker_count
+                        ]
+                        for offset in range(1, worker_count)
+                    )
                 raw = native.search_native(
                     position,
                     max_depth,
@@ -158,16 +166,10 @@ class Searcher:
                     root_moves=groups[index],
                     root_bound=shared_bound,
                     profile_root=True,
-                    peer_transposition_table=(
-                        self._parallel_tables[
-                            (index + 1) % worker_count
-                        ]
-                        if self.share_transposition and worker_count > 1
-                        else None
-                    ),
                     publish_versions=(
                         self.share_transposition and worker_count > 1
                     ),
+                    **peer_options,
                 )
                 results[index] = raw
                 profiles[index] = raw[6]

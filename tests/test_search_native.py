@@ -498,5 +498,19 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
         self.assertIn(result.best_move, position.legal_moves())
         self.assertGreater(result.nodes, 0)
 
+    def test_parallel_shared_search_needs_no_extra_peer_switch(self):
+        position = Position.from_fen(START_FEN)
+        searcher = Searcher(
+            backend="native",
+            threads=3,
+            share_transposition=True,
+            transposition_size_log=18,
+        )
+        result = searcher.search(position, 3)
+
+        self.assertEqual(result.depth, 3)
+        self.assertIn(result.best_move, position.legal_moves())
+        self.assertGreater(result.nodes, 0)
+
 if __name__ == "__main__":
     unittest.main()

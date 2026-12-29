@@ -386,6 +386,7 @@ cdef enum:
     BOARD_HEIGHT = 10
     MAX_MOVES = 160
     MAX_PLY = 256
+    MAX_PEER_TABLES = 31
     MAX_HISTORY = 512
     OCC_SIZE = 1024
     OCC_MASK = OCC_SIZE - 1
@@ -599,14 +600,17 @@ ctypedef struct Search:
     uint16_t tt_generation
     bint tt_versioned
     bint has_peer_table
-    TTRecord* peer_tt_entries
-    uint32_t peer_tt_mask
+    int peer_table_count
+    TTRecord* peer_tt_entries[MAX_PEER_TABLES]
+    uint32_t peer_tt_masks[MAX_PEER_TABLES]
     int64_t peer_tt_probes
     int64_t peer_tt_key_matches
     int64_t peer_tt_valid
     int64_t peer_tt_moves
     int64_t peer_tt_cutoffs
     int64_t peer_tt_races
+    int64_t peer_fallback_valid
+    int64_t peer_fallback_cutoffs
     int32_t root_moves[MAX_MOVES]
     int root_move_count
     int64_t* root_bound
@@ -3528,6 +3532,7 @@ cdef inline bint tt_probe(Search* search, uint64_t key, TTEntry* entry) noexcept
 
 cdef inline bint tt_probe_peer(
     Search* search,
+    int peer_index,
     uint64_t key,
     TTEntry* entry,
 ) noexcept nogil:
@@ -3542,8 +3547,8 @@ cdef inline bint tt_probe_peer(
     search.peer_tt_probes += 1
     if rule_critical(search):
         return False
-    index = <int>(key & search.peer_tt_mask)
-    record = &search.peer_tt_entries[index]
+    index = <int>(key & search.peer_tt_masks[peer_index])
+    record = &search.peer_tt_entries[peer_index][index]
     stored_key = cc_tt_load_u64(&record.key)
     if stored_key != key:
         return False
@@ -4025,6 +4030,7 @@ cdef int32_t negamax(
     cdef int legal_move_found = 0
     cdef int searched_moves = 0
     cdef int move_index
+    cdef int peer_index
     cdef int gives_check
     cdef int immediate_recapture
     cdef int child_depth
@@ -4085,11 +4091,17 @@ cdef int32_t negamax(
         and (not has_entry or entry.depth < depth)
         and not (ply == 0 and search.root_move_count > 0)
     ):
-        has_peer_entry = tt_probe_peer(
-            search,
-            search.board.hash,
-            &peer_entry,
-        )
+        for peer_index in range(search.peer_table_count):
+            if tt_probe_peer(
+                search,
+                peer_index,
+                search.board.hash,
+                &peer_entry,
+            ):
+                has_peer_entry = True
+                if peer_index > 0:
+                    search.peer_fallback_valid += 1
+                break
     if has_peer_entry:
         if (
             zero_window
@@ -4100,12 +4112,18 @@ cdef int32_t negamax(
             score = score_from_table(peer_entry.score, ply)
             if peer_entry.bound == TT_EXACT:
                 search.peer_tt_cutoffs += 1
+                if peer_index > 0:
+                    search.peer_fallback_cutoffs += 1
                 return score
             if peer_entry.bound == TT_LOWER and score >= beta:
                 search.peer_tt_cutoffs += 1
+                if peer_index > 0:
+                    search.peer_fallback_cutoffs += 1
                 return score
             if peer_entry.bound == TT_UPPER and score <= alpha:
                 search.peer_tt_cutoffs += 1
+                if peer_index > 0:
+                    search.peer_fallback_cutoffs += 1
                 return score
         if (
             (not has_entry or peer_entry.depth > entry.depth)
@@ -4426,7 +4444,7 @@ def search_native(
     object root_moves=None,
     object root_bound=None,
     object profile_root=False,
-    object peer_transposition_table=None,
+    object peer_transposition_tables=None,
     object publish_versions=False,
 ):
     cdef Search* search
@@ -4451,6 +4469,7 @@ def search_native(
     cdef object iterations = []
     cdef int root_move_index
     cdef int root_move_count
+    cdef int peer_table_count = 0
 
     if mate_policy not in ("first", "shortest"):
         raise ValueError("unknown mate policy: {}".format(mate_policy))
@@ -4492,32 +4511,38 @@ def search_native(
     search.tt_versioned = 1 if publish_versions else 0
     search.natural_limit_enabled = 1 if natural_limit_enabled else 0
     search.has_peer_table = False
-    if peer_transposition_table is not None:
-        if not isinstance(
-            peer_transposition_table,
-            NativeTranspositionTable,
-        ):
-            free(search)
-            raise TypeError(
-                "peer_transposition_table must be NativeTranspositionTable"
+    if peer_transposition_tables is not None:
+        for peer_item in peer_transposition_tables:
+            if peer_table_count >= MAX_PEER_TABLES:
+                free(search)
+                raise ValueError("too many peer transposition tables")
+            if not isinstance(peer_item, NativeTranspositionTable):
+                free(search)
+                raise TypeError(
+                    "peer_transposition_tables must contain "
+                    "NativeTranspositionTable"
+                )
+            peer_table = <NativeTranspositionTable>peer_item
+            if not peer_table.shared:
+                free(search)
+                raise ValueError(
+                    "peer_transposition_tables must be shared"
+                )
+            search.peer_tt_entries[peer_table_count] = peer_table.entries
+            search.peer_tt_masks[peer_table_count] = (
+                (<uint32_t>1 << peer_table.configured_size_log) - 1
             )
-        peer_table = <NativeTranspositionTable>peer_transposition_table
-        if not peer_table.shared:
-            free(search)
-            raise ValueError(
-                "peer_transposition_table must be shared"
-            )
-        search.has_peer_table = True
-        search.peer_tt_entries = peer_table.entries
-        search.peer_tt_mask = (
-            (<uint32_t>1 << peer_table.configured_size_log) - 1
-        )
+            peer_table_count += 1
+    search.peer_table_count = peer_table_count
+    search.has_peer_table = peer_table_count > 0
     search.peer_tt_probes = 0
     search.peer_tt_key_matches = 0
     search.peer_tt_valid = 0
     search.peer_tt_moves = 0
     search.peer_tt_cutoffs = 0
     search.peer_tt_races = 0
+    search.peer_fallback_valid = 0
+    search.peer_fallback_cutoffs = 0
     search.root_bound = NULL
     search.root_bound_depth = max_depth
     search.root_improved = False
@@ -4702,6 +4727,12 @@ def search_native(
                     "peer_moves": int(search.peer_tt_moves),
                     "peer_cutoffs": int(search.peer_tt_cutoffs),
                     "peer_races": int(search.peer_tt_races),
+                    "peer_fallback_valid": int(
+                        search.peer_fallback_valid
+                    ),
+                    "peer_fallback_cutoffs": int(
+                        search.peer_fallback_cutoffs
+                    ),
                 },
             )
         return result
