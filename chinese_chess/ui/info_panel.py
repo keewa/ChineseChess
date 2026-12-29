@@ -26,18 +26,22 @@ CONTROL_HEIGHT = 34
 HEADER_CENTER = CONTROL_TOP + CONTROL_HEIGHT // 2
 TOGGLE_SEGMENT_WIDTH = 42
 TOGGLE_SEGMENT_GAP = 2
-SEAT_TOP = 83
-SEAT_HEIGHT = 110
+SEAT_TOP = 80
+SEAT_HEIGHT = 136
 SEAT_GAP = 8
-SEAT_BUTTON_HEIGHT = 27
-SEAT_EVALUATION_TOP = 76
-HISTORY_ROW_HEIGHT = 22
+SEAT_CONTROL_LEFT = 64
+SEAT_CONTROL_HEIGHT = 24
+SEAT_CONTROL_GAP = 8
+SEAT_ROW_TOP = 8
+SEAT_ROW_STEP = 32
+SEAT_EVALUATION_TOP = 104
+HISTORY_ROW_HEIGHT = 24
 HISTORY_MAX_VISIBLE_ROWS = 16
-INFO_DIVIDER_Y = 302
-INFO_HISTORY_TOP = 311
-INFO_ANALYSIS_TOP = SEAT_TOP + SEAT_HEIGHT + 14
+INFO_DIVIDER_Y = 328
+INFO_HISTORY_TOP = 336
+INFO_ANALYSIS_TOP = SEAT_TOP + SEAT_HEIGHT + 16
 INFO_FOOTER_BOTTOM_MARGIN = 64
-INFO_HISTORY_FOOTER_GAP = 5
+INFO_HISTORY_FOOTER_GAP = 8
 MAIN_VARIATION_MAX_MOVES = 12
 PANEL = (216, 210, 200)
 PANEL_ELEVATED = (232, 226, 215)
@@ -66,6 +70,7 @@ class InfoPanelState:
     redo_stack: Sequence[object]
     rule_decision: Optional[RuleDecision]
     search_depths: Mapping[int, int]
+    search_threads: Mapping[int, int]
     search_side: int
     side_evaluator: Mapping[int, str]
     side_is_computer: Mapping[int, bool]
@@ -104,20 +109,59 @@ class InfoPanel:
         self.seat_mode_buttons: Dict[int, Dict[str, pygame.Rect]] = {}
         self.seat_depth_buttons: Dict[int, Dict[str, pygame.Rect]] = {}
         self.seat_depth_value_boxes: Dict[int, pygame.Rect] = {}
+        self.seat_thread_buttons: Dict[int, Dict[str, pygame.Rect]] = {}
+        self.seat_thread_value_boxes: Dict[int, pygame.Rect] = {}
         for side, card in self.seat_cards.items():
-            mode_left = card.left + 68
-            mode_width = 48
-            mode_gap = 2
+            control_left = card.left + SEAT_CONTROL_LEFT
+            control_width = 48
             self.seat_mode_buttons[side] = {
-                'human': pygame.Rect(mode_left, card.top + 8, mode_width, SEAT_BUTTON_HEIGHT),
-                'baseline': pygame.Rect(mode_left + mode_width + mode_gap, card.top + 8, mode_width, SEAT_BUTTON_HEIGHT),
-                'nnue': pygame.Rect(mode_left + 2 * (mode_width + mode_gap), card.top + 8, mode_width, SEAT_BUTTON_HEIGHT),
+                'human': pygame.Rect(
+                    control_left,
+                    card.top + SEAT_ROW_TOP,
+                    control_width,
+                    SEAT_CONTROL_HEIGHT,
+                ),
+                'baseline': pygame.Rect(
+                    control_left + control_width + SEAT_CONTROL_GAP,
+                    card.top + SEAT_ROW_TOP,
+                    control_width,
+                    SEAT_CONTROL_HEIGHT,
+                ),
+                'nnue': pygame.Rect(
+                    control_left + 2 * (control_width + SEAT_CONTROL_GAP),
+                    card.top + SEAT_ROW_TOP,
+                    control_width,
+                    SEAT_CONTROL_HEIGHT,
+                ),
             }
-            minus = pygame.Rect(mode_left, card.top + 42, mode_width, SEAT_BUTTON_HEIGHT)
-            value = pygame.Rect(minus.right + mode_gap, minus.top, mode_width, SEAT_BUTTON_HEIGHT)
-            plus = pygame.Rect(value.right + mode_gap, minus.top, mode_width, SEAT_BUTTON_HEIGHT)
+            minus = pygame.Rect(
+                control_left,
+                card.top + SEAT_ROW_TOP + SEAT_ROW_STEP,
+                control_width,
+                SEAT_CONTROL_HEIGHT,
+            )
+            value = pygame.Rect(
+                minus.right + SEAT_CONTROL_GAP,
+                minus.top,
+                control_width,
+                SEAT_CONTROL_HEIGHT,
+            )
+            plus = pygame.Rect(
+                value.right + SEAT_CONTROL_GAP,
+                minus.top,
+                control_width,
+                SEAT_CONTROL_HEIGHT,
+            )
             self.seat_depth_buttons[side] = {'minus': minus, 'plus': plus}
             self.seat_depth_value_boxes[side] = value
+            thread_minus = minus.move(0, SEAT_ROW_STEP)
+            thread_value = value.move(0, SEAT_ROW_STEP)
+            thread_plus = plus.move(0, SEAT_ROW_STEP)
+            self.seat_thread_buttons[side] = {
+                'minus': thread_minus,
+                'plus': thread_plus,
+            }
+            self.seat_thread_value_boxes[side] = thread_value
         self.update_drawing(drawing)
 
     def update_drawing(self, drawing: Drawing) -> None:
@@ -224,6 +268,8 @@ class InfoPanel:
                 for action, delta in (('minus', -1), ('plus', 1)):
                     if self.seat_depth_buttons[side][action].collidepoint(point):
                         return ('depth', str(side), str(delta))
+                    if self.seat_thread_buttons[side][action].collidepoint(point):
+                        return ('threads', str(side), str(delta))
         if self.sound_classic_button.collidepoint(point): return ('sound', 'classic')
         if self.sound_wood_button.collidepoint(point): return ('sound', 'wood')
         return None
@@ -235,14 +281,7 @@ class InfoPanel:
             PANEL_RIGHT - PANEL_LEFT + PANEL_MARGIN,
             PANEL_BOTTOM - PANEL_TOP,
         )
-        self._draw_rect(self.screen, PANEL, panel_rect, border_radius=12)
-        self._draw_rect(
-            self.screen,
-            PANEL_BORDER,
-            panel_rect,
-            1,
-            border_radius=12,
-        )
+        self._draw_rect(self.screen, PANEL, panel_rect)
         title = self.title_font.render("对弈信息", True, TEXT)
         self._blit(
             self.screen,
@@ -335,7 +374,7 @@ class InfoPanel:
             label = self.body_font.render(self._side_name(side), True, side_color)
             label_ink = label.get_bounding_rect()
             row1_center_y = (
-                card.top + 8 + SEAT_BUTTON_HEIGHT / 2
+                card.top + SEAT_ROW_TOP + SEAT_CONTROL_HEIGHT / 2
             )
             label_top = round(row1_center_y - label_ink.centery)
             self._blit(
@@ -371,40 +410,65 @@ class InfoPanel:
                     text,
                     selected=selected_mode == mode,
                 )
-            for action, text in (("minus", "−"), ("plus", "+")):
-                self._draw_button(
-                    self.seat_depth_buttons[side][action],
-                    text,
-                    enabled=computer,
-                )
-            depth_label = self.small_font.render(
-                "深度",
-                True,
-                MUTED if computer else (139, 135, 128),
-            )
-            depth_ink = depth_label.get_bounding_rect()
-            row2_center_y = (
-                card.top + 42 + SEAT_BUTTON_HEIGHT / 2
-            )
-            self._blit(
-                self.screen,
-                depth_label,
+            for row_index, (
+                label_text,
+                buttons,
+                value_box,
+                value,
+            ) in enumerate(
                 (
-                    card.left + 12,
-                    round(row2_center_y - depth_ink.centery),
+                    (
+                        "深度",
+                        self.seat_depth_buttons[side],
+                        self.seat_depth_value_boxes[side],
+                        self.search_depths[side],
+                    ),
+                    (
+                        "线程",
+                        self.seat_thread_buttons[side],
+                        self.seat_thread_value_boxes[side],
+                        self.search_threads[side],
+                    ),
                 ),
-            )
-            self._draw_value_box(
-                self.seat_depth_value_boxes[side],
-                str(self.search_depths[side]),
-                enabled=computer,
-                font=self.depth_number_font,
-            )
+                start=1,
+            ):
+                row_center_y = (
+                    card.top
+                    + SEAT_ROW_TOP
+                    + row_index * SEAT_ROW_STEP
+                    + SEAT_CONTROL_HEIGHT / 2
+                )
+                for action, text in (("minus", "−"), ("plus", "+")):
+                    self._draw_button(
+                        buttons[action],
+                        text,
+                        enabled=computer,
+                    )
+                row_label = self.small_font.render(
+                    label_text,
+                    True,
+                    MUTED if computer else (139, 135, 128),
+                )
+                row_ink = row_label.get_bounding_rect()
+                self._blit(
+                    self.screen,
+                    row_label,
+                    (
+                        card.left + 16,
+                        round(row_center_y - row_ink.centery),
+                    ),
+                )
+                self._draw_value_box(
+                    value_box,
+                    str(value),
+                    enabled=computer,
+                    font=self.depth_number_font,
+                )
             if computer:
                 evaluation_center_y = (
                     card.top
                     + SEAT_EVALUATION_TOP
-                    + SEAT_BUTTON_HEIGHT / 2
+                    + SEAT_CONTROL_HEIGHT / 2
                 )
                 evaluation_label = self.small_font.render(
                     "评估",
@@ -416,7 +480,7 @@ class InfoPanel:
                     self.screen,
                     evaluation_label,
                     (
-                        card.left + 12,
+                        card.left + 16,
                         round(evaluation_center_y - evaluation_ink.centery),
                     ),
                 )
@@ -431,7 +495,7 @@ class InfoPanel:
                         self.screen,
                         evaluation,
                         (
-                            self.seat_mode_buttons[side]["human"].left,
+                            card.left + SEAT_CONTROL_LEFT,
                             round(
                                 evaluation_center_y
                                 - evaluation_ink.centery

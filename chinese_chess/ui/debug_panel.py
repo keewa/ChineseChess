@@ -32,15 +32,18 @@ HEADER_CENTER = CONTROL_TOP + CONTROL_HEIGHT // 2
 DEPTH_BUTTON_WIDTH = 30
 DEPTH_CONTROL_GAP = 6
 TIME_VALUE_WIDTH = 42
-DEBUG_ITERATION_ROWS = 15
+DEBUG_ITERATION_ROWS = 12
 DEBUG_TABLE_TOP = 181
 DEBUG_ROW_HEIGHT = 26
 DEBUG_NUMBER_FONT_SIZE = 15
 DEBUG_CONTROL_NUMBER_FONT_SIZE = 24
 DEPTH_NUMBER_FONT_SIZE = 18
-DEBUG_SUMMARY_SEPARATOR_Y = 650
-DEBUG_SUMMARY_LABEL_Y = 662
-DEBUG_SUMMARY_TEXT_Y = 686
+DEBUG_SUMMARY_SEPARATOR_Y = 544
+DEBUG_SUMMARY_TITLE_Y = 560
+DEBUG_SUMMARY_TABLE_TOP = 584
+DEBUG_SUMMARY_ROWS_TOP = 616
+DEBUG_SUMMARY_ROW_HEIGHT = 32
+DEBUG_SUMMARY_VISIBLE_ROWS = 4
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,16 @@ class DebugPanel:
         self.black_time_right_x = DEBUG_PANEL_RIGHT - 16
         self.red_black_time_gap = 14
         self.copy_diagnostics_button = pygame.Rect(DEBUG_PANEL_RIGHT - 16 - 112, CONTROL_TOP, 112, CONTROL_HEIGHT)
+        self.summary_follow_latest = True
+        self.summary_first_row = 0
+        self.summary_visible_rows = DEBUG_SUMMARY_VISIBLE_ROWS
+        self.summary_total_rows = 0
+        self.summary_viewport = pygame.Rect(
+            DEBUG_PANEL_LEFT,
+            DEBUG_SUMMARY_ROWS_TOP,
+            DEBUG_PANEL_RIGHT - 16 - DEBUG_PANEL_LEFT,
+            DEBUG_SUMMARY_VISIBLE_ROWS * DEBUG_SUMMARY_ROW_HEIGHT,
+        )
         self.update_drawing(drawing)
 
     def update_drawing(self, drawing: Drawing) -> None:
@@ -155,32 +168,21 @@ class DebugPanel:
             return 'time_plus'
         return None
 
+    def scroll_summary(self, pages: int) -> None:
+        visible = max(1, self.summary_visible_rows)
+        max_first = max(0, self.summary_total_rows - visible)
+        first = max_first if self.summary_follow_latest else self.summary_first_row
+        first = max(0, min(max_first, first + pages * visible))
+        self.summary_first_row = first
+        self.summary_follow_latest = first == max_first
+
+    def summary_can_scroll(self) -> bool:
+        return self.summary_total_rows > self.summary_visible_rows
+
     def draw(self, state: DebugPanelState) -> None:
         self.present(state)
         self.surface.fill(PANEL)
         self._draw_debug_panel()
-
-    def _render_mixed_number_text(
-        self,
-        parts: Sequence[Tuple[str, bool]],
-        color: Tuple[int, int, int],
-    ) -> pygame.Surface:
-        rendered = []
-        for text, is_number in parts:
-            font = self.number_font if is_number else self.small_font
-            surface = font.render(text, True, color)
-            y = self.small_font.get_ascent() - font.get_ascent()
-            rendered.append((surface, y))
-        width = sum(surface.get_width() for surface, _ in rendered)
-        height = max(
-            y + surface.get_height() for surface, y in rendered
-        )
-        result = self._new_surface((width, height), pygame.SRCALPHA)
-        x = 0
-        for surface, y in rendered:
-            self._blit(result, surface, (x, y))
-            x += surface.get_width()
-        return result
 
     def _iteration_metrics(
         self,
@@ -308,14 +310,7 @@ class DebugPanel:
             DEBUG_PANEL_RIGHT - DEBUG_PANEL_LEFT + PANEL_MARGIN,
             PANEL_BOTTOM - PANEL_TOP,
         )
-        self._draw_rect(self.screen, PANEL, panel_rect, border_radius=12)
-        self._draw_rect(
-            self.screen,
-            PANEL_BORDER,
-            panel_rect,
-            1,
-            border_radius=12,
-        )
+        self._draw_rect(self.screen, PANEL, panel_rect)
         title = self.title_font.render("搜索调试", True, TEXT)
         title_rect = title.get_rect(
             midleft=(DEBUG_PANEL_LEFT, HEADER_CENTER)
@@ -411,10 +406,10 @@ class DebugPanel:
         )
         columns = (
             ("层数", 0, 32, True),
-            ("红方分", 42, 52, True),
-            ("本层节点", 100, 108, True),
-            ("用时/秒", 224, 55, True),
-            ("本层节点/秒", 284, 112, True),
+            ("红方分", 43, 48, True),
+            ("本层节点", 102, 120, True),
+            ("用时/秒", 233, 56, True),
+            ("本层节点/秒", 300, 96, True),
         )
         table_top = DEBUG_TABLE_TOP
         row_height = DEBUG_ROW_HEIGHT
@@ -432,7 +427,7 @@ class DebugPanel:
         )
 
         trace = self._display_search_trace()
-        all_rows, total_nodes, total_time = self._iteration_metrics(trace)
+        all_rows, _, _ = self._iteration_metrics(trace)
         rows = self._visible_iteration_rows(all_rows)
         if rows:
             latest_row = len(rows) - 1
@@ -490,41 +485,167 @@ class DebugPanel:
                     surface,
                     (x, y),
                 )
-        if all_rows:
-            self._draw_line(
-                self.screen,
-                PANEL_BORDER,
-                (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_SEPARATOR_Y),
-                (DEBUG_PANEL_RIGHT - 16, DEBUG_SUMMARY_SEPARATOR_Y),
-            )
+        self._draw_search_summaries()
+
+    def _draw_search_summaries(self) -> None:
+        self._draw_line(
+            self.screen,
+            PANEL_BORDER,
+            (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_SEPARATOR_Y),
+            (DEBUG_PANEL_RIGHT - 16, DEBUG_SUMMARY_SEPARATOR_Y),
+        )
+        self._blit(
+            self.screen,
+            self.small_font.render("整手汇总", True, MUTED),
+            (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_TITLE_Y),
+        )
+        columns = (
+            ("回合", 0, 32, True),
+            ("红方分", 41, 48, True),
+            ("整手节点", 98, 128, True),
+            ("用时/秒", 235, 56, True),
+            ("整手节点/秒", 300, 96, True),
+        )
+        for label, offset, width, right_aligned in columns:
+            surface = self.small_font.render(label, True, MUTED)
+            x = DEBUG_PANEL_LEFT + offset
+            if right_aligned:
+                x += width - surface.get_width()
             self._blit(
                 self.screen,
-                self.small_font.render("合计", True, MUTED),
-                (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_LABEL_Y),
+                surface,
+                (x, DEBUG_SUMMARY_TABLE_TOP),
             )
-            summary_parts = [
-                (format(total_nodes, ","), True),
-                (" 节点 · ", False),
-                ("{:.3f}".format(total_time / 1000), True),
-                (" 秒", False),
-            ]
-            if total_time:
-                summary_parts.extend(
+        self._draw_line(
+            self.screen,
+            PANEL_BORDER,
+            (
+                DEBUG_PANEL_LEFT,
+                DEBUG_SUMMARY_TABLE_TOP + 24,
+            ),
+            (
+                DEBUG_PANEL_RIGHT - 16,
+                DEBUG_SUMMARY_TABLE_TOP + 24,
+            ),
+        )
+
+        traces = list(self.search_traces)
+        if self.current_search_trace is not None:
+            traces.append(self.current_search_trace)
+        previous_total = self.summary_total_rows
+        self.summary_total_rows = len(traces)
+        if not traces or self.summary_total_rows < previous_total:
+            self.summary_first_row = 0
+            self.summary_follow_latest = True
+        visible = self.summary_visible_rows
+        max_first = max(0, len(traces) - visible)
+        if self.summary_follow_latest:
+            self.summary_first_row = max_first
+        else:
+            self.summary_first_row = max(
+                0,
+                min(max_first, self.summary_first_row),
+            )
+        visible_traces = traces[
+            self.summary_first_row:self.summary_first_row + visible
+        ]
+        for row_index, trace in enumerate(visible_traces):
+            row_top = (
+                DEBUG_SUMMARY_ROWS_TOP
+                + row_index * DEBUG_SUMMARY_ROW_HEIGHT
+            )
+            global_index = self.summary_first_row + row_index
+            if global_index == len(traces) - 1:
+                self._draw_rect(
+                    self.screen,
+                    PANEL_ELEVATED,
                     (
-                        (" · 约 ", False),
-                        (
-                            format(
-                                int(round(total_nodes * 1000 / total_time)),
-                                ",",
-                            ),
-                            True,
-                        ),
-                        (" 节点/秒", False),
-                    )
+                        DEBUG_PANEL_LEFT - 4,
+                        row_top,
+                        DEBUG_PANEL_RIGHT - DEBUG_PANEL_LEFT - 8,
+                        DEBUG_SUMMARY_ROW_HEIGHT - 3,
+                    ),
+                    border_radius=4,
                 )
-            self._blit(
+            _, total_nodes, total_time = self._iteration_metrics(trace)
+            has_numbers = bool(trace.info_lines)
+            if has_numbers:
+                raw_score = int(
+                    _parse_info(trace.info_lines[-1]).get("score", 0)
+                )
+                red_score = raw_score if trace.side == RED else -raw_score
+                if abs(red_score) >= MATE_SCORE - 1000:
+                    score_text = "红胜" if red_score > 0 else "黑胜"
+                elif red_score > 0:
+                    score_text = "+{}".format(red_score)
+                else:
+                    score_text = str(red_score)
+            else:
+                score_text = "—"
+            values = (
+                str(len(trace.history_prefix) // 2 + 1),
+                score_text,
+                format(total_nodes, ",") if has_numbers else "—",
+                (
+                    "{:.3f}".format(total_time / 1000)
+                    if has_numbers
+                    else "—"
+                ),
+                (
+                    format(
+                        int(round(total_nodes * 1000 / total_time)),
+                        ",",
+                    )
+                    if has_numbers and total_time
+                    else "—"
+                ),
+            )
+            for value, column in zip(values, columns):
+                _, offset, width, right_aligned = column
+                font = (
+                    self.small_font
+                    if value in ("红胜", "黑胜")
+                    else self.number_font
+                )
+                color = RED_COLOR if trace.side == RED else BLACK_COLOR
+                surface = font.render(value, True, color)
+                x = DEBUG_PANEL_LEFT + offset
+                if right_aligned:
+                    x += width - surface.get_width()
+                y = row_top + 7
+                self._blit(self.screen, surface, (x, y))
+        if len(traces) > visible:
+            track = pygame.Rect(
+                DEBUG_PANEL_RIGHT - 8,
+                DEBUG_SUMMARY_ROWS_TOP + 8,
+                8,
+                visible * DEBUG_SUMMARY_ROW_HEIGHT - 16,
+            )
+            self._draw_rect(
                 self.screen,
-                self._render_mixed_number_text(summary_parts, TEXT),
-                (DEBUG_PANEL_LEFT, DEBUG_SUMMARY_TEXT_Y),
+                (218, 209, 193),
+                track,
+                border_radius=4,
+            )
+            thumb_height = max(
+                32,
+                round(track.height * visible / len(traces)),
+            )
+            max_first = len(traces) - visible
+            thumb_top = track.top + round(
+                (track.height - thumb_height)
+                * self.summary_first_row
+                / max_first
+            )
+            self._draw_rect(
+                self.screen,
+                (146, 133, 112),
+                pygame.Rect(
+                    track.left,
+                    thumb_top,
+                    track.width,
+                    thumb_height,
+                ),
+                border_radius=4,
             )
 

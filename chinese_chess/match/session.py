@@ -37,8 +37,10 @@ from chinese_chess.core.rules import (
 from ..search import MATE_POLICY_FIRST, MATE_SCORE, mate_distance
 
 DEFAULT_SEARCH_DEPTH = 8
+DEFAULT_SEARCH_THREADS = 2
 DEFAULT_TIME_LIMIT = 0
 MIN_SEARCH_DEPTH = 0
+MIN_SEARCH_THREADS = 1
 MAX_SEARCH_DEPTH = 64
 
 
@@ -113,7 +115,14 @@ class MatchSession:
         else:
             self.nnue_model = None
         self._provided_engine = engine
-        self.engine = engine if engine is not None else EngineClient()
+        self.engine = (
+            engine
+            if engine is not None
+            else EngineClient(
+                threads=DEFAULT_SEARCH_THREADS,
+                share_transposition=True,
+            )
+        )
         self.engines: Dict[int, object] = {BLACK: self.engine}
         self._applied_evaluator = {BLACK: "baseline"}
         if engine is not None:
@@ -122,6 +131,10 @@ class MatchSession:
         self.side_is_computer = {RED: False, BLACK: True}
         self.side_evaluator = {RED: "baseline", BLACK: "baseline"}
         self.search_depths = {RED: DEFAULT_SEARCH_DEPTH, BLACK: DEFAULT_SEARCH_DEPTH}
+        self.search_threads = {
+            RED: DEFAULT_SEARCH_THREADS,
+            BLACK: DEFAULT_SEARCH_THREADS,
+        }
         self.side_scores: Dict[int, Optional[int]] = {RED: None, BLACK: None}
         self._engine_search_id: Optional[int] = None
         self._active_engine_side: Optional[int] = None
@@ -160,7 +173,11 @@ class MatchSession:
             return engine
         mode = self.side_evaluator[side]
         model = self.nnue_model if mode == "nnue" else None
-        engine = EngineClient(nnue_model=model)
+        engine = EngineClient(
+            nnue_model=model,
+            threads=self.search_threads[side],
+            share_transposition=True,
+        )
         self.engines[side] = engine
         self._applied_evaluator[side] = mode
         return engine
@@ -235,6 +252,9 @@ class MatchSession:
 
     def _adjust_side_depth(self, side: int, delta: int) -> None:
         self.set_side_depth(side, self.search_depths[side] + delta)
+
+    def _adjust_side_threads(self, side: int, delta: int) -> None:
+        self.set_side_threads(side, self.search_threads[side] + delta)
 
     def toggle_pause(self) -> None:
         if self.game_over:
@@ -896,6 +916,13 @@ class MatchSession:
                 start + ROOT_PERTURBATION_WINDOW_PLIES - 1
             )
         engine = self._engine_for(side)
+        set_threads = getattr(engine, "set_threads", None)
+        if set_threads is not None:
+            try:
+                set_threads(self.search_threads[side])
+            except Exception as exc:
+                self.status = "切换线程数失败：{}".format(exc)
+                return
         if self._applied_evaluator.get(side) != mode:
             model = self.nnue_model if mode == "nnue" else None
             try:
@@ -1321,4 +1348,7 @@ class MatchSession:
         if value == 0 and self.time_limit == 0:
             return
         self.search_depths[side] = value
+
+    def set_side_threads(self, side: int, value: int) -> None:
+        self.search_threads[side] = max(MIN_SEARCH_THREADS, value)
 

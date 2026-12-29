@@ -553,6 +553,8 @@ class ChessApp:
             self._select_seat_mode(int(command[1]), command[2])
         elif name == "depth":
             self._adjust_side_depth(int(command[1]), int(command[2]))
+        elif name == "threads":
+            self._adjust_side_threads(int(command[1]), int(command[2]))
         elif name == "sound":
             self._set_sound_style(command[1])
         else:
@@ -619,6 +621,14 @@ class ChessApp:
                 and self.info_panel.history_can_scroll()
             ):
                 self.info_panel.scroll_history(-1 if event.y > 0 else 1)
+            elif (
+                self.debug_panel.summary_viewport.move(
+                    DEBUG_PANEL_VIEW_LEFT,
+                    DEBUG_PANEL_VIEW_TOP,
+                ).collidepoint(mouse_position)
+                and self.debug_panel.summary_can_scroll()
+            ):
+                self.debug_panel.scroll_summary(-1 if event.y > 0 else 1)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             event.pos = self._point_logical(event.pos)
             self.info_panel.present(self._info_panel_state())
@@ -658,6 +668,7 @@ class ChessApp:
             redo_stack=tuple(self.redo_stack),
             rule_decision=self.rule_decision,
             search_depths=dict(self.search_depths),
+            search_threads=dict(self.search_threads),
             search_side=self.search_side,
             side_evaluator=dict(self.side_evaluator),
             side_is_computer=dict(self.side_is_computer),

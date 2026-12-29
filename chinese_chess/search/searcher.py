@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import threading
-from typing import Callable, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator
 from chinese_chess.core.position import Position
@@ -38,11 +38,13 @@ class Searcher:
         self.natural_limit_enabled = natural_limit_enabled
         self.backend = backend
         self.threads = threads
-        self.share_transposition = bool(share_transposition and threads > 1)
+        self.share_transposition = bool(share_transposition)
         self.active_transposition_size_log_override = (
             active_transposition_size_log
         )
         self._evaluator_identity = _evaluator_identity(evaluator)
+        self._native_backend = None
+        self._tables: List[object] = []
         self._native_table = None
         self._parallel_tables = ()
         self._active_transposition_size: Optional[int] = None
@@ -55,18 +57,32 @@ class Searcher:
             and _native_unsupported_reason(evaluator=evaluator) is None
             and hasattr(native, "NativeTranspositionTable")
         ):
-            if threads == 1:
-                self._native_table = native.NativeTranspositionTable(
-                    transposition_size_log
+            self._native_backend = native
+            table_count = (
+                threads
+                if threads > 1 or self.share_transposition
+                else 1
+            )
+            self._ensure_tables(table_count)
+
+    def _ensure_tables(self, count: int) -> None:
+        native = self._native_backend
+        if native is None:
+            return
+        while len(self._tables) < count:
+            self._tables.append(
+                native.NativeTranspositionTable(
+                    self._capacity_size_log,
+                    shared=self.share_transposition,
                 )
-            else:
-                self._parallel_tables = tuple(
-                    native.NativeTranspositionTable(
-                        transposition_size_log,
-                        shared=self.share_transposition,
-                    )
-                    for _ in range(threads)
-                )
+            )
+        self._native_table = self._tables[0] if self._tables else None
+        self._parallel_tables = tuple(self._tables)
+
+    def set_threads(self, threads: int) -> None:
+        if threads < 1:
+            raise ValueError("threads must be at least 1")
+        self.threads = threads
 
     @property
     def transposition_size(self) -> Optional[int]:
@@ -89,18 +105,13 @@ class Searcher:
         return self._capacity_size_log
 
     def clear(self) -> None:
-        if self._native_table is not None:
-            self._native_table.clear()
-        for table in self._parallel_tables:
+        for table in self._tables:
             table.clear()
 
     def set_evaluator(self, evaluator: Evaluator) -> None:
         identity = _evaluator_identity(evaluator)
-        if self._native_table is not None and (
-            identity != self._evaluator_identity
-        ):
-            self._native_table.clear()
-            for table in self._parallel_tables:
+        if identity != self._evaluator_identity:
+            for table in self._tables:
                 table.clear()
         self.evaluator = evaluator
         self._evaluator_identity = identity
@@ -112,8 +123,12 @@ class Searcher:
         rule_history: Optional[RuleHistory],
         mate_policy: str,
         active_size_log: int,
+        stop_requested: Optional[Callable[[], bool]],
+        on_iteration: Optional[Callable[[IterationInfo], None]],
     ) -> SearchResult:
-        native = _load_native_backend()
+        native = self._native_backend
+        if native is None:
+            raise RuntimeError("native parallel search is unavailable")
         moves = tuple(position.legal_moves())
         if not moves:
             return _search_python(
@@ -132,6 +147,7 @@ class Searcher:
         self._active_transposition_size = 1 << active_size_log
         shared_bound = native.NativeRootBound(-INFINITY)
         worker_count = min(self.threads, len(moves))
+        self._ensure_tables(worker_count)
         groups = tuple(
             moves[index::worker_count]
             for index in range(worker_count)
@@ -141,15 +157,71 @@ class Searcher:
         results = [None] * worker_count
         profiles = [None] * worker_count
         errors = []
+        done = [False] * worker_count
+        reports_by_depth = {}
+        iterations: List[IterationInfo] = []
+        report_lock = threading.Lock()
+
+        def publish_ready_locked() -> None:
+            while True:
+                depth = len(iterations) + 1
+                reports = reports_by_depth.get(depth)
+                if not reports:
+                    return
+                finished_without_report = sum(
+                    1
+                    for index in range(worker_count)
+                    if done[index] and index not in reports
+                )
+                if (
+                    len(reports) + finished_without_report
+                    < worker_count
+                ):
+                    return
+                best_report = max(
+                    reports.values(),
+                    key=lambda info: (
+                        info.score,
+                        tuple(
+                            move.coordinate()
+                            for move in info.principal_variation
+                        ),
+                    ),
+                )
+                aggregate = IterationInfo(
+                    depth,
+                    best_report.score,
+                    sum(info.nodes for info in reports.values()),
+                    best_report.principal_variation,
+                )
+                iterations.append(aggregate)
+                if on_iteration is not None:
+                    on_iteration(aggregate)
+
+        def report_iteration(index: int, raw: object) -> None:
+            depth, score, nodes, variation = raw
+            info = IterationInfo(
+                int(depth),
+                int(score),
+                int(nodes),
+                tuple(variation),
+            )
+            with report_lock:
+                reports_by_depth.setdefault(depth, {})[index] = info
+                publish_ready_locked()
 
         def worker(index: int) -> None:
             try:
                 ready.wait()
                 start.wait()
                 peer_options = {}
-                if self.share_transposition and worker_count > 1:
+                share_peers = (
+                    self.share_transposition
+                    and 1 < worker_count <= 32
+                )
+                if share_peers:
                     peer_options["peer_transposition_tables"] = tuple(
-                        self._parallel_tables[
+                        self._tables[
                             (index + offset) % worker_count
                         ]
                         for offset in range(1, worker_count)
@@ -158,17 +230,19 @@ class Searcher:
                     position,
                     max_depth,
                     rule_history,
+                    None,
+                    None,
+                    stop_requested,
+                    lambda info: report_iteration(index, info),
                     nnue_model=_native_nnue_arguments(self.evaluator),
                     mate_policy=mate_policy,
-                    transposition_table=self._parallel_tables[index],
+                    transposition_table=self._tables[index],
                     transposition_size_log=active_size_log,
                     natural_limit_enabled=self.natural_limit_enabled,
                     root_moves=groups[index],
                     root_bound=shared_bound,
                     profile_root=True,
-                    publish_versions=(
-                        self.share_transposition and worker_count > 1
-                    ),
+                    publish_versions=share_peers,
                     **peer_options,
                 )
                 results[index] = raw
@@ -176,6 +250,10 @@ class Searcher:
             except BaseException as exc:
                 errors.append(exc)
                 ready.abort()
+            finally:
+                with report_lock:
+                    done[index] = True
+                    publish_ready_locked()
 
         workers = [
             threading.Thread(target=worker, args=(index,))
@@ -194,20 +272,20 @@ class Searcher:
             raw for raw, profile in zip(results, profiles)
             if profile is not None and profile["root_improved"]
         ]
-        if not improved:
+        completed = [raw for raw in results if raw is not None]
+        if improved:
+            best = max(improved, key=lambda raw: (raw[1], raw[2]))
+        elif completed:
+            best = max(completed, key=lambda raw: (raw[2], raw[1]))
+        else:
             raise RuntimeError("parallel search completed without a result")
-        best = max(improved, key=lambda raw: raw[1])
-        iterations = tuple(
-            IterationInfo(depth, score, nodes, tuple(variation))
-            for depth, score, nodes, variation in best[5]
-        )
         return SearchResult(
             best[0],
             best[1],
             best[2],
             sum(raw[3] for raw in results if raw is not None),
             tuple(best[4]),
-            iterations,
+            tuple(iterations),
         )
 
     def search(
@@ -237,20 +315,16 @@ class Searcher:
                     self._capacity_size_log
                 )
             )
-        if (
-            self.threads > 1
-            and deadline is None
-            and stop_requested is None
-            and on_iteration is None
-            and node_limit is None
-        ):
-            if self._parallel_tables:
+        if self.threads > 1 and deadline is None and node_limit is None:
+            if self._native_backend is not None:
                 return self._search_parallel(
                     position,
                     max_depth,
                     rule_history,
                     mate_policy,
                     active_size_log,
+                    stop_requested,
+                    on_iteration,
                 )
             raise RuntimeError("native parallel search is unavailable")
         self._active_transposition_size = (

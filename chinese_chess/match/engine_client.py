@@ -29,11 +29,18 @@ class EngineClient:
         nnue_model: Optional[Path] = None,
         transposition_size_log: Optional[int] = None,
         active_transposition_size_log: Optional[int] = None,
+        threads: int = 1,
+        share_transposition: bool = False,
     ) -> None:
+        if threads < 1:
+            raise ValueError("threads must be at least 1")
         self.startup_timeout = startup_timeout
         self.nnue_model: Optional[Path] = None
         self.transposition_size_log = transposition_size_log
         self.active_transposition_size_log = active_transposition_size_log
+        self.threads = threads
+        self.share_transposition = bool(share_transposition)
+        self._process_threads: Optional[int] = None
         self._messages: "queue.Queue[Optional[str]]" = queue.Queue()
         self._state = _IDLE
         self._discard_active = False
@@ -64,6 +71,7 @@ class EngineClient:
         ] = None
         self._closed = False
         self.nnue_model = nnue_model
+        self._process_threads = self.threads
 
         creation_flags = 0
         if os.name == "nt":
@@ -79,6 +87,9 @@ class EngineClient:
             command.extend(
                 ["--table-size-log", str(self.active_transposition_size_log)]
             )
+        command.extend(["--threads", str(self.threads)])
+        if self.share_transposition:
+            command.append("--share-transposition")
         self.process = subprocess.Popen(
             command,
             cwd=str(PROJECT_ROOT),
@@ -183,6 +194,23 @@ class EngineClient:
         self._stop_pending = False
         return search[0]
 
+    def set_threads(self, threads: int) -> None:
+        if threads < 1:
+            raise ValueError("threads must be at least 1")
+        if threads == self.threads:
+            return
+        self.threads = threads
+        if not self._closed and self._state == _IDLE:
+            self._sync_threads()
+
+    def _sync_threads(self) -> None:
+        if self._process_threads == self.threads:
+            return
+        if self._closed:
+            raise RuntimeError("engine process is closed")
+        self.send("setoption threads {}".format(self.threads))
+        self._process_threads = self.threads
+
     def set_position(
         self,
         moves: Sequence[str],
@@ -209,6 +237,7 @@ class EngineClient:
         ],
     ) -> None:
         search_id, moves, depth, time_limit, mate_policy, fen = search
+        self._sync_threads()
         self.set_position(moves, fen)
         command = "go depth {}".format(depth)
         if time_limit is not None:
@@ -262,6 +291,7 @@ class EngineClient:
             raise RuntimeError("engine process is closed")
         if self._state != _IDLE:
             raise RuntimeError("engine is busy")
+        self._sync_threads()
         command = (
             "rootcandidates seed {} margin {} limit {} start {} end {}".format(
                 int(seed),
@@ -378,6 +408,7 @@ class EngineClient:
         self._stop_pending = False
         self._active_search_id = None
         self._pending_search = None
+        self._process_threads = None
 
     def close(self) -> None:
         if self._closed:
