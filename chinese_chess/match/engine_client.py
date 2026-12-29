@@ -27,9 +27,13 @@ class EngineClient:
         self,
         startup_timeout: float = 5.0,
         nnue_model: Optional[Path] = None,
+        transposition_size_log: Optional[int] = None,
+        active_transposition_size_log: Optional[int] = None,
     ) -> None:
         self.startup_timeout = startup_timeout
         self.nnue_model: Optional[Path] = None
+        self.transposition_size_log = transposition_size_log
+        self.active_transposition_size_log = active_transposition_size_log
         self._messages: "queue.Queue[Optional[str]]" = queue.Queue()
         self._state = _IDLE
         self._discard_active = False
@@ -67,6 +71,14 @@ class EngineClient:
         command = [sys.executable, "-m", "chinese_chess.match.ucci"]
         if nnue_model is not None:
             command.extend(["--nnue-model", str(nnue_model)])
+        if self.transposition_size_log is not None:
+            command.extend(
+                ["--table-capacity-log", str(self.transposition_size_log)]
+            )
+        if self.active_transposition_size_log is not None:
+            command.extend(
+                ["--table-size-log", str(self.active_transposition_size_log)]
+            )
         self.process = subprocess.Popen(
             command,
             cwd=str(PROJECT_ROOT),

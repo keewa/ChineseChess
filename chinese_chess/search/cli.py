@@ -7,6 +7,7 @@ from typing import Optional, Sequence
 
 from chinese_chess.core.evaluation import BASELINE_EVALUATOR
 from chinese_chess.core.position import Move, Position, START_FEN
+from .policy import DEFAULT_TRANSPOSITION_SIZE_POLICY
 from .results import *
 from .searcher import Searcher
 
@@ -43,7 +44,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--table-size-log",
         type=int,
-        help="active transposition table size as a base-2 exponent",
+        help="override the active transposition table size as a base-2 exponent",
+    )
+    parser.add_argument(
+        "--table-capacity-log",
+        type=int,
+        help="allocated transposition table size as a base-2 exponent",
     )
     return parser
 
@@ -51,23 +57,33 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         position = Position.from_fen(args.fen)
+        capacity_size_log = args.table_capacity_log
+        if capacity_size_log is None:
+            capacity_size_log = (
+                args.table_size_log
+                if args.table_size_log is not None
+                else DEEP_TRANSPOSITION_SIZE_LOG
+            )
+        active_size_log = args.table_size_log
+        if active_size_log is None:
+            active_size_log = DEFAULT_TRANSPOSITION_SIZE_POLICY.select(
+                args.depth,
+                None,
+                capacity_size_log,
+            )
         started = time.perf_counter()
         searcher = Searcher(
             evaluator=BASELINE_EVALUATOR,
             backend=args.backend,
-            transposition_size_log=(
-                DEEP_TRANSPOSITION_SIZE_LOG
-                if args.table_size_log is None
-                else args.table_size_log
-            ),
+            transposition_size_log=capacity_size_log,
             threads=args.threads,
             share_transposition=args.share_transposition,
-            active_transposition_size_log=args.table_size_log,
         )
         result = searcher.search(
             position,
             args.depth,
             mate_policy=args.mate_policy,
+            active_transposition_size_log=active_size_log,
         )
     except ValueError as exc:
         print("error: {}".format(exc), file=sys.stderr)

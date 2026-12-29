@@ -13,17 +13,6 @@ from .results import *
 def _evaluator_identity(evaluator: Evaluator) -> Tuple[type, str]:
     return (type(evaluator), evaluator.identifier)
 
-def _active_transposition_size_log(
-    max_depth: int,
-    node_limit: Optional[int],
-    capacity_size_log: int,
-) -> int:
-    if node_limit is not None or max_depth < DEEP_TRANSPOSITION_DEPTH_THRESHOLD:
-        target = SHALLOW_TRANSPOSITION_SIZE_LOG
-    else:
-        target = DEEP_TRANSPOSITION_SIZE_LOG
-    return min(target, capacity_size_log)
-
 class Searcher:
     def __init__(
         self,
@@ -95,6 +84,10 @@ class Searcher:
     def active_transposition_size(self) -> Optional[int]:
         return self._active_transposition_size
 
+    @property
+    def transposition_capacity_size_log(self) -> int:
+        return self._capacity_size_log
+
     def clear(self) -> None:
         if self._native_table is not None:
             self._native_table.clear()
@@ -118,6 +111,7 @@ class Searcher:
         max_depth: int,
         rule_history: Optional[RuleHistory],
         mate_policy: str,
+        active_size_log: int,
     ) -> SearchResult:
         native = _load_native_backend()
         moves = tuple(position.legal_moves())
@@ -135,13 +129,7 @@ class Searcher:
                 self.natural_limit_enabled,
             )
 
-        active_size_log = self.active_transposition_size_log_override
-        if active_size_log is None:
-            active_size_log = _active_transposition_size_log(
-                max_depth,
-                None,
-                self._capacity_size_log,
-            )
+        self._active_transposition_size = 1 << active_size_log
         shared_bound = native.NativeRootBound(-INFINITY)
         worker_count = min(self.threads, len(moves))
         groups = tuple(
@@ -230,11 +218,23 @@ class Searcher:
         rule_history: Optional[RuleHistory] = None,
         node_limit: Optional[int] = None,
         mate_policy: str = MATE_POLICY_SHORTEST,
+        active_transposition_size_log: Optional[int] = None,
     ) -> SearchResult:
         if max_depth < 1:
             raise ValueError("max depth must be at least 1")
         if mate_policy not in MATE_POLICIES:
             raise ValueError("unknown mate policy: {}".format(mate_policy))
+        active_size_log = active_transposition_size_log
+        if active_size_log is None:
+            active_size_log = self.active_transposition_size_log_override
+        if active_size_log is None:
+            active_size_log = self._capacity_size_log
+        if not (1 <= active_size_log <= self._capacity_size_log):
+            raise ValueError(
+                "active transposition size log must be between 1 and {}".format(
+                    self._capacity_size_log
+                )
+            )
         if (
             self.threads > 1
             and deadline is None
@@ -248,15 +248,9 @@ class Searcher:
                     max_depth,
                     rule_history,
                     mate_policy,
+                    active_size_log,
                 )
             raise RuntimeError("native parallel search is unavailable")
-        active_size_log = self.active_transposition_size_log_override
-        if active_size_log is None:
-            active_size_log = _active_transposition_size_log(
-                max_depth,
-                node_limit,
-                self._capacity_size_log,
-            )
         self._active_transposition_size = (
             None
             if self._native_table is None

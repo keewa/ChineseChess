@@ -9,7 +9,11 @@ from unittest.mock import patch
 
 from chinese_chess.core.position import Position, START_FEN
 from chinese_chess.core.rules import NATURAL_LIMIT_PLIES, RuleHistory
-from chinese_chess.search import IterationInfo, SearchResult
+from chinese_chess.search import (
+    IterationInfo,
+    SearchResult,
+    TranspositionSizePolicy,
+)
 from chinese_chess.match.ucci import UcciEngine
 
 
@@ -95,6 +99,7 @@ class UcciProcessTests(unittest.TestCase):
             node_limit=None,
             evaluator=None,
             mate_policy=None,
+            active_transposition_size_log=None,
         ):
             self.assertEqual(len(rule_history), 1)
             self.assertIsNone(node_limit)
@@ -129,6 +134,7 @@ class UcciProcessTests(unittest.TestCase):
             node_limit=None,
             evaluator=None,
             mate_policy=None,
+            active_transposition_size_log=None,
         ):
             self.assertEqual(node_limit, 200)
             self.assertEqual(mate_policy, "shortest")
@@ -142,6 +148,45 @@ class UcciProcessTests(unittest.TestCase):
             engine.wait_for_search()
 
         self.assertIn("nobestmove", output.getvalue())
+
+    def test_caller_policy_selects_the_active_table_size(self):
+        output = io.StringIO()
+        engine = UcciEngine(
+            io.StringIO(),
+            output,
+            transposition_size_log=19,
+            table_size_policy=TranspositionSizePolicy(
+                shallow_size_log=17,
+                deep_size_log=18,
+                deep_depth_threshold=12,
+            ),
+        )
+        engine.set_position(["startpos"])
+        observed = []
+
+        def fake_search(
+            position,
+            max_depth,
+            deadline=None,
+            stop_requested=None,
+            on_iteration=None,
+            rule_history=None,
+            node_limit=None,
+            evaluator=None,
+            mate_policy=None,
+            active_transposition_size_log=None,
+        ):
+            observed.append(active_transposition_size_log)
+            return SearchResult(None, 0, 1, 1, (), ())
+
+        with patch(
+            "chinese_chess.match.ucci.Searcher.search",
+            side_effect=fake_search,
+        ):
+            engine.start_search(["depth", "12"])
+            engine.wait_for_search()
+
+        self.assertEqual(observed, [18])
 
     def test_mate_policy_is_passed_to_search(self):
         output = io.StringIO()
@@ -158,6 +203,7 @@ class UcciProcessTests(unittest.TestCase):
             node_limit=None,
             evaluator=None,
             mate_policy=None,
+            active_transposition_size_log=None,
         ):
             self.assertEqual(mate_policy, "first")
             return SearchResult(None, 0, 1, 1, (), ())

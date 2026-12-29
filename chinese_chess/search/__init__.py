@@ -1,5 +1,9 @@
 from .cli import main
 from .native_backend import native_search_available
+from .policy import (
+    DEFAULT_TRANSPOSITION_SIZE_POLICY,
+    TranspositionSizePolicy,
+)
 from .results import (
     CAPTURE_BONUS,
     DEEP_TRANSPOSITION_DEPTH_THRESHOLD,
@@ -37,6 +41,7 @@ __all__ = [
     "CAPTURE_BONUS",
     "DEEP_TRANSPOSITION_DEPTH_THRESHOLD",
     "DEEP_TRANSPOSITION_SIZE_LOG",
+    "DEFAULT_TRANSPOSITION_SIZE_POLICY",
     "INFINITY",
     "IterationInfo",
     "KILLER_BONUS",
@@ -59,6 +64,7 @@ __all__ = [
     "SearchResult",
     "Searcher",
     "TRANSPOSITION_TABLE_SIZE",
+    "TranspositionSizePolicy",
     "TT_EXACT",
     "TT_LOWER",
     "TT_MOVE_BONUS",

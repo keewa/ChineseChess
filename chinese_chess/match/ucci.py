@@ -23,11 +23,14 @@ from chinese_chess.search.root_perturbation import (
 )
 from chinese_chess.core.rules import RuleHistory
 from ..search import (
+    DEFAULT_TRANSPOSITION_SIZE_POLICY,
+    DEEP_TRANSPOSITION_SIZE_LOG,
     MATE_POLICIES,
     MATE_POLICY_SHORTEST,
     IterationInfo,
     SearchResult,
     Searcher,
+    TranspositionSizePolicy,
 )
 
 
@@ -37,11 +40,22 @@ class UcciEngine:
         input_stream: IO[str],
         output_stream: IO[str],
         evaluator: Evaluator = BASELINE_EVALUATOR,
+        transposition_size_log: int = DEEP_TRANSPOSITION_SIZE_LOG,
+        active_transposition_size_log: Optional[int] = None,
+        table_size_policy: TranspositionSizePolicy = (
+            DEFAULT_TRANSPOSITION_SIZE_POLICY
+        ),
     ) -> None:
         self.input = input_stream
         self.output = output_stream
         self.evaluator = evaluator
-        self.searcher = Searcher(evaluator=evaluator)
+        self.transposition_size_log = transposition_size_log
+        self.active_transposition_size_log = active_transposition_size_log
+        self.table_size_policy = table_size_policy
+        self.searcher = Searcher(
+            evaluator=evaluator,
+            transposition_size_log=transposition_size_log,
+        )
         self.position = Position.from_fen(START_FEN)
         self.rule_history = RuleHistory(self.position)
         self.use_milliseconds = True
@@ -54,6 +68,19 @@ class UcciEngine:
         self.last_depth = 0
         self.output_lock = threading.Lock()
         self.quitting = False
+
+    def _active_size_log(
+        self,
+        max_depth: int,
+        node_limit: Optional[int],
+    ) -> int:
+        if self.active_transposition_size_log is not None:
+            return self.active_transposition_size_log
+        return self.table_size_policy.select(
+            max_depth,
+            node_limit,
+            self.transposition_size_log,
+        )
 
     def write(self, line: str) -> None:
         with self.output_lock:
@@ -236,6 +263,7 @@ class UcciEngine:
         except (TypeError, ValueError) as exc:
             self.write("info string error: {}".format(exc))
             return
+        active_size_log = self._active_size_log(max_depth, node_limit)
 
         snapshot = Position.from_fen(self.position.fen())
         history_snapshot = self.rule_history.copy()
@@ -269,6 +297,7 @@ class UcciEngine:
                 rule_history=history_snapshot,
                 node_limit=node_limit,
                 mate_policy=mate_policy,
+                active_transposition_size_log=active_size_log,
             )
             self.last_best_move = result.best_move
             self.last_score = result.score
@@ -345,6 +374,7 @@ class UcciEngine:
                 history,
                 moves,
                 depth,
+                active_transposition_size_log=self._active_size_log(depth, None),
             ),
         )
         if selected is not None and event is not None:
@@ -370,11 +400,23 @@ class UcciEngine:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Chinese chess UCCI engine")
     parser.add_argument("--nnue-model", type=Path)
+    parser.add_argument(
+        "--table-capacity-log",
+        type=int,
+        default=DEEP_TRANSPOSITION_SIZE_LOG,
+    )
+    parser.add_argument("--table-size-log", type=int)
     args = parser.parse_args(argv)
     evaluator: Evaluator = BASELINE_EVALUATOR
     if args.nnue_model is not None:
         evaluator = NNUEEvaluator(load_model(args.nnue_model))
-    UcciEngine(sys.stdin, sys.stdout, evaluator=evaluator).run()
+    UcciEngine(
+        sys.stdin,
+        sys.stdout,
+        evaluator=evaluator,
+        transposition_size_log=args.table_capacity_log,
+        active_transposition_size_log=args.table_size_log,
+    ).run()
     return 0
 
 

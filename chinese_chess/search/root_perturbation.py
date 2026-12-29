@@ -142,6 +142,7 @@ def score_root_moves(
     history: RuleHistory,
     moves: Sequence[Move],
     depth: int,
+    active_transposition_size_log: Optional[int] = None,
 ) -> Mapping[Move, int]:
     scores = {}
     for move in moves:
@@ -154,6 +155,7 @@ def score_root_moves(
             child,
             depth,
             rule_history=child_history,
+            active_transposition_size_log=active_transposition_size_log,
         )
         scores[move] = -int(result.score)
     return scores

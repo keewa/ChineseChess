@@ -35,6 +35,28 @@ class EngineClientTests(unittest.TestCase):
         finally:
             engine.close()
 
+    def test_search_process_accepts_explicit_table_sizes(self):
+        engine = EngineClient(
+            transposition_size_log=19,
+            active_transposition_size_log=18,
+        )
+        try:
+            arguments = engine.process.args
+            self.assertIn("--table-capacity-log", arguments)
+            self.assertEqual(
+                arguments[arguments.index("--table-capacity-log") + 1],
+                "19",
+            )
+            self.assertIn("--table-size-log", arguments)
+            self.assertEqual(
+                arguments[arguments.index("--table-size-log") + 1],
+                "18",
+            )
+            engine.start_search((), depth=1)
+            self._poll_until_bestmove(engine)
+        finally:
+            engine.close()
+
     def test_search_accepts_an_arbitrary_position_fen(self):
         engine = EngineClient()
         try:

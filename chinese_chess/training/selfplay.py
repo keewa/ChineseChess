@@ -48,7 +48,7 @@ from chinese_chess.core.rules import (
     RuleHistory,
     judge_simplified_rules,
 )
-from ..search import Searcher, search
+from ..search import DEFAULT_TRANSPOSITION_SIZE_POLICY, Searcher, search
 from chinese_chess.training.training_data import (
     DATASET_ROLES,
     FORMAT_VERSION,
@@ -481,6 +481,17 @@ class _SearchPlayer(Player):
     def reset(self) -> None:
         self.searcher.clear()
 
+    def _active_size_log(
+        self,
+        depth: int,
+        node_limit: Optional[int],
+    ) -> int:
+        return DEFAULT_TRANSPOSITION_SIZE_POLICY.select(
+            depth,
+            node_limit,
+            self.searcher.transposition_capacity_size_log,
+        )
+
     def choose(
         self,
         position: Position,
@@ -489,11 +500,13 @@ class _SearchPlayer(Player):
         node_limit: Optional[int] = None,
     ) -> MoveDecision:
         started = time.perf_counter()
+        active_size_log = self._active_size_log(depth, node_limit)
         result = self.searcher.search(
             position,
             depth,
             rule_history=history,
             node_limit=node_limit,
+            active_transposition_size_log=active_size_log,
         )
         if result.best_move is None:
             return MoveDecision(None, None)
@@ -526,6 +539,10 @@ class _SearchPlayer(Player):
                 child,
                 depth,
                 rule_history=child_history,
+                active_transposition_size_log=self._active_size_log(
+                    depth,
+                    None,
+                ),
             )
             scores[move] = -int(result.score)
         return scores
