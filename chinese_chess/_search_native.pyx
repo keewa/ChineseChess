@@ -553,6 +553,27 @@ ctypedef struct TTEntry:
     int32_t bound
 
 
+ctypedef struct TTRecord:
+    uint64_t version
+    uint64_t key
+    uint32_t move
+    int32_t score
+    uint16_t age
+    int16_t depth
+    uint8_t meta
+    uint8_t recapture
+
+
+ctypedef struct TTPrivateRecord:
+    uint64_t key
+    uint32_t move
+    int32_t score
+    uint16_t age
+    int16_t depth
+    uint8_t meta
+    uint8_t recapture
+
+
 ctypedef struct Search:
     Board board
     RuleState rule
@@ -572,26 +593,13 @@ ctypedef struct Search:
     uint64_t cycle_path[MAX_PLY]
     int32_t pv[MAX_PLY][MAX_PLY]
     int16_t pv_len[MAX_PLY]
-    uint64_t* tt_key
-    int32_t* tt_score
-    uint32_t* tt_move
-    int16_t* tt_depth
-    uint8_t* tt_meta
-    uint8_t* tt_recapture
-    uint16_t* tt_age
-    uint64_t* tt_version
+    TTRecord* tt_entries
+    TTPrivateRecord* tt_private_entries
     uint32_t tt_mask
     uint16_t tt_generation
     bint tt_versioned
     bint has_peer_table
-    uint64_t* peer_tt_key
-    int32_t* peer_tt_score
-    uint32_t* peer_tt_move
-    int16_t* peer_tt_depth
-    uint8_t* peer_tt_meta
-    uint8_t* peer_tt_recapture
-    uint16_t* peer_tt_age
-    uint64_t* peer_tt_version
+    TTRecord* peer_tt_entries
     uint32_t peer_tt_mask
     int64_t peer_tt_probes
     int64_t peer_tt_key_matches
@@ -618,14 +626,9 @@ cdef class NativeRootBound:
 
 
 cdef class NativeTranspositionTable:
-    cdef uint64_t* keys
-    cdef int32_t* scores
-    cdef uint32_t* moves
-    cdef int16_t* depths
-    cdef uint8_t* metas
-    cdef uint8_t* recaptures
-    cdef uint16_t* ages
-    cdef uint64_t* versions
+    cdef TTRecord* entries
+    cdef TTPrivateRecord* private_entries
+    cdef bint shared
     cdef uint32_t entry_count
     cdef uint16_t current_generation
     cdef int configured_size_log
@@ -642,66 +645,34 @@ cdef class NativeTranspositionTable:
                     MAX_TT_SIZE_LOG,
                 )
             )
-        self.keys = NULL
-        self.scores = NULL
-        self.moves = NULL
-        self.depths = NULL
-        self.metas = NULL
-        self.recaptures = NULL
-        self.ages = NULL
-        self.versions = NULL
+        self.entries = NULL
+        self.private_entries = NULL
+        self.shared = shared
         self.configured_size_log = size_log
         self.entry_count = <uint32_t>1 << size_log
         self.current_generation = 0
-        self.keys = <uint64_t*>calloc(self.entry_count, sizeof(uint64_t))
-        self.scores = <int32_t*>calloc(self.entry_count, sizeof(int32_t))
-        self.moves = <uint32_t*>calloc(self.entry_count, sizeof(uint32_t))
-        self.depths = <int16_t*>calloc(self.entry_count, sizeof(int16_t))
-        self.metas = <uint8_t*>calloc(self.entry_count, sizeof(uint8_t))
-        self.recaptures = <uint8_t*>calloc(self.entry_count, sizeof(uint8_t))
-        self.ages = <uint16_t*>calloc(self.entry_count, sizeof(uint16_t))
         if shared:
-            self.versions = <uint64_t*>calloc(
+            self.entries = <TTRecord*>calloc(
                 self.entry_count,
-                sizeof(uint64_t),
+                sizeof(TTRecord),
             )
-        if (
-            self.keys == NULL
-            or self.scores == NULL
-            or self.moves == NULL
-            or self.depths == NULL
-            or self.metas == NULL
-            or self.recaptures == NULL
-            or self.ages == NULL
-            or (shared and self.versions == NULL)
+        else:
+            self.private_entries = <TTPrivateRecord*>calloc(
+                self.entry_count,
+                sizeof(TTPrivateRecord),
+            )
+        if (shared and self.entries == NULL) or (
+            not shared and self.private_entries == NULL
         ):
-            free(self.keys)
-            free(self.scores)
-            free(self.moves)
-            free(self.depths)
-            free(self.metas)
-            free(self.recaptures)
-            free(self.ages)
-            free(self.versions)
-            self.keys = NULL
-            self.scores = NULL
-            self.moves = NULL
-            self.depths = NULL
-            self.metas = NULL
-            self.recaptures = NULL
-            self.ages = NULL
-            self.versions = NULL
+            free(self.entries)
+            free(self.private_entries)
+            self.entries = NULL
+            self.private_entries = NULL
             raise MemoryError()
 
     def __dealloc__(self):
-        free(self.keys)
-        free(self.scores)
-        free(self.moves)
-        free(self.depths)
-        free(self.metas)
-        free(self.recaptures)
-        free(self.ages)
-        free(self.versions)
+        free(self.entries)
+        free(self.private_entries)
 
     @property
     def size_log(self):
@@ -716,14 +687,26 @@ cdef class NativeTranspositionTable:
         return self.current_generation
 
     def clear(self):
-        memset(self.metas, 0, self.entry_count * sizeof(uint8_t))
-        if self.versions != NULL:
-            memset(self.versions, 0, self.entry_count * sizeof(uint64_t))
+        if self.entries != NULL:
+            memset(self.entries, 0, self.entry_count * sizeof(TTRecord))
+        else:
+            memset(
+                self.private_entries,
+                0,
+                self.entry_count * sizeof(TTPrivateRecord),
+            )
         self.current_generation = 0
 
     cdef void advance_generation(self) noexcept:
         if self.current_generation >= TT_GENERATION_MAX:
-            memset(self.metas, 0, self.entry_count * sizeof(uint8_t))
+            if self.entries != NULL:
+                memset(self.entries, 0, self.entry_count * sizeof(TTRecord))
+            else:
+                memset(
+                    self.private_entries,
+                    0,
+                    self.entry_count * sizeof(TTPrivateRecord),
+                )
             self.current_generation = 1
         else:
             self.current_generation += 1
@@ -3504,19 +3487,40 @@ cdef inline int32_t score_to_table(int32_t score, int ply) noexcept nogil:
 cdef inline bint tt_probe(Search* search, uint64_t key, TTEntry* entry) noexcept nogil:
     cdef int index
     cdef uint8_t meta
+    cdef uint8_t recapture
+    cdef int32_t score
+    cdef int16_t depth
+    cdef uint32_t best_move
+    cdef TTRecord* record
+    cdef TTPrivateRecord* private_record
     if rule_critical(search):
         return False
     index = <int>(key & search.tt_mask)
-    meta = search.tt_meta[index]
-    if not (meta & 1) or search.tt_key[index] != key:
-        return False
+    if search.tt_entries != NULL:
+        record = &search.tt_entries[index]
+        meta = record.meta
+        if not (meta & 1) or record.key != key:
+            return False
+        score = record.score
+        depth = record.depth
+        best_move = record.move
+        recapture = record.recapture
+    else:
+        private_record = &search.tt_private_entries[index]
+        meta = private_record.meta
+        if not (meta & 1) or private_record.key != key:
+            return False
+        score = private_record.score
+        depth = private_record.depth
+        best_move = private_record.move
+        recapture = private_record.recapture
     entry.key = key
-    entry.score = search.tt_score[index]
-    entry.depth = search.tt_depth[index]
+    entry.score = score
+    entry.depth = depth
     entry.bound = (meta >> 1) & 3
     entry.extensions_left = (meta >> 3) & 1
-    entry.best_move = search.tt_move[index]
-    entry.recapture_square = search.tt_recapture[index]
+    entry.best_move = best_move
+    entry.recapture_square = recapture
     if entry.recapture_square == 255:
         entry.recapture_square = NO_SQUARE
     return True
@@ -3532,30 +3536,32 @@ cdef inline bint tt_probe_peer(
     cdef uint8_t meta
     cdef uint64_t stored_key
     cdef uint8_t recapture
+    cdef TTRecord* record
     if not search.has_peer_table:
         return False
     search.peer_tt_probes += 1
     if rule_critical(search):
         return False
     index = <int>(key & search.peer_tt_mask)
-    stored_key = cc_tt_load_u64(&search.peer_tt_key[index])
+    record = &search.peer_tt_entries[index]
+    stored_key = cc_tt_load_u64(&record.key)
     if stored_key != key:
         return False
     search.peer_tt_key_matches += 1
-    version = cc_tt_load_acquire_u64(&search.peer_tt_version[index])
+    version = cc_tt_load_acquire_u64(&record.version)
     if version == 0:
         return False
     if version & 1:
         search.peer_tt_races += 1
         return False
-    stored_key = cc_tt_load_u64(&search.peer_tt_key[index])
-    meta = cc_tt_load_u8(&search.peer_tt_meta[index])
-    entry.depth = cc_tt_load_i16(&search.peer_tt_depth[index])
-    recapture = cc_tt_load_u8(&search.peer_tt_recapture[index])
-    entry.score = cc_tt_load_i32(&search.peer_tt_score[index])
-    entry.best_move = cc_tt_load_u32(&search.peer_tt_move[index])
+    stored_key = cc_tt_load_u64(&record.key)
+    meta = cc_tt_load_u8(&record.meta)
+    entry.depth = cc_tt_load_i16(&record.depth)
+    recapture = cc_tt_load_u8(&record.recapture)
+    entry.score = cc_tt_load_i32(&record.score)
+    entry.best_move = cc_tt_load_u32(&record.move)
     if (
-        cc_tt_load_acquire_u64(&search.peer_tt_version[index])
+        cc_tt_load_acquire_u64(&record.version)
         != version
     ):
         search.peer_tt_races += 1
@@ -3592,17 +3598,34 @@ cdef inline void tt_store(
     cdef int old_bound
     cdef uint16_t old_generation
     cdef bint same_key
-    cdef uint8_t best_move_value
     cdef uint64_t next_version
+    cdef TTRecord* record
+    cdef TTPrivateRecord* private_record
     if rule_critical(search):
         return
     index = <int>(search.board.hash & search.tt_mask)
-    meta = search.tt_meta[index]
+    record = NULL
+    private_record = NULL
+    same_key = False
+    old_depth = 0
+    old_extensions = 0
+    old_generation = 0
+    if search.tt_entries != NULL:
+        record = &search.tt_entries[index]
+        meta = record.meta
+        if meta & 1:
+            same_key = record.key == search.board.hash
+            old_depth = record.depth
+            old_generation = record.age
+    else:
+        private_record = &search.tt_private_entries[index]
+        meta = private_record.meta
+        if meta & 1:
+            same_key = private_record.key == search.board.hash
+            old_depth = private_record.depth
+            old_generation = private_record.age
     if meta & 1:
-        same_key = search.tt_key[index] == search.board.hash
-        old_depth = search.tt_depth[index]
         old_extensions = (meta >> 3) & 1
-        old_generation = search.tt_age[index]
         if old_generation == search.tt_generation or same_key:
             if old_depth > depth or (
                 old_depth == depth
@@ -3618,42 +3641,56 @@ cdef inline void tt_store(
                 if old_bound == TT_EXACT and bound != TT_EXACT:
                     return
     if search.tt_versioned:
-        next_version = cc_tt_load_u64(&search.tt_version[index]) + 1
-        cc_tt_store_release_u64(&search.tt_version[index], next_version)
-        cc_tt_store_u64(&search.tt_key[index], search.board.hash)
+        next_version = cc_tt_load_u64(&record.version) + 1
+        cc_tt_store_release_u64(&record.version, next_version)
+        cc_tt_store_u64(&record.key, search.board.hash)
         cc_tt_store_i32(
-            &search.tt_score[index],
+            &record.score,
             score_to_table(score, ply),
         )
-        cc_tt_store_i16(&search.tt_depth[index], <int16_t>depth)
+        cc_tt_store_i16(&record.depth, <int16_t>depth)
         cc_tt_store_u32(
-            &search.tt_move[index],
+            &record.move,
             (<uint32_t>best_move) if best_move >= 0 else 0xFFFFFFFF,
         )
         cc_tt_store_u8(
-            &search.tt_recapture[index],
+            &record.recapture,
             (<uint8_t>recapture_square) if recapture_square >= 0 else 255,
         )
-        cc_tt_store_u16(&search.tt_age[index], search.tt_generation)
+        cc_tt_store_u16(&record.age, search.tt_generation)
         cc_tt_store_u8(
-            &search.tt_meta[index],
+            &record.meta,
             1
             | ((<uint8_t>bound & 3) << 1)
             | ((<uint8_t>extensions_left & 1) << 3),
         )
-        cc_tt_store_release_u64(&search.tt_version[index], next_version + 1)
-    else:
-        search.tt_key[index] = search.board.hash
-        search.tt_score[index] = score_to_table(score, ply)
-        search.tt_depth[index] = <int16_t>depth
-        search.tt_move[index] = (
-            <uint32_t>best_move if best_move >= 0 else 0xFFFFFFFF
-        )
-        search.tt_recapture[index] = (
+        cc_tt_store_release_u64(&record.version, next_version + 1)
+    elif record != NULL:
+        record.key = search.board.hash
+        record.score = score_to_table(score, ply)
+        record.depth = <int16_t>depth
+        record.move = (<uint32_t>best_move if best_move >= 0 else 0xFFFFFFFF)
+        record.recapture = (
             <uint8_t>recapture_square if recapture_square >= 0 else 255
         )
-        search.tt_age[index] = search.tt_generation
-        search.tt_meta[index] = (
+        record.age = search.tt_generation
+        record.meta = (
+            1
+            | ((<uint8_t>bound & 3) << 1)
+            | ((<uint8_t>extensions_left & 1) << 3)
+        )
+    else:
+        private_record.key = search.board.hash
+        private_record.score = score_to_table(score, ply)
+        private_record.depth = <int16_t>depth
+        private_record.move = (
+            <uint32_t>best_move if best_move >= 0 else 0xFFFFFFFF
+        )
+        private_record.recapture = (
+            <uint8_t>recapture_square if recapture_square >= 0 else 255
+        )
+        private_record.age = search.tt_generation
+        private_record.meta = (
             1
             | ((<uint8_t>bound & 3) << 1)
             | ((<uint8_t>extensions_left & 1) << 3)
@@ -4443,17 +4480,11 @@ def search_native(
     search = <Search*>calloc(1, sizeof(Search))
     if search == NULL:
         raise MemoryError()
-    search.tt_key = table.keys
-    search.tt_score = table.scores
-    search.tt_move = table.moves
-    search.tt_depth = table.depths
-    search.tt_meta = table.metas
-    search.tt_recapture = table.recaptures
-    search.tt_age = table.ages
-    search.tt_version = table.versions
+    search.tt_entries = table.entries
+    search.tt_private_entries = table.private_entries
     search.tt_mask = (<uint32_t>1 << active_tt_log) - 1
     search.tt_generation = table.current_generation
-    if publish_versions and table.versions == NULL:
+    if publish_versions and not table.shared:
         free(search)
         raise ValueError(
             "publish_versions requires a shared transposition table"
@@ -4471,15 +4502,13 @@ def search_native(
                 "peer_transposition_table must be NativeTranspositionTable"
             )
         peer_table = <NativeTranspositionTable>peer_transposition_table
+        if not peer_table.shared:
+            free(search)
+            raise ValueError(
+                "peer_transposition_table must be shared"
+            )
         search.has_peer_table = True
-        search.peer_tt_key = peer_table.keys
-        search.peer_tt_score = peer_table.scores
-        search.peer_tt_move = peer_table.moves
-        search.peer_tt_depth = peer_table.depths
-        search.peer_tt_meta = peer_table.metas
-        search.peer_tt_recapture = peer_table.recaptures
-        search.peer_tt_age = peer_table.ages
-        search.peer_tt_version = peer_table.versions
+        search.peer_tt_entries = peer_table.entries
         search.peer_tt_mask = (
             (<uint32_t>1 << peer_table.configured_size_log) - 1
         )
