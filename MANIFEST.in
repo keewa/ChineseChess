@@ -1,1 +1,2 @@
 include chinese_chess/native/_core.pyx
+include chinese_chess/native/*.pxi
