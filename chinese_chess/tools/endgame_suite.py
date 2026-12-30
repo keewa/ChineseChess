@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import argparse
+import platform
+import time
+from typing import List, NamedTuple, Optional, Sequence
+
+from chinese_chess.core.layout import RED
+from chinese_chess.core.position import Position
+from ..search import SearchResult, search
+
+
+class EndgameCase(NamedTuple):
+    name: str
+    category: str
+    fen: str
+    expected: str
+
+
+ENDGAME_CASES = (
+    EndgameCase("rook_vs_full_defense", "单车", "2bakab2/9/9/9/R8/9/9/9/9/3K5 w - - 0 1", "draw"),
+    EndgameCase("rook_vs_full_defense_black", "单车", "3k5/9/9/9/9/r8/9/9/9/2BAKAB2 b - - 0 1", "draw"),
+    EndgameCase("rook_vs_missing_elephant", "单车", "2baka3/9/9/9/R8/9/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("rook_vs_missing_elephant_black", "单车", "3k5/9/9/9/9/r8/9/9/9/2BAKA3 b - - 0 1", "black"),
+    EndgameCase("rook_vs_missing_advisor", "单车", "2bak1b2/9/9/9/R8/9/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("rook_vs_missing_advisor_black", "单车", "3k5/9/9/9/9/r8/9/9/9/2BAK1B2 b - - 0 1", "black"),
+    EndgameCase("rook_vs_two_advisors", "单车", "3aka3/9/9/9/R8/9/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("rook_vs_two_advisors_black", "单车", "3k5/9/9/9/9/r8/9/9/9/3AKA3 b - - 0 1", "black"),
+    EndgameCase("rook_vs_two_elephants", "单车", "2b1k1b2/9/9/9/R8/9/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("rook_vs_two_elephants_black", "单车", "3k5/9/9/9/9/r8/9/9/9/2B1K1B2 b - - 0 1", "black"),
+    EndgameCase("rook_vs_single_advisor", "单车", "3ak4/9/9/9/R8/9/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("rook_vs_single_advisor_black", "单车", "3k5/9/9/9/9/r8/9/9/9/3AK4 b - - 0 1", "black"),
+    EndgameCase("rook_vs_single_elephant", "单车", "2b1k4/9/9/9/R8/9/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("rook_vs_single_elephant_black", "单车", "3k5/9/9/9/9/r8/9/9/9/2B1K4 b - - 0 1", "black"),
+    EndgameCase("three_high_pawns_vs_full_defense", "兵类", "2bakab2/9/3PPP3/9/9/9/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("three_high_pawns_vs_full_defense_black", "兵类", "3k5/9/9/9/9/9/9/3ppp3/9/2BAKAB2 b - - 0 1", "black"),
+    EndgameCase("two_high_pawns_vs_full_defense", "兵类", "2bakab2/9/3PP4/9/9/9/9/9/9/3K5 w - - 0 1", "draw"),
+    EndgameCase("two_high_pawns_vs_full_defense_black", "兵类", "3k5/9/9/9/9/9/9/3pp4/9/2BAKAB2 b - - 0 1", "draw"),
+    EndgameCase("two_high_pawns_vs_two_advisors", "兵类", "3aka3/9/3PP4/9/9/9/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("two_high_pawns_vs_two_advisors_black", "兵类", "3k5/9/9/9/9/9/9/3pp4/9/3AKA3 b - - 0 1", "black"),
+    EndgameCase("single_high_pawn_vs_single_advisor", "兵类", "3ak4/9/4P4/9/9/9/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("single_high_pawn_vs_single_advisor_black", "兵类", "3k5/9/9/9/9/9/9/4p4/9/3AK4 b - - 0 1", "black"),
+)
+
+
+def expected_red_sign(expected: str) -> Optional[int]:
+    if expected == "red":
+        return 1
+    if expected == "black":
+        return -1
+    return None
+
+
+def run_cases(
+    cases: Sequence[EndgameCase],
+    depth: int,
+    backend: Optional[str] = None,
+) -> List[SearchResult]:
+    results = []
+    for case in cases:
+        position = Position.from_fen(case.fen)
+        results.append(search(position, depth, backend=backend))
+    return results
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Chinese chess endgame suite")
+    parser.add_argument(
+        "--depth",
+        type=int,
+        default=8,
+        help="fixed search depth for every case",
+    )
+    parser.add_argument(
+        "--category",
+        choices=tuple(dict.fromkeys(case.category for case in ENDGAME_CASES)),
+        help="run only one category",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=("auto", "python", "native"),
+        default=None,
+        help="search implementation",
+    )
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = _build_parser().parse_args(argv)
+    if args.depth < 1:
+        raise SystemExit("depth must be at least 1")
+    cases = [
+        case
+        for case in ENDGAME_CASES
+        if args.category is None or case.category == args.category
+    ]
+    print(
+        "interpreter {} {}".format(
+            platform.python_implementation(),
+            platform.python_version(),
+        )
+    )
+    print("depth {}".format(args.depth))
+    matched = 0
+    decisive = 0
+    for case in cases:
+        position = Position.from_fen(case.fen)
+        started = time.perf_counter()
+        result = search(position, args.depth, backend=args.backend)
+        elapsed = time.perf_counter() - started
+        red_score = result.score if position.side == RED else -result.score
+        sign = expected_red_sign(case.expected)
+        status = "info"
+        if sign is not None:
+            decisive += 1
+            matched += 1 if red_score * sign > 0 else 0
+            status = "match" if red_score * sign > 0 else "miss"
+        best_move = result.best_move.coordinate() if result.best_move else "-"
+        print(
+            "{} expected {} move {} red_score {} nodes {} time {:.3f} s {}".format(
+                case.name,
+                case.expected,
+                best_move,
+                red_score,
+                result.nodes,
+                elapsed,
+                status,
+            )
+        )
+    print("summary cases {} decisive {} matched {}".format(len(cases), decisive, matched))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
