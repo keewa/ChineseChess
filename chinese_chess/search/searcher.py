@@ -23,6 +23,7 @@ class Searcher:
         threads: int = 1,
         share_transposition: bool = False,
         active_transposition_size_log: Optional[int] = None,
+        persistent_history: bool = True,
     ) -> None:
         if threads < 1:
             raise ValueError("threads must be at least 1")
@@ -39,12 +40,14 @@ class Searcher:
         self.backend = backend
         self.threads = threads
         self.share_transposition = bool(share_transposition)
+        self.persistent_history = bool(persistent_history)
         self.active_transposition_size_log_override = (
             active_transposition_size_log
         )
         self._evaluator_identity = _evaluator_identity(evaluator)
         self._native_backend = None
         self._tables: List[object] = []
+        self._histories: List[object] = []
         self._native_table = None
         self._parallel_tables = ()
         self._active_transposition_size: Optional[int] = None
@@ -76,6 +79,7 @@ class Searcher:
                     shared=self.share_transposition,
                 )
             )
+            self._histories.append(native.NativeHistoryState())
         self._native_table = self._tables[0] if self._tables else None
         self._parallel_tables = tuple(self._tables)
 
@@ -107,12 +111,16 @@ class Searcher:
     def clear(self) -> None:
         for table in self._tables:
             table.clear()
+        for history in self._histories:
+            history.clear()
 
     def set_evaluator(self, evaluator: Evaluator) -> None:
         identity = _evaluator_identity(evaluator)
         if identity != self._evaluator_identity:
             for table in self._tables:
                 table.clear()
+            for history in self._histories:
+                history.clear()
         self.evaluator = evaluator
         self._evaluator_identity = identity
 
@@ -256,6 +264,11 @@ class Searcher:
                     root_bound=shared_bound,
                     profile_root=True,
                     publish_versions=share_peers,
+                    history_state=(
+                        self._histories[index]
+                        if self.persistent_history
+                        else None
+                    ),
                     **peer_options,
                 )
                 results[index] = raw
@@ -360,6 +373,9 @@ class Searcher:
             transposition_table=self._native_table,
             transposition_size_log=active_size_log,
             natural_limit_enabled=self.natural_limit_enabled,
+            history_state=(
+                self._histories[0] if self.persistent_history else None
+            ),
         )
 
 def search(
@@ -379,6 +395,7 @@ def search(
     threads: int = 1,
     share_transposition: bool = False,
     active_transposition_size_log: Optional[int] = None,
+    history_state: object = None,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -494,6 +511,7 @@ def search(
         transposition_table=transposition_table,
         transposition_size_log=transposition_size_log,
         natural_limit_enabled=natural_limit_enabled,
+        history_state=history_state,
     )
     iterations = tuple(
         IterationInfo(depth, score, nodes, tuple(variation))

@@ -9,6 +9,21 @@ cdef class NativeRootBound:
         return int(cc_bound_load(&self.value))
 
 
+cdef class NativeHistoryState:
+    cdef int32_t scores[PIECE_TYPE_COUNT * SQUARE_COUNT]
+    cdef int decay_shift
+
+    def __cinit__(self, int decay_shift=1):
+        self.decay_shift = decay_shift
+        memset(self.scores, 0, sizeof(self.scores))
+
+    def set_decay_shift(self, int value):
+        self.decay_shift = value
+
+    def clear(self):
+        memset(self.scores, 0, sizeof(self.scores))
+
+
 cdef class NativeTranspositionTable:
     cdef TTRecord* entries
     cdef TTPrivateRecord* private_entries

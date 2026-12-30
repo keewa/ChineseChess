@@ -757,11 +757,13 @@ def search_native(
     object profile_root=False,
     object peer_transposition_tables=None,
     object publish_versions=False,
+    object history_state=None,
 ):
     cdef Search* search
     cdef NativeTranspositionTable table
     cdef NativeTranspositionTable peer_table
     cdef NativeRootBound root_bound_owner
+    cdef NativeHistoryState history = None
     cdef int active_tt_log
     cdef int index
     cdef int ply
@@ -806,6 +808,10 @@ def search_native(
                 table.configured_size_log,
             )
         )
+    if history_state is not None:
+        if not isinstance(history_state, NativeHistoryState):
+            raise TypeError("history_state must be NativeHistoryState")
+        history = <NativeHistoryState>history_state
     table.advance_generation()
     search = <Search*>calloc(1, sizeof(Search))
     if search == NULL:
@@ -900,7 +906,10 @@ def search_native(
         search.callback_error = 0
         search.stopped = 0
         for index in range(PIECE_TYPE_COUNT * SQUARE_COUNT):
-            search.history_scores[index] = 0
+            if history is not None:
+                search.history_scores[index] = history.scores[index]
+            else:
+                search.history_scores[index] = 0
         for ply in range(MAX_PLY):
             search.killers[ply][0] = NO_MOVE
             search.killers[ply][1] = NO_MOVE
@@ -995,6 +1004,11 @@ def search_native(
         else:
             best_move = fallback
             pv = (decode_move(fallback),)
+        if history is not None:
+            for index in range(PIECE_TYPE_COUNT * SQUARE_COUNT):
+                history.scores[index] = (
+                    search.history_scores[index] >> history.decay_shift
+                )
         if (
             search.root_bound != NULL
             and completed_depth > 0
