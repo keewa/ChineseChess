@@ -467,6 +467,10 @@ cdef int32_t PIECE_SQUARE[SQUARE_COUNT][PIECE_TYPE_COUNT]
 cdef int32_t PIECE_VALUE[PIECES_PER_SIDE]
 cdef int32_t MAJOR_PHASE_VALUE[PIECES_PER_SIDE]
 cdef int32_t PAWN_PHASE_DELTA[SQUARE_COUNT][PIECE_TYPE_COUNT]
+cdef int32_t PAWN_GROUP_BONUS[6]
+cdef int32_t ADVISOR_PAIR_BONUS = 0
+cdef int32_t ELEPHANT_PAIR_BONUS = 0
+cdef int32_t FULL_DEFENSE_BONUS = 0
 cdef int32_t PHASE_MIDGAME_SCORE = 0
 cdef int32_t PHASE_ENDGAME_SCORE = 0
 cdef int32_t PHASE_MAX_WEIGHT = 0
@@ -517,6 +521,9 @@ ctypedef struct Board:
     int32_t cannon_balance
     int32_t major_score
     int32_t pawn_delta
+    int32_t pawn_count[2]
+    int32_t advisor_count[2]
+    int32_t elephant_count[2]
 
 
 ctypedef struct Undo:
@@ -659,6 +666,9 @@ def _initialize_tables():
     global PHASE_MIDGAME_SCORE
     global PHASE_ENDGAME_SCORE
     global PHASE_MAX_WEIGHT
+    global ADVISOR_PAIR_BONUS
+    global ELEPHANT_PAIR_BONUS
+    global FULL_DEFENSE_BONUS
     cdef int color
     cdef int source
     cdef int target
@@ -822,6 +832,11 @@ def _initialize_tables():
     for piece in range(PIECES_PER_SIDE):
         PIECE_VALUE[piece] = evaluation_module.PIECE_VALUES[piece]
         MAJOR_PHASE_VALUE[piece] = evaluation_module.MAJOR_PHASE_VALUES[piece]
+    for index in range(6):
+        PAWN_GROUP_BONUS[index] = evaluation_module.PAWN_GROUP_BONUS[index]
+    ADVISOR_PAIR_BONUS = evaluation_module.ADVISOR_PAIR_BONUS
+    ELEPHANT_PAIR_BONUS = evaluation_module.ELEPHANT_PAIR_BONUS
+    FULL_DEFENSE_BONUS = evaluation_module.FULL_DEFENSE_BONUS
     PHASE_MIDGAME_SCORE = evaluation_module.PHASE_MIDGAME_THRESHOLD
     PHASE_ENDGAME_SCORE = evaluation_module.PHASE_ENDGAME_THRESHOLD
     PHASE_MAX_WEIGHT = evaluation_module.PHASE_MAX_WEIGHT

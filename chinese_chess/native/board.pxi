@@ -9,6 +9,11 @@ cdef void initialize_board(Board* board, object position):
     cdef int32_t cannon_balance = 0
     cdef int32_t major_score = 0
     cdef int32_t pawn_delta = 0
+    cdef int color
+    for color in range(2):
+        board.pawn_count[color] = 0
+        board.advisor_count[color] = 0
+        board.elephant_count[color] = 0
     for piece in range(PIECE_TYPE_COUNT):
         piece_value = position.pieces[piece]
         board.pieces[piece][0] = <uint64_t>(piece_value & 0xFFFFFFFFFFFFFFFF)
@@ -36,6 +41,11 @@ cdef void initialize_board(Board* board, object position):
                         major_score += MAJOR_PHASE_VALUE[piece % PIECES_PER_SIDE]
                     if piece % PIECES_PER_SIDE == PAWN:
                         pawn_delta += PAWN_PHASE_DELTA[square_index][piece]
+                        board.pawn_count[piece // PIECES_PER_SIDE] += 1
+                    elif piece % PIECES_PER_SIDE == ADVISOR:
+                        board.advisor_count[piece // PIECES_PER_SIDE] += 1
+                    elif piece % PIECES_PER_SIDE == ELEPHANT:
+                        board.elephant_count[piece // PIECES_PER_SIDE] += 1
                     if piece == CANNON:
                         cannon_balance += 1
                     elif piece == PIECES_PER_SIDE + CANNON:
@@ -538,6 +548,11 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
                 board.major_score -= MAJOR_PHASE_VALUE[captured % PIECES_PER_SIDE]
             if captured % PIECES_PER_SIDE == PAWN:
                 board.pawn_delta -= PAWN_PHASE_DELTA[to_square][captured]
+                board.pawn_count[moving_color ^ 1] -= 1
+            elif captured % PIECES_PER_SIDE == ADVISOR:
+                board.advisor_count[moving_color ^ 1] -= 1
+            elif captured % PIECES_PER_SIDE == ELEPHANT:
+                board.elephant_count[moving_color ^ 1] -= 1
             if captured == CANNON:
                 board.cannon_balance -= 1
             elif captured == PIECES_PER_SIDE + CANNON:
@@ -598,6 +613,11 @@ cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
                 board.major_score += MAJOR_PHASE_VALUE[captured % PIECES_PER_SIDE]
             if captured % PIECES_PER_SIDE == PAWN:
                 board.pawn_delta += PAWN_PHASE_DELTA[to_square][captured]
+                board.pawn_count[moving_color ^ 1] += 1
+            elif captured % PIECES_PER_SIDE == ADVISOR:
+                board.advisor_count[moving_color ^ 1] += 1
+            elif captured % PIECES_PER_SIDE == ELEPHANT:
+                board.elephant_count[moving_color ^ 1] += 1
             if captured == CANNON:
                 board.cannon_balance += 1
             elif captured == PIECES_PER_SIDE + CANNON:
@@ -684,15 +704,34 @@ cdef inline int32_t phase_weight(int32_t major_score) noexcept nogil:
     )
 
 
-cdef inline int32_t pawn_phase_score(Board* board) noexcept nogil:
+cdef inline int32_t side_group_bonus(Board* board, int color) noexcept nogil:
+    cdef int32_t bonus = PAWN_GROUP_BONUS[board.pawn_count[color]]
+    cdef int advisors = board.advisor_count[color]
+    cdef int elephants = board.elephant_count[color]
+    if advisors == 2:
+        bonus += ADVISOR_PAIR_BONUS
+    if elephants == 2:
+        bonus += ELEPHANT_PAIR_BONUS
+    if advisors == 2 and elephants == 2:
+        bonus += FULL_DEFENSE_BONUS
+    return bonus
+
+
+cdef inline int32_t phase_delta_score(Board* board) noexcept nogil:
     cdef int32_t weight
+    cdef int32_t delta
     cdef int32_t product
-    if board.pawn_delta == 0:
+    delta = (
+        board.pawn_delta
+        + side_group_bonus(board, RED)
+        - side_group_bonus(board, BLACK)
+    )
+    if delta == 0:
         return 0
     weight = phase_weight(board.major_score)
     if weight == 0:
         return 0
-    product = board.pawn_delta * weight
+    product = delta * weight
     if product >= 0:
         return product // PHASE_MAX_WEIGHT
     return -((-product) // PHASE_MAX_WEIGHT)
@@ -723,7 +762,7 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
     if board.cannon_balance:
         reduction = (50 * (12 - board.phase_pieces) + 6) // 12
         total -= reduction * board.cannon_balance
-    total += pawn_phase_score(board)
+    total += phase_delta_score(board)
     if board.side == RED:
         return total
     return -total

@@ -147,6 +147,8 @@ class EvaluationContractTests(unittest.TestCase):
             "3k5/9/9/2P1P4/9/9/9/4p4/9/3K5 w - - 0 1",
             "r3k3r/4P4/1N7/9/9/9/9/9/9/R3K3R w - - 0 1",
             "3k5/9/3p5/4P4/2P6/6p2/9/2R6/9/3K5 w - - 0 1",
+            "2bakab2/9/3PPP3/9/9/9/9/9/9/4K4 w - - 0 1",
+            "2baka3/3P1P3/9/9/9/9/9/9/9/4K4 w - - 0 1",
         )
         for fen in positions:
             with self.subTest(fen=fen):

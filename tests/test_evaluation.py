@@ -144,56 +144,51 @@ class EvaluationTests(unittest.TestCase):
             with self.subTest(table=table):
                 for row in table:
                     self.assertEqual(row, tuple(reversed(row)))
-                for row_index in (0, 1, 2, BOARD_HEIGHT - 1):
+                for row_index in (0, 1, 2):
                     self.assertEqual(set(table[row_index]), {base})
 
-    def test_palace_center_is_the_best_pawn_square_in_both_tables(self):
-        center_row = BOARD_HEIGHT - 2
+    def test_pawn_columns_rise_towards_the_middle_file(self):
+        for table in (PAWN_MIDGAME_TABLE, PAWN_ENDGAME_TABLE):
+            with self.subTest(table=table):
+                for row_index in range(3, BOARD_HEIGHT):
+                    row = table[row_index]
+                    for col in range(BOARD_WIDTH // 2):
+                        self.assertLess(row[col], row[col + 1])
+
+    def test_pawn_tables_rise_to_palace_top_then_settle(self):
+        top_row = BOARD_HEIGHT - 3
+        palace_row = BOARD_HEIGHT - 2
         center_col = BOARD_WIDTH // 2
         for table in (PAWN_MIDGAME_TABLE, PAWN_ENDGAME_TABLE):
             with self.subTest(table=table):
-                peak = max(value for row in table for value in row)
-                self.assertEqual(table[center_row][center_col], peak)
-
-    def test_endgame_pawn_rises_towards_the_enemy_palace(self):
-        center_row = BOARD_HEIGHT - 2
-        center_col = BOARD_WIDTH // 2
-        for midgame_row, endgame_row in zip(
-            PAWN_MIDGAME_TABLE,
-            PAWN_ENDGAME_TABLE,
-        ):
-            for col in range(BOARD_WIDTH):
-                self.assertGreaterEqual(endgame_row[col], midgame_row[col])
-        for row_index in (0, 1, 2, BOARD_HEIGHT - 1):
-            self.assertEqual(
-                PAWN_ENDGAME_TABLE[row_index],
-                PAWN_MIDGAME_TABLE[row_index],
-            )
-        for row_index in range(3, center_row):
-            self.assertTrue(
-                all(
-                    PAWN_ENDGAME_TABLE[row_index + 1][col]
-                    >= PAWN_ENDGAME_TABLE[row_index][col]
-                    for col in range(BOARD_WIDTH)
+                for row_index in range(3, top_row):
+                    for col in range(BOARD_WIDTH):
+                        self.assertLess(
+                            table[row_index][col],
+                            table[row_index + 1][col],
+                        )
+                for col in range(BOARD_WIDTH):
+                    self.assertLessEqual(
+                        table[palace_row][col],
+                        table[top_row][col],
+                    )
+                    self.assertEqual(
+                        table[BOARD_HEIGHT - 1][col],
+                        table[3][col],
+                    )
+                self.assertEqual(
+                    table[top_row][center_col],
+                    max(value for row in table for value in row),
                 )
-            )
-        uncrossed_peak = max(
-            PAWN_ENDGAME_TABLE[row][col] - PAWN_MIDGAME_TABLE[row][col]
-            for row in (3, 4)
-            for col in range(BOARD_WIDTH)
-        )
-        for row_index in range(5, center_row + 1):
-            self.assertTrue(
-                all(
-                    PAWN_ENDGAME_TABLE[row_index][col]
-                    - PAWN_MIDGAME_TABLE[row_index][col]
-                    > uncrossed_peak
-                    for col in range(BOARD_WIDTH)
-                )
-            )
-        peak = PAWN_ENDGAME_TABLE[center_row][center_col]
+        peak = PAWN_ENDGAME_TABLE[top_row][center_col]
         self.assertGreater(peak, PIECE_VALUES[ADVISOR])
         self.assertGreater(peak, PIECE_VALUES[ELEPHANT])
+        for row_index in range(4, BOARD_HEIGHT):
+            for col in range(BOARD_WIDTH):
+                self.assertGreaterEqual(
+                    PAWN_ENDGAME_TABLE[row_index][col],
+                    PAWN_MIDGAME_TABLE[row_index][col],
+                )
 
     def test_pawn_phase_blends_between_midgame_and_endgame(self):
         def difference(before_fen, after_fen):
@@ -220,6 +215,57 @@ class EvaluationTests(unittest.TestCase):
         self.assertGreater(intermediate_difference, midgame_difference)
         self.assertGreater(endgame_difference, intermediate_difference)
 
+    def test_group_bonuses_keep_endgame_material_order(self):
+        rook_against_full = evaluate(
+            Position.from_fen(
+                "2bakab2/9/9/9/9/9/9/9/9/R3K4 w - - 0 1"
+            )
+        )
+        rook_against_missing = evaluate(
+            Position.from_fen(
+                "2baka3/9/9/9/9/9/9/9/9/R3K4 w - - 0 1"
+            )
+        )
+        three_high_pawns = evaluate(
+            Position.from_fen(
+                "2bakab2/9/3PPP3/9/9/9/9/9/9/4K4 w - - 0 1"
+            )
+        )
+        three_palace_pawns = evaluate(
+            Position.from_fen(
+                "2bakab2/3PPP3/9/9/9/9/9/9/9/4K4 w - - 0 1"
+            )
+        )
+        two_high_pawns = evaluate(
+            Position.from_fen(
+                "2bakab2/3P1P3/9/9/9/9/9/9/9/4K4 w - - 0 1"
+            )
+        )
+        self.assertLess(rook_against_full, 0)
+        self.assertGreater(rook_against_missing, 0)
+        self.assertGreater(three_high_pawns, 0)
+        self.assertLess(three_palace_pawns, 0)
+        self.assertLess(two_high_pawns, 0)
+
+    def test_defense_pair_bonus_grows_when_material_drops(self):
+        def loss_of_advisor(full_fen, missing_fen):
+            full = evaluate(Position.from_fen(full_fen))
+            missing = evaluate(Position.from_fen(missing_fen))
+            self.assertGreater(missing, full)
+            return missing - full
+
+        midgame_loss = loss_of_advisor(
+            "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/"
+            "P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
+            "rnbak1bnr/9/1c5c1/p1p1p1p1p/9/9/"
+            "P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1",
+        )
+        endgame_loss = loss_of_advisor(
+            "2bakab2/9/9/9/9/9/9/9/9/4K4 w - - 0 1",
+            "2baka3/9/9/9/9/9/9/9/9/4K4 w - - 0 1",
+        )
+        self.assertGreater(endgame_loss, midgame_loss)
+
     def test_evaluation_is_mirror_symmetric(self):
         positions = (
             START_FEN,
@@ -232,6 +278,8 @@ class EvaluationTests(unittest.TestCase):
             "3k5/9/3p5/4P4/2P6/6p2/9/2R6/9/3K5 w - - 0 1",
             "4k4/4P4/9/9/9/9/9/9/4p4/4K4 w - - 0 1",
             "4P4/3k5/9/9/9/9/9/9/9/4K4 w - - 0 1",
+            "2bakab2/9/3PPP3/9/9/9/9/9/9/4K4 w - - 0 1",
+            "2baka3/3P1P3/9/9/9/9/9/9/9/4K4 w - - 0 1",
         )
         for fen in positions:
             with self.subTest(fen=fen):

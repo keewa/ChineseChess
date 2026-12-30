@@ -45,30 +45,35 @@ PHASE_MIDGAME_THRESHOLD = 560
 PHASE_ENDGAME_THRESHOLD = 280
 PHASE_MAX_WEIGHT = 16
 
+PAWN_GROUP_BONUS = (0, 0, 90, 180, 270, 360)
+ADVISOR_PAIR_BONUS = 40
+ELEPHANT_PAIR_BONUS = 40
+FULL_DEFENSE_BONUS = 120
+
 PAWN_MIDGAME_TABLE = (
     (100, 100, 100, 100, 100, 100, 100, 100, 100),
     (100, 100, 100, 100, 100, 100, 100, 100, 100),
     (100, 100, 100, 100, 100, 100, 100, 100, 100),
-    (104, 104, 106, 108, 110, 108, 106, 104, 104),
-    (108, 109, 111, 113, 115, 113, 111, 109, 108),
-    (116, 117, 119, 122, 125, 122, 119, 117, 116),
-    (120, 122, 125, 128, 131, 128, 125, 122, 120),
-    (122, 125, 130, 134, 137, 134, 130, 125, 122),
-    (123, 128, 134, 139, 144, 139, 134, 128, 123),
-    (100, 100, 100, 100, 100, 100, 100, 100, 100),
+    (100, 110, 120, 130, 140, 130, 120, 110, 100),
+    (110, 120, 130, 140, 150, 140, 130, 120, 110),
+    (120, 130, 140, 150, 160, 150, 140, 130, 120),
+    (160, 170, 180, 190, 200, 190, 180, 170, 160),
+    (180, 190, 200, 210, 220, 210, 200, 190, 180),
+    (150, 160, 170, 180, 190, 180, 170, 160, 150),
+    (100, 110, 120, 130, 140, 130, 120, 110, 100),
 )
 
 PAWN_ENDGAME_TABLE = (
     (100, 100, 100, 100, 100, 100, 100, 100, 100),
     (100, 100, 100, 100, 100, 100, 100, 100, 100),
     (100, 100, 100, 100, 100, 100, 100, 100, 100),
-    (152, 155, 159, 162, 164, 162, 159, 155, 152),
-    (168, 171, 175, 178, 180, 178, 175, 171, 168),
-    (192, 195, 199, 202, 204, 202, 199, 195, 192),
-    (220, 223, 227, 230, 232, 230, 227, 223, 220),
-    (246, 249, 253, 256, 258, 256, 253, 249, 246),
-    (270, 275, 281, 286, 290, 286, 281, 275, 270),
-    (100, 100, 100, 100, 100, 100, 100, 100, 100),
+    (100, 110, 120, 130, 140, 130, 120, 110, 100),
+    (120, 130, 140, 150, 160, 150, 140, 130, 120),
+    (140, 150, 160, 170, 180, 170, 160, 150, 140),
+    (220, 230, 240, 250, 260, 250, 240, 230, 220),
+    (260, 270, 280, 290, 300, 290, 280, 270, 260),
+    (200, 210, 220, 230, 240, 230, 220, 210, 200),
+    (100, 110, 120, 130, 140, 130, 120, 110, 100),
 )
 
 
@@ -253,6 +258,28 @@ def _pawn_phase_delta(position: Position) -> int:
     return total
 
 
+def _side_group_bonus(position: Position, color: int) -> int:
+    base = color * PIECES_PER_SIDE
+    pawns = position.pieces[base + PAWN].bit_count()
+    advisors = position.pieces[base + ADVISOR].bit_count()
+    elephants = position.pieces[base + ELEPHANT].bit_count()
+    bonus = PAWN_GROUP_BONUS[pawns]
+    if advisors == 2:
+        bonus += ADVISOR_PAIR_BONUS
+    if elephants == 2:
+        bonus += ELEPHANT_PAIR_BONUS
+    if advisors == 2 and elephants == 2:
+        bonus += FULL_DEFENSE_BONUS
+    return bonus
+
+
+def _group_phase_delta(position: Position) -> int:
+    return _side_group_bonus(position, RED) - _side_group_bonus(
+        position,
+        BLACK,
+    )
+
+
 def _divide_toward_zero(numerator: int, denominator: int) -> int:
     if numerator < 0:
         return -((-numerator) // denominator)
@@ -278,10 +305,12 @@ def evaluate(position: Position) -> int:
     total += _cannon_phase_adjustment(position)
     weight = phase_weight(_remaining_major_score(position))
     if weight:
-        pawn_delta = _pawn_phase_delta(position)
-        if pawn_delta:
+        phase_delta = _pawn_phase_delta(position) + _group_phase_delta(
+            position,
+        )
+        if phase_delta:
             total += _divide_toward_zero(
-                pawn_delta * weight,
+                phase_delta * weight,
                 PHASE_MAX_WEIGHT,
             )
     return total
