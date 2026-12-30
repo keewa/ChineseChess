@@ -17,10 +17,10 @@ from .results import *
 @lru_cache(maxsize=1)
 def _load_native_backend():
     try:
-        from .. import _search_native
+        from .. import native
     except ImportError:
         return None
-    return _search_native
+    return native
 
 def _resolve_search_backend(backend: Optional[str]) -> str:
     if backend is None:

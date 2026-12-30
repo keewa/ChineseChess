@@ -106,8 +106,8 @@ if os.environ.get("CHINESE_CHESS_BUILD_NATIVE") == "1":
     )
     extensions = [
         Extension(
-            "chinese_chess._search_native",
-            ["chinese_chess/_search_native.pyx"],
+            "chinese_chess.native._core",
+            ["chinese_chess/native/_core.pyx"],
             extra_compile_args=compile_args,
         )
     ]

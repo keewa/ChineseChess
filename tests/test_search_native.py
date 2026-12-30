@@ -231,7 +231,7 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
         )
 
     def test_static_evaluation_matches_python_across_model_widths(self):
-        from chinese_chess import _search_native
+        from chinese_chess import native
 
         positions = [
             Position.from_fen(START_FEN),
@@ -262,7 +262,7 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
                     expected = evaluator.new_context(position).score_for_side(
                         position
                     )
-                    actual = _search_native.evaluate_native(
+                    actual = native.evaluate_native(
                         position,
                         arguments,
                     )
@@ -271,7 +271,7 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
     def test_static_evaluation_handles_non_vector_widths(self):
         import numpy as np
 
-        from chinese_chess import _search_native
+        from chinese_chess import native
         from chinese_chess.nnue import RELATION_FEATURES_PER_PERSPECTIVE
 
         positions = [
@@ -312,7 +312,7 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
                     expected = evaluator.new_context(position).score_for_side(
                         position
                     )
-                    actual = _search_native.evaluate_native(
+                    actual = native.evaluate_native(
                         position,
                         arguments,
                     )
@@ -357,7 +357,7 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
                     self.assertEqual(actual, expected)
 
     def test_native_search_reports_orientation_refresh_stats(self):
-        from chinese_chess import _search_native
+        from chinese_chess import native
 
         model = NNUEModel.random(53)
         position = Position.from_fen(
@@ -378,7 +378,7 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
             backend="native",
         )
         self.assertEqual(actual, expected)
-        raw = _search_native.search_native(
+        raw = native.search_native(
             position,
             2,
             nnue_model=self.native_arguments(model),
@@ -392,17 +392,17 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
         )
 
     def test_transposition_table_is_reused_until_explicitly_cleared(self):
-        from chinese_chess import _search_native
+        from chinese_chess import native
 
-        table = _search_native.NativeTranspositionTable(16)
+        table = native.NativeTranspositionTable(16)
         position = Position.from_fen(START_FEN)
-        first = _search_native.search_native(
+        first = native.search_native(
             position,
             5,
             profile_nnue=True,
             transposition_table=table,
         )
-        second = _search_native.search_native(
+        second = native.search_native(
             position,
             5,
             profile_nnue=True,
@@ -414,7 +414,7 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
         self.assertLess(second[3], first[3])
 
         table.clear()
-        third = _search_native.search_native(
+        third = native.search_native(
             position,
             5,
             profile_nnue=True,

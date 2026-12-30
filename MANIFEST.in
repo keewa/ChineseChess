@@ -1,1 +1,1 @@
-include chinese_chess/_search_native.pyx
+include chinese_chess/native/_core.pyx

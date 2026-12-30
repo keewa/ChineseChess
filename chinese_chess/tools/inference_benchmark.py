@@ -241,7 +241,7 @@ def measure_search_cost(
 ) -> SearchCost:
     if depth < 1 or repeats < 1:
         raise ValueError("invalid search depth or repeat count")
-    from . import _search_native
+    from .. import native
 
     model = _uniform_square_model(
         seed,
@@ -252,7 +252,7 @@ def measure_search_cost(
     warmup_started = time.perf_counter_ns()
     for _ in range(10):
         warmup_position = Position.from_fen(ORIENTATION_POSITION_FEN)
-        _search_native.search_native(
+        native.search_native(
             warmup_position,
             depth,
             nnue_model=native_model,
@@ -271,7 +271,7 @@ def measure_search_cost(
         started = time.perf_counter_ns()
         for _ in range(search_runs):
             position = Position.from_fen(ORIENTATION_POSITION_FEN)
-            raw = _search_native.search_native(
+            raw = native.search_native(
                 position,
                 depth,
                 nnue_model=native_model,
