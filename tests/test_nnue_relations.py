@@ -446,7 +446,7 @@ class RelationMigrationTests(unittest.TestCase):
 )
 class NativeRelationTests(unittest.TestCase):
     def test_native_relation_evaluation_and_search_match_python(self):
-        from chinese_chess import native
+        from chinese_chess.native import _core
 
         model = integer_model(61)
         evaluator = NNUEEvaluator(model)
@@ -472,7 +472,7 @@ class NativeRelationTests(unittest.TestCase):
                 expected_score = evaluator.new_context(
                     position
                 ).score_for_side(position)
-                actual_score = native.evaluate_native(
+                actual_score = _core.evaluate_native(
                     position,
                     arguments,
                 )
