@@ -3,7 +3,8 @@ from __future__ import annotations
 import threading
 from typing import Callable, List, Optional, Tuple
 
-from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator
+from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator, evaluate_for_side
+from chinese_chess.endgame import tablebase
 from chinese_chess.core.position import Position
 from chinese_chess.core.rules import RuleHistory
 from .native_backend import _load_native_backend, _native_nnue_arguments, _native_supports_mate_policy, _native_unsupported_reason, _resolve_search_backend, _search_native_legacy
@@ -362,7 +363,7 @@ class Searcher:
             natural_limit_enabled=self.natural_limit_enabled,
         )
 
-def search(
+def _search_impl(
     position: Position,
     max_depth: int = 3,
     deadline: Optional[float] = None,
@@ -508,3 +509,54 @@ def search(
         iterations,
     )
 
+
+def search(
+    position: Position,
+    max_depth: int = 3,
+    deadline: Optional[float] = None,
+    stop_requested: Optional[Callable[[], bool]] = None,
+    on_iteration: Optional[Callable[[IterationInfo], None]] = None,
+    rule_history: Optional[RuleHistory] = None,
+    node_limit: Optional[int] = None,
+    evaluator: Evaluator = BASELINE_EVALUATOR,
+    backend: Optional[str] = None,
+    mate_policy: str = MATE_POLICY_SHORTEST,
+    transposition_table: object = None,
+    transposition_size_log: Optional[int] = None,
+    natural_limit_enabled: bool = True,
+    threads: int = 1,
+    share_transposition: bool = False,
+    active_transposition_size_log: Optional[int] = None,
+) -> SearchResult:
+    result = _search_impl(
+        position,
+        max_depth,
+        deadline,
+        stop_requested,
+        on_iteration,
+        rule_history,
+        node_limit,
+        evaluator,
+        backend,
+        mate_policy,
+        transposition_table,
+        transposition_size_log,
+        natural_limit_enabled,
+        threads,
+        share_transposition,
+        active_transposition_size_log,
+    )
+    override = tablebase.optimal_root_move(position)
+    if override is None or result.best_move == override:
+        return result
+    child = Position.from_fen(position.fen())
+    child.push(override)
+    score = -evaluate_for_side(child)
+    return SearchResult(
+        override,
+        score,
+        result.depth,
+        result.nodes,
+        (override,),
+        result.iterations,
+    )
