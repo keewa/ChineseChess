@@ -757,6 +757,7 @@ def search_native(
     object profile_root=False,
     object peer_transposition_tables=None,
     object publish_versions=False,
+    object aspiration_window=0,
 ):
     cdef Search* search
     cdef NativeTranspositionTable table
@@ -781,6 +782,9 @@ def search_native(
     cdef int root_move_index
     cdef int root_move_count
     cdef int peer_table_count = 0
+    cdef int window_size = 0
+    cdef int32_t alpha
+    cdef int32_t beta
 
     if mate_policy not in ("first", "shortest"):
         raise ValueError("unknown mate policy: {}".format(mate_policy))
@@ -913,6 +917,9 @@ def search_native(
         _initialize_rule_state(search, &search.board, rule_history)
 
         last_score = evaluate_board(&search.board)
+        window_size = (
+            int(aspiration_window) if aspiration_window is not None else 0
+        )
         completed_depth = 0
         for depth in range(1, max_depth + 1):
             if search.stopped or search.overflow:
@@ -930,12 +937,21 @@ def search_native(
             if stop_requested is not None and stop_requested():
                 break
             nodes_before = search.nodes
+            alpha = -INFINITY
+            beta = INFINITY
+            if (
+                window_size > 0
+                and depth > 1
+                and abs(last_score) < MATE_DISTANCE_THRESHOLD
+            ):
+                alpha = last_score - window_size
+                beta = last_score + window_size
             with nogil:
                 score = negamax(
                     search,
                     depth,
-                    -INFINITY,
-                    INFINITY,
+                    alpha,
+                    beta,
                     0,
                     previous_best,
                     MAX_EXTENSIONS_PER_LINE,
@@ -950,6 +966,32 @@ def search_native(
                 break
             if search.overflow:
                 raise RuntimeError("native search exceeded its internal path limit")
+            if (
+                (alpha > -INFINITY or beta < INFINITY)
+                and (score <= alpha or score >= beta)
+            ):
+                with nogil:
+                    score = negamax(
+                        search,
+                        depth,
+                        -INFINITY,
+                        INFINITY,
+                        0,
+                        previous_best,
+                        MAX_EXTENSIONS_PER_LINE,
+                        -1,
+                        NO_SQUARE,
+                        False,
+                    )
+                if search.callback_error:
+                    raise RuntimeError("native search stop callback failed")
+                if search.stopped:
+                    stopped = True
+                    break
+                if search.overflow:
+                    raise RuntimeError(
+                        "native search exceeded its internal path limit"
+                    )
             last_score = score
             pv = decode_pv(search, 0)
             if pv:
