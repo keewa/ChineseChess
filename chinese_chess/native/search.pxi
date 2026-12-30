@@ -161,6 +161,18 @@ cdef void record_cutoff(
     search.history_scores[history_index] = value
 
 
+cdef inline int32_t search_evaluate(Search* search) noexcept nogil:
+    cdef int32_t score
+    cdef uint64_t start
+    if not search.profile_eval:
+        return evaluate_board(&search.board)
+    start = cc_read_cycles()
+    score = evaluate_board(&search.board)
+    search.eval_cycles += <int64_t>(cc_read_cycles() - start)
+    search.eval_calls += 1
+    return score
+
+
 cdef inline bint has_legal_move(
     Search* search,
     int32_t* moves,
@@ -247,7 +259,7 @@ cdef int32_t quiescence(
     clear_pv(search, ply)
     in_check = is_in_check(&search.board, search.board.side)
     if quiescence_ply >= MAX_QUIESCENCE_PLY and not in_check:
-        return evaluate_board(&search.board)
+        return search_evaluate(search)
     next_cycle_len = cycle_len
     if quiescence_ply >= MAX_QUIESCENCE_PLY:
         for path_index in range(cycle_len):
@@ -258,7 +270,7 @@ cdef int32_t quiescence(
 
     best_score = -INFINITY
     if not in_check:
-        best_score = evaluate_board(&search.board)
+        best_score = search_evaluate(search)
         if best_score >= beta:
             return best_score
         if best_score > alpha:
@@ -757,6 +769,7 @@ def search_native(
     object profile_root=False,
     object peer_transposition_tables=None,
     object publish_versions=False,
+    object profile_eval=False,
 ):
     cdef Search* search
     cdef NativeTranspositionTable table
@@ -781,6 +794,7 @@ def search_native(
     cdef int root_move_index
     cdef int root_move_count
     cdef int peer_table_count = 0
+    cdef uint64_t profile_start = 0
 
     if mate_policy not in ("first", "shortest"):
         raise ValueError("unknown mate policy: {}".format(mate_policy))
@@ -857,6 +871,9 @@ def search_native(
     search.root_bound = NULL
     search.root_bound_depth = max_depth
     search.root_improved = False
+    search.profile_eval = 1 if profile_eval else 0
+    search.eval_cycles = 0
+    search.eval_calls = 0
     if root_bound is not None:
         if not isinstance(root_bound, NativeRootBound):
             raise TypeError("root_bound must be NativeRootBound")
@@ -911,8 +928,10 @@ def search_native(
         if fallback == NO_MOVE:
             return (None, -MATE_SCORE, 0, 0, (), ())
         _initialize_rule_state(search, &search.board, rule_history)
+        if search.profile_eval:
+            profile_start = cc_read_cycles()
 
-        last_score = evaluate_board(&search.board)
+        last_score = search_evaluate(search)
         completed_depth = 0
         for depth in range(1, max_depth + 1):
             if search.stopped or search.overflow:
@@ -1044,6 +1063,16 @@ def search_native(
                     "peer_fallback_cutoffs": int(
                         search.peer_fallback_cutoffs
                     ),
+                },
+            )
+        if profile_eval:
+            result += (
+                {
+                    "eval_calls": int(search.eval_calls),
+                    "eval_cycles": int(search.eval_cycles),
+                    "total_cycles": int(cc_read_cycles() - profile_start)
+                    if profile_start
+                    else 0,
                 },
             )
         return result

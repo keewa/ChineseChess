@@ -27,6 +27,9 @@ cdef extern from *:
     static inline int cc_popcount64(uint64_t value) {
         return (int)__popcnt64(value);
     }
+    static inline uint64_t cc_read_cycles(void) {
+        return __rdtsc();
+    }
     static inline int64_t cc_bound_load(volatile int64_t* value) {
         return (int64_t)_InterlockedCompareExchange64(
             (volatile LONG64*)value, 0, 0
@@ -129,6 +132,12 @@ cdef extern from *:
     static inline int cc_popcount64(uint64_t value) {
         return __builtin_popcountll(value);
     }
+    static inline uint64_t cc_read_cycles(void) {
+        unsigned int low;
+        unsigned int high;
+        __asm__ volatile("rdtsc" : "=a"(low), "=d"(high));
+        return ((uint64_t)high << 32) | low;
+    }
     static inline int64_t cc_bound_load(volatile int64_t* value) {
         return __atomic_load_n(value, __ATOMIC_RELAXED);
     }
@@ -221,6 +230,7 @@ cdef extern from *:
     int cc_ctz64(uint64_t value) noexcept nogil
     int cc_msb64(uint64_t value) noexcept nogil
     int cc_popcount64(uint64_t value) noexcept nogil
+    uint64_t cc_read_cycles() noexcept nogil
     int64_t cc_bound_load(volatile int64_t* value) noexcept nogil
     int cc_bound_raise(
         volatile int64_t* value,
@@ -615,6 +625,9 @@ ctypedef struct Search:
     int64_t* root_bound
     int root_bound_depth
     bint root_improved
+    bint profile_eval
+    int64_t eval_cycles
+    int64_t eval_calls
 
 
 
