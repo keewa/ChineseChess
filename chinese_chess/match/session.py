@@ -51,6 +51,7 @@ class _GameSnapshot(NamedTuple):
     last_move: Optional[Move]
     engine_info: Dict[str, object]
     side_scores: Dict[int, Optional[int]]
+    side_terminals: Dict[int, Optional[str]]
     search_root_fen: str
     search_side: int
     search_traces: Tuple[SearchTrace, ...]
@@ -81,6 +82,10 @@ def _parse_info(line: str) -> Dict[str, object]:
                     pass
     if "pv" in parts:
         info["pv"] = parts[parts.index("pv") + 1 :]
+    if "terminal" in parts:
+        index = parts.index("terminal")
+        if index + 1 < len(parts):
+            info["terminal"] = parts[index + 1]
     return info
 def _engine_info_from_search_line(
     line: str,
@@ -136,6 +141,10 @@ class MatchSession:
             BLACK: DEFAULT_SEARCH_THREADS,
         }
         self.side_scores: Dict[int, Optional[int]] = {RED: None, BLACK: None}
+        self.side_terminals: Dict[int, Optional[str]] = {
+            RED: None,
+            BLACK: None,
+        }
         self._engine_search_id: Optional[int] = None
         self._active_engine_side: Optional[int] = None
         self.board_flipped = False
@@ -186,6 +195,7 @@ class MatchSession:
         side = self._active_engine_side
         if side is not None:
             self.side_scores[side] = None
+            self.side_terminals[side] = None
             engine = self.engines.get(side)
             if engine is not None:
                 engine.cancel_search()
@@ -330,6 +340,7 @@ class MatchSession:
         self.awaiting_engine = False
         self.engine_info: Dict[str, object] = {}
         self.side_scores = {RED: None, BLACK: None}
+        self.side_terminals = {RED: None, BLACK: None}
         self.search_root_fen = START_FEN
         self.search_side = RED
         self.search_traces: List[SearchTrace] = []
@@ -420,6 +431,7 @@ class MatchSession:
         self.awaiting_engine = False
         self.engine_info = {}
         self.side_scores = {RED: None, BLACK: None}
+        self.side_terminals = {RED: None, BLACK: None}
         self.search_root_fen = position.fen()
         self.search_side = position.side
         self.search_traces = []
@@ -448,6 +460,10 @@ class MatchSession:
     def _restore_search_display(self, history: Sequence[str]) -> None:
         history_key = tuple(history)
         side_scores: Dict[int, Optional[int]] = {RED: None, BLACK: None}
+        side_terminals: Dict[int, Optional[str]] = {
+            RED: None,
+            BLACK: None,
+        }
         for side in (RED, BLACK):
             for trace in reversed(self.search_traces):
                 prefix = trace.history_prefix
@@ -459,13 +475,21 @@ class MatchSession:
                 ):
                     continue
                 for line in reversed(trace.info_lines):
-                    score = _parse_info(line).get("score")
+                    info = _parse_info(line)
+                    score = info.get("score")
                     if score is not None:
                         side_scores[side] = int(score)
+                        terminal = info.get("terminal")
+                        side_terminals[side] = (
+                            str(terminal)
+                            if terminal is not None
+                            else None
+                        )
                         break
                 if side_scores[side] is not None:
                     break
         self.side_scores = side_scores
+        self.side_terminals = side_terminals
         selected: Optional[SearchTrace] = None
         for trace in reversed(self.search_traces):
             if trace.info_lines and trace.history_prefix == history_key:
@@ -596,6 +620,7 @@ class MatchSession:
             self.last_move,
             dict(self.engine_info),
             dict(self.side_scores),
+            dict(self.side_terminals),
             self.search_root_fen,
             self.search_side,
             tuple(self.search_traces),
@@ -656,6 +681,7 @@ class MatchSession:
         self.turn_started_at = None
         self.engine_info = dict(snapshot.engine_info)
         self.side_scores = dict(snapshot.side_scores)
+        self.side_terminals = dict(snapshot.side_terminals)
         self.search_traces = list(snapshot.search_traces)
         self.current_search_trace = None
         self.search_root_fen = snapshot.search_root_fen
@@ -943,6 +969,7 @@ class MatchSession:
         self.status = ""
         self.engine_info = {}
         self.side_scores[side] = None
+        self.side_terminals[side] = None
         self.game_timer_started = True
         self._start_clock()
         self.search_root_fen = self.position.fen()
@@ -1029,6 +1056,7 @@ class MatchSession:
                             side = self._pending_variation_side
                             if side is not None:
                                 self.side_scores[side] = variation.anchor_score
+                                self.side_terminals[side] = None
                     except (
                         OSError,
                         ValueError,
@@ -1061,6 +1089,10 @@ class MatchSession:
                 score = info.get("score")
                 if score is not None and self._active_engine_side is not None:
                     self.side_scores[self._active_engine_side] = int(score)
+                    terminal = info.get("terminal")
+                    self.side_terminals[self._active_engine_side] = (
+                        str(terminal) if terminal is not None else None
+                    )
             elif event.kind == "error":
                 self.status = event.line.replace("info string error: ", "")
             elif event.kind == "bestmove":
@@ -1242,6 +1274,7 @@ class MatchSession:
             self._cancel_current_search()
         self.side_is_computer[side] = is_computer
         self.side_scores[side] = None
+        self.side_terminals[side] = None
         if self.position.side == side:
             if is_computer:
                 self.turn_started_at = None
@@ -1289,6 +1322,7 @@ class MatchSession:
             return
         self.nnue_model = model_path if mode == "nnue" else self.nnue_model
         self.side_scores[side] = None
+        self.side_terminals[side] = None
         if restart_search:
             self._cancel_current_search()
             self._maybe_start_computer_search()

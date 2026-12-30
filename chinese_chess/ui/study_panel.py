@@ -6,6 +6,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import pygame
 
 from chinese_chess.core.layout import BLACK, RED
+from chinese_chess.search import mate_distance
 from chinese_chess.study import StudyEntry, StudyGame, StudyNode, StudyState
 from chinese_chess.study.engine import StudyEngineStatus
 
@@ -597,39 +598,62 @@ class StudyPanel:
 
         score_font = self.depth_number_font
         score_text: Optional[str] = None
+        decisive = (
+            engine.score is not None
+            and mate_distance(engine.score) is not None
+        )
         if engine.error:
             score_text = _fit_text(engine.error, self.small_font, 92)
             score_color = ACCENT
             score_font = self.small_font
         elif engine.score is not None:
-            presentation = self.score_display.presentation(
-                engine.score,
-                mate_labels=("红胜", "黑胜"),
-                mate_join="",
-            )
+            if decisive and engine.terminal:
+                presentation = self.score_display.presentation(
+                    engine.score,
+                    mate_labels=("红胜", "黑胜"),
+                    mate_join="·",
+                    terminal=engine.terminal,
+                    show_outcome=True,
+                    compact_plies=True,
+                )
+            else:
+                presentation = self.score_display.presentation(
+                    engine.score,
+                    mate_labels=("红胜", "黑胜"),
+                    mate_join="",
+                    terminal=engine.terminal,
+                    show_outcome=False,
+                )
             if presentation is not None:
                 score_text, score_color, score_font = presentation
         if score_text is None:
             return
         score_width, _ = score_font.size(score_text)
         score_center_y = ENGINE_CARD.bottom - 16
-        label_surface = self.small_font.render("红方分", True, MUTED)
-        label_ink = label_surface.get_bounding_rect()
-        self.drawing.blit(
-            surface,
-            label_surface,
-            (
-                label_x,
-                round(score_center_y - label_ink.centery),
-            ),
-        )
+        if not decisive:
+            label_surface = self.small_font.render("红方分", True, MUTED)
+            label_ink = label_surface.get_bounding_rect()
+            self.drawing.blit(
+                surface,
+                label_surface,
+                (
+                    label_x,
+                    round(score_center_y - label_ink.centery),
+                ),
+            )
         score_surface = score_font.render(score_text, True, score_color)
         score_ink = score_surface.get_bounding_rect()
+        if decisive:
+            score_x = ENGINE_CARD.left + (
+                ENGINE_CARD.width - score_width
+            ) // 2
+        else:
+            score_x = ENGINE_CARD.right - 12 - score_width
         self.drawing.blit(
             surface,
             score_surface,
             (
-                ENGINE_CARD.right - 12 - score_width,
+                score_x,
                 round(score_center_y - score_ink.centery),
             ),
         )

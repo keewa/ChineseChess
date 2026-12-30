@@ -673,6 +673,7 @@ class ChessApp:
             side_evaluator=dict(self.side_evaluator),
             side_is_computer=dict(self.side_is_computer),
             side_scores=dict(self.side_scores),
+            side_terminals=dict(self.side_terminals),
             sound_style=self.sound_style,
             status=self.status,
             variation_enabled=self.variation_enabled,

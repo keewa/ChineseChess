@@ -22,6 +22,7 @@ from chinese_chess.search.root_perturbation import (
     score_root_moves,
 )
 from chinese_chess.core.rules import RuleHistory
+from ..search.terminal import classify_terminal
 from ..search import (
     DEFAULT_TRANSPOSITION_SIZE_POLICY,
     DEEP_TRANSPOSITION_SIZE_LOG,
@@ -296,12 +297,25 @@ class UcciEngine:
             reported_nodes += info.nodes
             elapsed_ms = int((time.perf_counter() - self.search_started) * 1000)
             variation = " ".join(move.coordinate() for move in info.principal_variation)
+            terminal = classify_terminal(
+                snapshot,
+                history_snapshot,
+                info.principal_variation,
+                info.score,
+                natural_limit_enabled=self.searcher.natural_limit_enabled,
+            )
+            terminal_part = (
+                ""
+                if terminal is None
+                else " terminal {}".format(terminal)
+            )
             self.write(
-                "info depth {} score {} nodes {} time {} pv {}".format(
+                "info depth {} score {} nodes {} time {}{} pv {}".format(
                     info.depth,
                     info.score,
                     reported_nodes,
                     elapsed_ms,
+                    terminal_part,
                     variation,
                 )
             )

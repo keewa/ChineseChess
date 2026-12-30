@@ -9,7 +9,12 @@ from chinese_chess.match.diagnostics import SearchTrace
 from chinese_chess.core.layout import BLACK, RED
 from ..search import MATE_SCORE
 from .drawing import Drawing
+from .score_display import TERMINAL_LABELS
 from .workspace import PANEL_HEIGHT
+
+TERMINAL_SCORE_LABELS = frozenset(TERMINAL_LABELS.values()) | frozenset(
+    ("红胜", "黑胜")
+)
 
 PANEL_MARGIN = 20
 PANEL_TOP = 0
@@ -70,6 +75,10 @@ def _parse_info(line: str) -> Dict[str, object]:
                     info[key] = int(parts[index + 1])
                 except ValueError:
                     pass
+    if "terminal" in parts:
+        index = parts.index("terminal")
+        if index + 1 < len(parts):
+            info["terminal"] = parts[index + 1]
     if "pv" in parts:
         info["pv"] = parts[parts.index("pv") + 1 :]
     return info
@@ -187,8 +196,14 @@ class DebugPanel:
     def _iteration_metrics(
         self,
         trace: Optional[SearchTrace],
-    ) -> Tuple[List[Tuple[int, int, int, int, Optional[float]]], int, int]:
-        rows: List[Tuple[int, int, int, int, Optional[float]]] = []
+    ) -> Tuple[
+        List[Tuple[int, int, int, int, Optional[float], Optional[str]]],
+        int,
+        int,
+    ]:
+        rows: List[
+            Tuple[int, int, int, int, Optional[float], Optional[str]]
+        ] = []
         previous_nodes = 0
         previous_time = 0
         if trace is None:
@@ -207,6 +222,7 @@ class DebugPanel:
                     layer_nodes,
                     layer_time,
                     speed,
+                    info.get("terminal"),
                 )
             )
             previous_nodes = cumulative_nodes
@@ -215,8 +231,8 @@ class DebugPanel:
 
     def _visible_iteration_rows(
         self,
-        rows: Sequence[Tuple[int, int, int, int, Optional[float]]],
-    ) -> Sequence[Tuple[int, int, int, int, Optional[float]]]:
+        rows: Sequence[Tuple[int, int, int, int, Optional[float], Optional[str]]],
+    ) -> Sequence[Tuple[int, int, int, int, Optional[float], Optional[str]]]:
         return rows[-DEBUG_ITERATION_ROWS:]
 
     def _display_search_trace(self) -> Optional[SearchTrace]:
@@ -448,9 +464,13 @@ class DebugPanel:
             layer_nodes,
             layer_time,
             speed,
+            terminal,
         ) in enumerate(rows):
             if abs(red_score) >= MATE_SCORE - 1000:
-                score_text = "红胜" if red_score > 0 else "黑胜"
+                score_text = TERMINAL_LABELS.get(
+                    str(terminal or ""),
+                    "红胜" if red_score > 0 else "黑胜",
+                )
             elif red_score > 0:
                 score_text = "+{}".format(red_score)
             else:
@@ -464,13 +484,14 @@ class DebugPanel:
             )
             for value, column in zip(values, columns):
                 _, offset, width, right_aligned = column
-                use_number_font = value not in (
-                    "红胜",
-                    "黑胜",
-                    "—",
+                use_number_font = (
+                    value not in TERMINAL_SCORE_LABELS and value != "—"
                 )
                 font = self.number_font if use_number_font else self.small_font
-                surface = font.render(value, True, TEXT)
+                color = (
+                    RED_COLOR if red_score > 0 else BLACK_COLOR
+                ) if value in TERMINAL_SCORE_LABELS else TEXT
+                surface = font.render(value, True, color)
                 x = DEBUG_PANEL_LEFT + offset
                 if right_aligned:
                     x += width - surface.get_width()
@@ -570,12 +591,14 @@ class DebugPanel:
             _, total_nodes, total_time = self._iteration_metrics(trace)
             has_numbers = bool(trace.info_lines)
             if has_numbers:
-                raw_score = int(
-                    _parse_info(trace.info_lines[-1]).get("score", 0)
-                )
+                last_info = _parse_info(trace.info_lines[-1])
+                raw_score = int(last_info.get("score", 0))
                 red_score = raw_score if trace.side == RED else -raw_score
                 if abs(red_score) >= MATE_SCORE - 1000:
-                    score_text = "红胜" if red_score > 0 else "黑胜"
+                    score_text = TERMINAL_LABELS.get(
+                        str(last_info.get("terminal") or ""),
+                        "红胜" if red_score > 0 else "黑胜",
+                    )
                 elif red_score > 0:
                     score_text = "+{}".format(red_score)
                 else:
@@ -604,7 +627,7 @@ class DebugPanel:
                 _, offset, width, right_aligned = column
                 font = (
                     self.small_font
-                    if value in ("红胜", "黑胜")
+                    if value in TERMINAL_SCORE_LABELS
                     else self.number_font
                 )
                 color = RED_COLOR if trace.side == RED else BLACK_COLOR

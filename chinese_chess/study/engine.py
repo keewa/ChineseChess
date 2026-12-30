@@ -25,6 +25,7 @@ class StudyEngineStatus:
     threads: int
     score: Optional[int]
     error: str
+    terminal: Optional[str] = None
 
 
 class StudyEngine:
@@ -45,6 +46,8 @@ class StudyEngine:
         self._search_red_to_move = True
         self._score: Optional[int] = None
         self._score_by_key: Dict[str, int] = {}
+        self._terminal: Optional[str] = None
+        self._terminal_by_key: Dict[str, Optional[str]] = {}
         self._search_key = ""
         self._error = ""
         self._next_search_at: Optional[float] = None
@@ -58,6 +61,7 @@ class StudyEngine:
             threads=self._threads,
             score=self._score,
             error=self._error,
+            terminal=self._terminal,
         )
 
     def _ensure_engine(self) -> object:
@@ -115,10 +119,13 @@ class StudyEngine:
     def restore_score(self, source: object) -> None:
         key = self._position_key(source)
         self._score = self._score_by_key.get(key)
+        self._terminal = self._terminal_by_key.get(key)
 
     def reset_scores(self) -> None:
         self._score_by_key.clear()
+        self._terminal_by_key.clear()
         self._score = None
+        self._terminal = None
 
     def _start_search(self, source: object) -> bool:
         if self._search_id is not None:
@@ -143,6 +150,7 @@ class StudyEngine:
             return False
         self._error = ""
         self._score = None
+        self._terminal = None
         self._next_search_at = None
         return True
 
@@ -169,6 +177,7 @@ class StudyEngine:
         self.stop()
         if clear_score:
             self._score = None
+            self._terminal = None
         self._error = ""
 
     def change_depth(
@@ -270,8 +279,15 @@ class StudyEngine:
                     self._score = (
                         score if self._search_red_to_move else -score
                     )
+                    terminal = None
+                    if "terminal" in parts:
+                        terminal_index = parts.index("terminal")
+                        if terminal_index + 1 < len(parts):
+                            terminal = parts[terminal_index + 1]
+                    self._terminal = terminal
                     if self._search_key:
                         self._score_by_key[self._search_key] = self._score
+                        self._terminal_by_key[self._search_key] = terminal
 
     def close(self) -> None:
         if self._closed:

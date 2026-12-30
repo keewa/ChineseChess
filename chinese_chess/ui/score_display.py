@@ -10,6 +10,11 @@ from .drawing import Drawing, ScaledFont
 SCORE_RED_TEXT = (159, 48, 47)
 SCORE_BLACK_TEXT = (37, 38, 42)
 SCORE_ZERO_TEXT = (92, 88, 82)
+TERMINAL_LABELS = {
+    "mate": "将死",
+    "stalemate": "困毙",
+    "violation": "违规",
+}
 
 
 @dataclass(frozen=True)
@@ -35,13 +40,47 @@ class ScoreDisplay:
         *,
         mate_labels: Tuple[str, str] = ("胜", "负"),
         mate_join: str = " · ",
+        terminal: Optional[str] = None,
+        show_outcome: bool = True,
+        compact_plies: bool = False,
     ) -> Optional[Tuple[str, Tuple[int, int, int], ScaledFont]]:
         if score is None:
             return None
         plies = mate_distance(score)
         if plies is not None:
-            label = mate_labels[0] if score > 0 else mate_labels[1]
             color = self.red_text if score > 0 else self.black_text
+            terminal_label = TERMINAL_LABELS.get(terminal or "")
+            if terminal_label is not None:
+                if not show_outcome:
+                    return (
+                        "{}{}着".format(terminal_label, plies),
+                        color,
+                        self.mate_font,
+                    )
+                outcome = mate_labels[0] if score > 0 else mate_labels[1]
+                if compact_plies:
+                    return (
+                        "{}{}{}{}着".format(
+                            outcome,
+                            mate_join,
+                            terminal_label,
+                            plies,
+                        ),
+                        color,
+                        self.mate_font,
+                    )
+                return (
+                    "{}{}{}{}{}着".format(
+                        outcome,
+                        mate_join,
+                        terminal_label,
+                        mate_join,
+                        plies,
+                    ),
+                    color,
+                    self.mate_font,
+                )
+            label = mate_labels[0] if score > 0 else mate_labels[1]
             return (
                 "{}{}{}着".format(label, mate_join, plies),
                 color,

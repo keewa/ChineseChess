@@ -75,6 +75,7 @@ class InfoPanelState:
     side_evaluator: Mapping[int, str]
     side_is_computer: Mapping[int, bool]
     side_scores: Mapping[int, Optional[int]]
+    side_terminals: Mapping[int, Optional[str]]
     sound_style: str
     status: str
     variation_enabled: bool
@@ -485,7 +486,8 @@ class InfoPanel:
                     ),
                 )
                 presentation = self.score_display.presentation(
-                    self.side_scores[side]
+                    self.side_scores[side],
+                    terminal=self.side_terminals[side],
                 )
                 if presentation is not None:
                     text, color, font = presentation

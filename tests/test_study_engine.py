@@ -149,6 +149,32 @@ class StudyEngineTest(unittest.TestCase):
         engine.restore_score(first)
         self.assertIsNone(engine.status().score)
 
+    def test_terminal_kind_is_reported_and_cached_with_score(self):
+        fake = _FakeEngine()
+        engine = StudyEngine(engine_factory=lambda: fake, depth=4)
+        history = RuleHistory.from_fen(START_FEN, ("h0g2", "h9g7"))
+        engine.request_move(history)
+        search_id = fake.searches[0][0]
+        fake.events = [
+            EngineEvent(
+                "info",
+                "info depth 4 score 999997 nodes 10 time 1 "
+                "terminal violation pv a0a1",
+                search_id,
+            ),
+            EngineEvent("bestmove", "bestmove a0a1", search_id),
+        ]
+        engine.poll(history, 0.1)
+        self.assertEqual(engine.status().terminal, "violation")
+
+        engine.interrupt(clear_score=False)
+        engine.restore_score(history)
+        self.assertEqual(engine.status().terminal, "violation")
+
+        engine.reset_scores()
+        engine.restore_score(history)
+        self.assertIsNone(engine.status().terminal)
+
     def test_failed_start_keeps_study_usable(self):
         def fail():
             raise OSError("engine missing")
