@@ -33,16 +33,16 @@ PAWN_COUNTS = (
 )
 
 
+def _attacker(case):
+    return BLACK if case.name.endswith("_black") else RED
+
+
 def _squares(mask):
     return [
         index
         for index in range(90)
         if mask & (1 << index)
     ]
-
-
-def _attacker(case):
-    return BLACK if case.name.endswith("_black") else RED
 
 
 class EndgameSuiteTests(unittest.TestCase):
@@ -56,7 +56,7 @@ class EndgameSuiteTests(unittest.TestCase):
                 position = Position.from_fen(case.fen)
                 self.assertEqual(
                     position.side,
-                    BLACK if case.name.endswith("_black") else RED,
+                    _attacker(case),
                 )
 
     def test_cases_have_sane_material_and_king_placement(self):
@@ -145,7 +145,6 @@ class EndgameSuiteTests(unittest.TestCase):
                     )
 
     def test_high_pawn_cases_use_palace_top_rank(self):
-        high_pawn_rows = {RED: 7, BLACK: 2}
         for case in ENDGAME_CASES:
             if "high_pawn" not in case.name:
                 continue
@@ -157,22 +156,20 @@ class EndgameSuiteTests(unittest.TestCase):
                     square // BOARD_WIDTH
                     for square in _squares(mask)
                 }
-                self.assertEqual(rows, {high_pawn_rows[attacker]})
+                expected_rows = {7} if attacker == RED else {2}
+                self.assertEqual(rows, expected_rows)
 
     def test_expected_results_match_theoretical_outcomes(self):
         for case in ENDGAME_CASES:
             with self.subTest(case=case.name):
-                attacker = _attacker(case)
-                attacker_name = "red" if attacker == RED else "black"
+                attacker_name = "red" if _attacker(case) == RED else "black"
                 if "full_defense" in case.name and case.category == "单车":
                     self.assertEqual(case.expected, "draw")
-                elif "three_high_pawns" in case.name:
-                    self.assertEqual(case.expected, attacker_name)
-                elif "two_high_pawns_vs_full_defense" in case.name:
+                elif "full_defense" in case.name and "two_high_pawns" in case.name:
                     self.assertEqual(case.expected, "draw")
-                elif "two_high_pawns_vs_two_advisors" in case.name:
-                    self.assertEqual(case.expected, attacker_name)
                 elif "single_high_pawn_vs_single_advisor" in case.name:
+                    self.assertEqual(case.expected, "draw")
+                elif "tactical_win" in case.name:
                     self.assertEqual(case.expected, attacker_name)
                 else:
                     self.assertEqual(case.expected, attacker_name)
