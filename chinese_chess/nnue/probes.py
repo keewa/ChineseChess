@@ -11,7 +11,7 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
-from chinese_chess.core.evaluation import evaluate_for_side
+from chinese_chess.core.evaluation import BASELINE_EVALUATOR, evaluate_for_side
 from chinese_chess.core.position import Position
 from ..search import MATE_DISTANCE_THRESHOLD, search
 from chinese_chess.training.training_data import TrainingDataReader, TrainingSample
@@ -228,7 +228,7 @@ def _run_ranking(args) -> int:
         ]
     }
     fingerprints: Dict[str, str] = {
-        "traditional": "material_position_v1"
+        "traditional": BASELINE_EVALUATOR.identifier
     }
     for name, model in models:
         predictions[name] = _predict_model(model, samples)

@@ -465,6 +465,11 @@ cdef uint8_t HORSE_LEG_SQUARE[SQUARE_COUNT][4]
 cdef uint64_t HORSE_LEG_ATTACKS[SQUARE_COUNT][4][2]
 cdef int32_t PIECE_SQUARE[SQUARE_COUNT][PIECE_TYPE_COUNT]
 cdef int32_t PIECE_VALUE[PIECES_PER_SIDE]
+cdef int32_t MAJOR_PHASE_VALUE[PIECES_PER_SIDE]
+cdef int32_t PAWN_PHASE_DELTA[SQUARE_COUNT][PIECE_TYPE_COUNT]
+cdef int32_t PHASE_MIDGAME_SCORE = 0
+cdef int32_t PHASE_ENDGAME_SCORE = 0
+cdef int32_t PHASE_MAX_WEIGHT = 0
 cdef uint64_t ZOBRIST_PIECE[PIECE_TYPE_COUNT][SQUARE_COUNT]
 cdef int16_t NNUE_COMPACT_INDEX[PIECE_TYPE_COUNT][SQUARE_COUNT]
 cdef uint64_t ZOBRIST_SIDE = 0
@@ -510,6 +515,8 @@ ctypedef struct Board:
     int32_t eval_linear
     int32_t phase_pieces
     int32_t cannon_balance
+    int32_t major_score
+    int32_t pawn_delta
 
 
 ctypedef struct Undo:
@@ -649,6 +656,9 @@ cdef inline int move_index(int32_t move) noexcept nogil:
 
 def _initialize_tables():
     global ZOBRIST_SIDE
+    global PHASE_MIDGAME_SCORE
+    global PHASE_ENDGAME_SCORE
+    global PHASE_MAX_WEIGHT
     cdef int color
     cdef int source
     cdef int target
@@ -800,6 +810,7 @@ def _initialize_tables():
     for piece in range(PIECE_TYPE_COUNT):
         for square_index in range(SQUARE_COUNT):
             PIECE_SQUARE[square_index][piece] = evaluation_module.PIECE_SQUARE_VALUES[piece][square_index]
+            PAWN_PHASE_DELTA[square_index][piece] = evaluation_module.PAWN_PHASE_DELTA_VALUES[piece][square_index]
             ZOBRIST_PIECE[piece][square_index] = <uint64_t>(
                 position_module.ZOBRIST_PIECE_KEYS[piece][square_index]
                 & 0xFFFFFFFFFFFFFFFF
@@ -810,6 +821,10 @@ def _initialize_tables():
 
     for piece in range(PIECES_PER_SIDE):
         PIECE_VALUE[piece] = evaluation_module.PIECE_VALUES[piece]
+        MAJOR_PHASE_VALUE[piece] = evaluation_module.MAJOR_PHASE_VALUES[piece]
+    PHASE_MIDGAME_SCORE = evaluation_module.PHASE_MIDGAME_THRESHOLD
+    PHASE_ENDGAME_SCORE = evaluation_module.PHASE_ENDGAME_THRESHOLD
+    PHASE_MAX_WEIGHT = evaluation_module.PHASE_MAX_WEIGHT
     ZOBRIST_SIDE = <uint64_t>(
         position_module.ZOBRIST_SIDE_KEY & 0xFFFFFFFFFFFFFFFF
     )

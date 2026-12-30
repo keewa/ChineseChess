@@ -252,7 +252,7 @@ class TrainingDataTests(unittest.TestCase):
             )
             self.assertEqual(
                 dataset.metadata["evaluator"],
-                "material_position_v1",
+                "material_position_v2",
             )
             self.assertEqual(dataset.metadata["dataset_role"], "train")
             self.assertEqual(manifest["data_file"], path.name)
