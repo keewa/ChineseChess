@@ -131,6 +131,7 @@ cdef inline bint tt_probe(Search* search, uint64_t key, TTEntry* entry) noexcept
     entry.depth = depth
     entry.bound = (meta >> 1) & 3
     entry.extensions_left = (meta >> 3) & 1
+    entry.rule_dependent = (meta >> 4) & 1
     entry.best_move = best_move
     entry.recapture_square = recapture
     if entry.recapture_square == 255:
@@ -187,6 +188,7 @@ cdef inline bint tt_probe_peer(
     entry.key = key
     entry.bound = (meta >> 1) & 3
     entry.extensions_left = (meta >> 3) & 1
+    entry.rule_dependent = (meta >> 4) & 1
     entry.recapture_square = (
         NO_SQUARE if recapture == 255 else <int>recapture
     )
@@ -203,6 +205,7 @@ cdef inline void tt_store(
     int ply,
     int extensions_left,
     int recapture_square,
+    bint rule_dependent,
 ) noexcept nogil:
     cdef int index
     cdef uint8_t meta
@@ -275,7 +278,8 @@ cdef inline void tt_store(
             &record.meta,
             1
             | ((<uint8_t>bound & 3) << 1)
-            | ((<uint8_t>extensions_left & 1) << 3),
+            | ((<uint8_t>extensions_left & 1) << 3)
+            | ((<uint8_t>rule_dependent & 1) << 4),
         )
         cc_tt_store_release_u64(&record.version, next_version + 1)
     elif record != NULL:
@@ -291,6 +295,7 @@ cdef inline void tt_store(
             1
             | ((<uint8_t>bound & 3) << 1)
             | ((<uint8_t>extensions_left & 1) << 3)
+            | ((<uint8_t>rule_dependent & 1) << 4)
         )
     else:
         private_record.key = search.board.hash
@@ -307,4 +312,5 @@ cdef inline void tt_store(
             1
             | ((<uint8_t>bound & 3) << 1)
             | ((<uint8_t>extensions_left & 1) << 3)
+            | ((<uint8_t>rule_dependent & 1) << 4)
         )

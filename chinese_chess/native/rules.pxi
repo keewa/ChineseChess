@@ -624,9 +624,13 @@ cdef int32_t rule_result(Search* search, int ply) noexcept nogil:
     cdef int red_action
     cdef int black_action
     cdef int loser = -1
+    cdef int occurrences
     if ply == 0:
+        search.path_repeated = 0
         return INFINITY + 1
-    repeated = occurrence_count_current(search) >= SEARCH_REPETITION_LIMIT
+    occurrences = occurrence_count_current(search)
+    search.path_repeated = 1 if occurrences >= 2 else 0
+    repeated = occurrences >= SEARCH_REPETITION_LIMIT
     natural_limit = (
         search.natural_limit_enabled
         and search.rule.capture_age >= NATURAL_LIMIT_PLIES

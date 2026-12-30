@@ -552,5 +552,61 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
                             result.depth,
                         )
 
+    def test_parallel_rule_win_matches_single_thread(self):
+        position = Position.from_fen(
+            "3k1r2c/4P4/b8/P8/p8/9/3p2CCR/4p3B/5p3/4K1B2 w - - 0 1"
+        )
+        history = RuleHistory(position)
+        for coordinate in (
+            "g3g9",
+            "f9g9",
+            "h3h9",
+            "g9g0",
+            "i2g0",
+            "e2e1",
+            "e0d0",
+            "e1d1",
+            "d0e0",
+        ):
+            move = next(
+                move
+                for move in position.legal_moves()
+                if move.coordinate() == coordinate
+            )
+            captured = position.piece_at(move.to_square)
+            position.push(move)
+            history.record_move(position, move, captured)
+
+        results = []
+        for threads, share_transposition in (
+            (1, False),
+            (2, False),
+            (2, True),
+        ):
+            with self.subTest(
+                threads=threads,
+                share_transposition=share_transposition,
+            ):
+                searcher = Searcher(
+                    backend="native",
+                    threads=threads,
+                    share_transposition=share_transposition,
+                    transposition_size_log=20,
+                    natural_limit_enabled=False,
+                )
+                result = searcher.search(
+                    position,
+                    14,
+                    rule_history=history,
+                    mate_policy=MATE_POLICY_SHORTEST,
+                )
+                self.assertIsNotNone(result.mate_plies)
+                self.assertEqual(result.score, result.iterations[-1].score)
+                self.assertIn(result.best_move, position.legal_moves())
+                results.append(result)
+
+        for result in results[1:]:
+            self.assertEqual(result.score, results[0].score)
+
 if __name__ == "__main__":
     unittest.main()

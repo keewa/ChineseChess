@@ -554,6 +554,7 @@ ctypedef struct TTEntry:
     int32_t recapture_square
     uint32_t best_move
     int32_t bound
+    uint8_t rule_dependent
 
 
 ctypedef struct TTRecord:
@@ -618,6 +619,9 @@ ctypedef struct Search:
     int64_t* root_bound
     int root_bound_depth
     bint root_improved
+    bint last_tainted
+    bint path_repeated
+    bint rule_involved
 
 
 

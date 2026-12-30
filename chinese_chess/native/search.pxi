@@ -236,22 +236,29 @@ cdef int32_t quiescence(
     cdef int32_t move
     cdef Undo undo
     cdef bint legal_move_found = False
+    cdef bint tainted = False
+    cdef bint child_tainted
     cdef int path_index
 
     if ply >= MAX_PLY or cycle_len >= MAX_PLY:
         search.overflow = 1
+        search.last_tainted = 0
         return 0
     search.nodes += 1
     if not check_stop_nogil(search):
+        search.last_tainted = 0
         return 0
     clear_pv(search, ply)
     in_check = is_in_check(&search.board, search.board.side)
     if quiescence_ply >= MAX_QUIESCENCE_PLY and not in_check:
+        search.last_tainted = 0
         return evaluate_board(&search.board)
     next_cycle_len = cycle_len
     if quiescence_ply >= MAX_QUIESCENCE_PLY:
         for path_index in range(cycle_len):
             if search.cycle_path[path_index] == search.board.hash:
+                search.rule_involved = 1
+                search.last_tainted = 1
                 return 0
         search.cycle_path[cycle_len] = search.board.hash
         next_cycle_len = cycle_len + 1
@@ -260,6 +267,7 @@ cdef int32_t quiescence(
     if not in_check:
         best_score = evaluate_board(&search.board)
         if best_score >= beta:
+            search.last_tainted = 0
             return best_score
         if best_score > alpha:
             alpha = best_score
@@ -267,6 +275,7 @@ cdef int32_t quiescence(
     else:
         move_count = generate_moves(search, moves, False)
     if search.overflow:
+        search.last_tainted = 0
         return 0
     order_moves(search, moves, move_count, ply, NO_MOVE, NO_MOVE)
     moving_color = search.board.side
@@ -288,9 +297,13 @@ cdef int32_t quiescence(
             quiescence_ply + 1,
             next_cycle_len,
         )
+        child_tainted = search.last_tainted
+        if child_tainted:
+            tainted = True
         score = -child_score
         if search.stopped or search.overflow:
             unmake_move(&search.board, &undo)
+            search.last_tainted = 0
             return 0
         if score > best_score:
             best_score = score
@@ -304,7 +317,9 @@ cdef int32_t quiescence(
 
     if in_check and not legal_move_found:
         clear_pv(search, ply)
+        search.last_tainted = 1 if tainted else 0
         return -MATE_SCORE + ply
+    search.last_tainted = 1 if tainted else 0
     return best_score
 
 
@@ -352,6 +367,8 @@ cdef int32_t negamax(
     cdef Undo undo
     cdef int32_t rule_score
     cdef bint node_rule_critical
+    cdef bint node_tainted
+    cdef bint child_tainted
     cdef int32_t filtered_moves[MAX_MOVES]
     cdef int filtered_count
     cdef int allowed_index
@@ -360,16 +377,24 @@ cdef int32_t negamax(
 
     if ply >= MAX_PLY:
         search.overflow = 1
+        search.last_tainted = 0
         return 0
     search.nodes += 1
     if not check_stop_nogil(search):
+        search.last_tainted = 0
         return 0
     clear_pv(search, ply)
     rule_score = rule_result(search, ply)
+    node_tainted = search.rule_involved and search.path_repeated
     if rule_score != INFINITY + 1:
+        search.rule_involved = 1
+        search.last_tainted = 1
         return rule_score
     if depth == 0:
-        return quiescence(search, alpha, beta, ply, 0, 0)
+        score = quiescence(search, alpha, beta, ply, 0, 0)
+        if node_tainted:
+            search.last_tainted = 1
+        return score
 
     original_alpha = alpha
     zero_window = beta - alpha == 1
@@ -383,17 +408,23 @@ cdef int32_t negamax(
             else NO_MOVE
         )
         if (
-            entry.depth >= depth
+            not node_tainted
+            and not (search.rule_involved and search.path_repeated)
+            and not entry.rule_dependent
+            and entry.depth >= depth
             and entry.extensions_left == extensions_left
             and entry.recapture_square == recapture_square
             and zero_window
         ):
             score = score_from_table(entry.score, ply)
             if entry.bound == TT_EXACT:
+                search.last_tainted = 0
                 return score
             if entry.bound == TT_LOWER and score >= beta:
+                search.last_tainted = 0
                 return score
             if entry.bound == TT_UPPER and score <= alpha:
+                search.last_tainted = 0
                 return score
 
     has_peer_entry = False
@@ -415,7 +446,10 @@ cdef int32_t negamax(
                 break
     if has_peer_entry:
         if (
-            zero_window
+            not node_tainted
+            and not (search.rule_involved and search.path_repeated)
+            and not peer_entry.rule_dependent
+            and zero_window
             and peer_entry.depth >= depth
             and peer_entry.extensions_left == extensions_left
             and peer_entry.recapture_square == recapture_square
@@ -425,16 +459,19 @@ cdef int32_t negamax(
                 search.peer_tt_cutoffs += 1
                 if peer_index > 0:
                     search.peer_fallback_cutoffs += 1
+                search.last_tainted = 0
                 return score
             if peer_entry.bound == TT_LOWER and score >= beta:
                 search.peer_tt_cutoffs += 1
                 if peer_index > 0:
                     search.peer_fallback_cutoffs += 1
+                search.last_tainted = 0
                 return score
             if peer_entry.bound == TT_UPPER and score <= alpha:
                 search.peer_tt_cutoffs += 1
                 if peer_index > 0:
                     search.peer_fallback_cutoffs += 1
+                search.last_tainted = 0
                 return score
         if (
             (not has_entry or peer_entry.depth > entry.depth)
@@ -445,6 +482,7 @@ cdef int32_t negamax(
 
     move_count = generate_moves(search, moves, False)
     if search.overflow:
+        search.last_tainted = 0
         return 0
     if ply == 0 and search.root_move_count > 0:
         filtered_count = 0
@@ -462,10 +500,12 @@ cdef int32_t negamax(
         for index in range(move_count):
             moves[index] = filtered_moves[index]
     if move_count == 0:
+        search.last_tainted = 1 if node_tainted else 0
         return -MATE_SCORE + ply
 
     if can_null_move(search, depth, beta, previous_was_null):
         if not has_legal_move(search, moves, move_count):
+            search.last_tainted = 1 if node_tainted else 0
             return -MATE_SCORE + ply
         moving_color = search.board.side
         make_null(&search.board, &undo)
@@ -482,9 +522,13 @@ cdef int32_t negamax(
             NO_SQUARE,
             True,
         )
+        child_tainted = search.last_tainted
+        if child_tainted:
+            node_tainted = True
         history_pop(search)
         unmake_null(&search.board, &undo)
         if search.stopped or search.overflow:
+            search.last_tainted = 0
             return 0
         score = -child_score
         if score >= beta:
@@ -497,7 +541,9 @@ cdef int32_t negamax(
                 ply,
                 extensions_left,
                 NO_SQUARE,
+                node_tainted,
             )
+            search.last_tainted = 1 if node_tainted else 0
             return score
 
     if in_check < 0:
@@ -582,10 +628,13 @@ cdef int32_t negamax(
                 child_recapture,
                 False,
             )
+            if search.last_tainted:
+                node_tainted = True
             score = -child_score
             if search.stopped or search.overflow:
                 history_pop(search)
                 unmake_move(&search.board, &undo)
+                search.last_tainted = 0
                 return 0
             if score > alpha:
                 child_score = negamax(
@@ -600,6 +649,8 @@ cdef int32_t negamax(
                     child_recapture,
                     False,
                 )
+                if search.last_tainted:
+                    node_tainted = True
                 score = -child_score
         elif first_legal_move:
             child_score = negamax(
@@ -614,6 +665,8 @@ cdef int32_t negamax(
                 child_recapture,
                 False,
             )
+            if search.last_tainted:
+                node_tainted = True
             score = -child_score
         else:
             child_score = negamax(
@@ -628,10 +681,13 @@ cdef int32_t negamax(
                 child_recapture,
                 False,
             )
+            if search.last_tainted:
+                node_tainted = True
             score = -child_score
             if search.stopped or search.overflow:
                 history_pop(search)
                 unmake_move(&search.board, &undo)
+                search.last_tainted = 0
                 return 0
             if alpha < score < beta:
                 child_score = negamax(
@@ -646,11 +702,14 @@ cdef int32_t negamax(
                     child_recapture,
                     False,
                 )
+                if search.last_tainted:
+                    node_tainted = True
                 score = -child_score
 
         if search.stopped or search.overflow:
             history_pop(search)
             unmake_move(&search.board, &undo)
+            search.last_tainted = 0
             return 0
         if score > best_score:
             best_score = score
@@ -673,6 +732,7 @@ cdef int32_t negamax(
 
     if not legal_move_found:
         clear_pv(search, ply)
+        search.last_tainted = 1 if node_tainted else 0
         return -MATE_SCORE + ply
 
     if best_score >= beta:
@@ -691,7 +751,9 @@ cdef int32_t negamax(
             ply,
             extensions_left,
             recapture_square,
+            node_tainted,
         )
+    search.last_tainted = 1 if node_tainted else 0
     return best_score
 
 
