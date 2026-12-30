@@ -160,9 +160,20 @@ class Searcher:
         done = [False] * worker_count
         reports_by_depth = {}
         iterations: List[IterationInfo] = []
+        best_mate: Optional[IterationInfo] = None
         report_lock = threading.Lock()
 
+        def report_key(info: IterationInfo):
+            return (
+                info.score,
+                tuple(
+                    move.coordinate()
+                    for move in info.principal_variation
+                ),
+            )
+
         def publish_ready_locked() -> None:
+            nonlocal best_mate
             while True:
                 depth = len(iterations) + 1
                 reports = reports_by_depth.get(depth)
@@ -178,16 +189,18 @@ class Searcher:
                     < worker_count
                 ):
                     return
-                best_report = max(
-                    reports.values(),
-                    key=lambda info: (
-                        info.score,
-                        tuple(
-                            move.coordinate()
-                            for move in info.principal_variation
-                        ),
-                    ),
-                )
+                candidates = list(reports.values())
+                if best_mate is not None:
+                    candidates.append(best_mate)
+                best_report = max(candidates, key=report_key)
+                for info in reports.values():
+                    if abs(info.score) < MATE_DISTANCE_THRESHOLD:
+                        continue
+                    if (
+                        best_mate is None
+                        or report_key(info) > report_key(best_mate)
+                    ):
+                        best_mate = info
                 aggregate = IterationInfo(
                     depth,
                     best_report.score,
@@ -276,13 +289,14 @@ class Searcher:
         if improved:
             best = max(improved, key=lambda raw: (raw[1], raw[2]))
         elif completed:
-            best = max(completed, key=lambda raw: (raw[2], raw[1]))
+            best = max(completed, key=lambda raw: (raw[1], raw[2]))
         else:
             raise RuntimeError("parallel search completed without a result")
+        completed_depth = max(raw[2] for raw in completed)
         return SearchResult(
             best[0],
             best[1],
-            best[2],
+            completed_depth,
             sum(raw[3] for raw in results if raw is not None),
             tuple(best[4]),
             tuple(iterations),

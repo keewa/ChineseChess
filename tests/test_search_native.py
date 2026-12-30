@@ -512,5 +512,45 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
         self.assertIn(result.best_move, position.legal_moves())
         self.assertGreater(result.nodes, 0)
 
+    def test_parallel_mate_reports_shortest_distance(self):
+        position = Position.from_fen(
+            "3aka3/4a4/9/1N7/9/9/9/9/9/3K5 w - - 0 1"
+        )
+
+        for policy in (MATE_POLICY_FIRST, MATE_POLICY_SHORTEST):
+            for threads in (1, 2, 4):
+                for share_transposition in (False, True):
+                    if threads == 1 and share_transposition:
+                        continue
+                    with self.subTest(
+                        policy=policy,
+                        threads=threads,
+                        share_transposition=share_transposition,
+                    ):
+                        iterations = []
+                        searcher = Searcher(
+                            backend="native",
+                            threads=threads,
+                            share_transposition=share_transposition,
+                            transposition_size_log=20,
+                        )
+                        result = searcher.search(
+                            position,
+                            8,
+                            mate_policy=policy,
+                            on_iteration=iterations.append,
+                        )
+
+                        self.assertEqual(result.mate_plies, 1)
+                        self.assertEqual(iterations[-1].mate_plies, 1)
+                        self.assertEqual(
+                            iterations[-1].score,
+                            result.score,
+                        )
+                        self.assertEqual(
+                            iterations[-1].depth,
+                            result.depth,
+                        )
+
 if __name__ == "__main__":
     unittest.main()
