@@ -4,6 +4,9 @@ cdef void initialize_board(Board* board, object position):
     cdef int square_index
     cdef uint64_t mask
     cdef object piece_value
+    cdef int32_t eval_linear = 0
+    cdef int32_t phase_pieces = 0
+    cdef int32_t cannon_balance = 0
     for piece in range(PIECE_TYPE_COUNT):
         piece_value = position.pieces[piece]
         board.pieces[piece][0] = <uint64_t>(piece_value & 0xFFFFFFFFFFFFFFFF)
@@ -21,7 +24,21 @@ cdef void initialize_board(Board* board, object position):
                 square_index = cc_ctz64(mask) + word * 64
                 if square_index < SQUARE_COUNT:
                     board.square_piece[square_index] = piece
+                    eval_linear += PIECE_SQUARE[square_index][piece]
+                    if (
+                        piece % PIECES_PER_SIDE == ROOK
+                        or piece % PIECES_PER_SIDE == HORSE
+                        or piece % PIECES_PER_SIDE == CANNON
+                    ):
+                        phase_pieces += 1
+                    if piece == CANNON:
+                        cannon_balance += 1
+                    elif piece == PIECES_PER_SIDE + CANNON:
+                        cannon_balance -= 1
                 mask &= mask - 1
+    board.eval_linear = eval_linear
+    board.phase_pieces = phase_pieces
+    board.cannon_balance = cannon_balance
     board.side = <int8_t>position.side
     board.halfmove_clock = <int32_t>position.halfmove_clock
     board.fullmove_number = <int32_t>position.fullmove_number
@@ -493,6 +510,23 @@ cdef inline void make_move(Board* board, int32_t move, Undo* undo) noexcept nogi
     if board.side == BLACK:
         board.fullmove_number += 1
     board.side ^= 1
+    if board.nnue == NULL:
+        board.eval_linear += (
+            PIECE_SQUARE[to_square][piece]
+            - PIECE_SQUARE[from_square][piece]
+        )
+        if captured >= 0:
+            board.eval_linear -= PIECE_SQUARE[to_square][captured]
+            if (
+                captured % PIECES_PER_SIDE == ROOK
+                or captured % PIECES_PER_SIDE == HORSE
+                or captured % PIECES_PER_SIDE == CANNON
+            ):
+                board.phase_pieces -= 1
+            if captured == CANNON:
+                board.cannon_balance -= 1
+            elif captured == PIECES_PER_SIDE + CANNON:
+                board.cannon_balance += 1
     if board.nnue != NULL and flip:
         nnue_refresh(board.nnue, board)
         if orientation_changed:
@@ -528,6 +562,23 @@ cdef inline void unmake_move(Board* board, Undo* undo) noexcept nogil:
     board.halfmove_clock = undo.halfmove_clock
     board.fullmove_number = undo.fullmove_number
     board.hash = undo.hash
+    if board.nnue == NULL:
+        board.eval_linear -= (
+            PIECE_SQUARE[to_square][piece]
+            - PIECE_SQUARE[from_square][piece]
+        )
+        if captured >= 0:
+            board.eval_linear += PIECE_SQUARE[to_square][captured]
+            if (
+                captured % PIECES_PER_SIDE == ROOK
+                or captured % PIECES_PER_SIDE == HORSE
+                or captured % PIECES_PER_SIDE == CANNON
+            ):
+                board.phase_pieces += 1
+            if captured == CANNON:
+                board.cannon_balance += 1
+            elif captured == PIECES_PER_SIDE + CANNON:
+                board.cannon_balance -= 1
     if board.nnue != NULL and undo.nnue_flip:
         nnue_refresh(board.nnue, board)
         board.nnue.refreshes += 1
@@ -600,15 +651,8 @@ cdef inline int _rook_open_directions(Board* board, int color) noexcept nogil:
 
 
 cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
-    cdef int piece
-    cdef int word
-    cdef int square_index
-    cdef int piece_count
-    cdef int phase_pieces = 0
-    cdef int cannon_balance = 0
-    cdef int reduction
-    cdef uint64_t mask
-    cdef int32_t total = 0
+    cdef int32_t reduction
+    cdef int32_t total
     cdef float score
     cdef double rounded
     if board.nnue != NULL:
@@ -619,26 +663,7 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
         if rounded < -NNUE_SCORE_LIMIT:
             return -NNUE_SCORE_LIMIT
         return <int32_t>rounded
-    for piece in range(PIECE_TYPE_COUNT):
-        piece_count = 0
-        for word in range(2):
-            mask = board.pieces[piece][word]
-            while mask:
-                square_index = cc_ctz64(mask) + word * 64
-                if square_index < SQUARE_COUNT:
-                    total += PIECE_SQUARE[square_index][piece]
-                    piece_count += 1
-                mask &= mask - 1
-        if (
-            piece % PIECES_PER_SIDE == ROOK
-            or piece % PIECES_PER_SIDE == HORSE
-            or piece % PIECES_PER_SIDE == CANNON
-        ):
-            phase_pieces += piece_count
-        if piece == CANNON:
-            cannon_balance += piece_count
-        elif piece == PIECES_PER_SIDE + CANNON:
-            cannon_balance -= piece_count
+    total = board.eval_linear
     total += 10 * (
         _unblocked_horse_legs(board, RED)
         - _unblocked_horse_legs(board, BLACK)
@@ -647,9 +672,9 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
         _rook_open_directions(board, RED)
         - _rook_open_directions(board, BLACK)
     )
-    if cannon_balance:
-        reduction = (50 * (12 - phase_pieces) + 6) // 12
-        total -= reduction * cannon_balance
+    if board.cannon_balance:
+        reduction = (50 * (12 - board.phase_pieces) + 6) // 12
+        total -= reduction * board.cannon_balance
     if board.side == RED:
         return total
     return -total

@@ -507,6 +507,9 @@ ctypedef struct Board:
     int32_t fullmove_number
     int8_t side
     NNUEState* nnue
+    int32_t eval_linear
+    int32_t phase_pieces
+    int32_t cannon_balance
 
 
 ctypedef struct Undo:
