@@ -147,6 +147,24 @@ class EndgameSuiteTests(unittest.TestCase):
                         position.pieces[attacker_base + PAWN].bit_count(),
                         expected_pawns[0],
                     )
+                    if "single_pawn_with_advisor" in case.name:
+                        self.assertEqual(
+                            position.pieces[attacker_base + ADVISOR].bit_count(),
+                            1,
+                        )
+                        self.assertEqual(
+                            position.pieces[attacker_base + ELEPHANT].bit_count(),
+                            0,
+                        )
+                    elif "single_pawn_with_elephant" in case.name:
+                        self.assertEqual(
+                            position.pieces[attacker_base + ADVISOR].bit_count(),
+                            0,
+                        )
+                        self.assertEqual(
+                            position.pieces[attacker_base + ELEPHANT].bit_count(),
+                            1,
+                        )
 
     def test_high_pawn_cases_use_palace_top_rank(self):
         for case in ENDGAME_CASES:
@@ -177,6 +195,11 @@ class EndgameSuiteTests(unittest.TestCase):
                     self.assertEqual(case.expected, "draw")
                 elif "single_pawn_vs_two_advisors" in case.name:
                     self.assertEqual(case.expected, "draw")
+                elif "single_pawn_with_" in case.name:
+                    self.assertEqual(
+                        case.expected,
+                        attacker_name if "tactical_win" in case.name else "draw",
+                    )
                 elif "tactical_win" in case.name:
                     self.assertEqual(case.expected, attacker_name)
                 else:
