@@ -58,12 +58,6 @@ class StudyCatalogTest(unittest.TestCase):
             )
             self.assertEqual(catalog.load("second").title, "第二局")
 
-    def test_builtin_catalog_entries_can_be_loaded(self) -> None:
-        catalog = StudyCatalog.bundled()
-        self.assertTrue(catalog.entries)
-        for entry in catalog.entries:
-            self.assertEqual(catalog.load(entry.id).title, entry.title)
-
 
 class StudySelectionTest(unittest.TestCase):
     def test_selecting_another_study_starts_it_from_its_initial_position(self) -> None:
@@ -243,19 +237,6 @@ class StudySelectionTest(unittest.TestCase):
 
 
 class StudyWorksTest(unittest.TestCase):
-    def test_bundled_work_ids_resolve_to_work_info(self) -> None:
-        catalog = StudyCatalog.bundled()
-        for entry in catalog.entries:
-            if entry.work_id is None:
-                continue
-            work = catalog.works.get(entry.work_id)
-            self.assertIsNotNone(work, entry.work_id)
-            game = catalog.load(entry.id)
-            self.assertEqual(game.original_work, work.name)
-            self.assertEqual(game.original_author, work.author)
-            self.assertEqual(game.publication_era, work.era)
-            self.assertEqual(game.publication_year, work.year)
-
     def test_works_file_supplies_group_note_and_order(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

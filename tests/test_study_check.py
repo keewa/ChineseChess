@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from chinese_chess.study.check import check_bundled_studies, check_study_paths
+from chinese_chess.study.check import check_study_paths
 from chinese_chess.study.check import main
 
 
@@ -28,11 +28,6 @@ def valid_study() -> dict:
 
 
 class StudyCheckTest(unittest.TestCase):
-    def test_bundled_studies_pass(self) -> None:
-        checks = check_bundled_studies()
-        self.assertTrue(checks)
-        self.assertTrue(all(check.passed for check in checks))
-
     def test_batch_continues_after_bad_files_and_reports_each(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

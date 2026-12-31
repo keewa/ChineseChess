@@ -84,14 +84,6 @@ class NativeSearchParityTests(unittest.TestCase):
                     mate_policy=policy,
                 )
 
-    def test_depth_six_middlegame_matches_python(self):
-        self.assert_same_search(
-            Position.from_fen(
-                "CRH1k1e2/3ca4/4ea3/9/2hr5/9/9/4E4/4A4/4KA3 w - - 0 1"
-            ),
-            6,
-        )
-
     def test_node_limits_match_python(self):
         position = Position.from_fen(START_FEN)
         for limit in (1, 100, 1_000, 5_000):

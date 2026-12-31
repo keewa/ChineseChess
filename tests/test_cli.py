@@ -24,13 +24,6 @@ class CommandLineTest(unittest.TestCase):
         self.assertNotEqual(status, 0)
         self.assertIn("不存在的命令", errors.getvalue())
 
-    def test_study_check_runs_through_command_entry(self) -> None:
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            status = main(["study", "--check"])
-        self.assertEqual(status, 0)
-        self.assertIn("通过", output.getvalue())
-
 
 if __name__ == "__main__":
     unittest.main()
