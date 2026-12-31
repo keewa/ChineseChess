@@ -33,6 +33,7 @@ PAWN_COUNTS = (
     ("single_high_pawn", 1),
     ("single_low_pawn", 1),
     ("single_bottom_pawn", 1),
+    ("single_pawn", 1),
 )
 
 
@@ -173,6 +174,8 @@ class EndgameSuiteTests(unittest.TestCase):
                 elif "single_high_pawn_vs_single_advisor" in case.name:
                     self.assertEqual(case.expected, "draw")
                 elif "single_bottom_pawn_vs_bare_king" in case.name:
+                    self.assertEqual(case.expected, "draw")
+                elif "single_pawn_vs_two_advisors" in case.name:
                     self.assertEqual(case.expected, "draw")
                 elif "tactical_win" in case.name:
                     self.assertEqual(case.expected, attacker_name)
