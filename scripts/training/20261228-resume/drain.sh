@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -u
 
-BASE="/home/chengpeng/work/project/python/game/ChineseChess"
+BASE="${CHINESE_CHESS_BASE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 EXP="$BASE/local/runs/pipelines/20261228-resume"
-PY="/home/chengpeng/work/project/python/game/ChineseChess-20261218-archive/.venv/bin/python"
+PY="${CHINESE_CHESS_PYTHON:-python3}"
 JOB="$BASE/local/runs/training/20261230-d4-c22-teacher-full-s202612302"
 LOG="$EXP/drain.log"
 

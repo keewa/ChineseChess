@@ -11,14 +11,15 @@ from pathlib import Path
 from typing import Optional
 
 
-BASE = Path("/home/chengpeng/work/project/python/game/ChineseChess")
+BASE = Path(
+    os.environ.get("CHINESE_CHESS_BASE")
+    or Path(__file__).resolve().parents[3]
+)
 sys.path.insert(0, str(BASE))
 
 from chinese_chess.nnue.model import NNUEModel, save_model
 from chinese_chess.nnue.training import load_checkpoint
-PYTHON = str(
-    BASE.parent / "ChineseChess-20261218-archive/.venv/bin/python"
-)
+PYTHON = os.environ.get("CHINESE_CHESS_PYTHON") or sys.executable
 EXP = BASE / "local/runs/pipelines/20261228-resume"
 LOGS = EXP / "logs"
 PIDS = EXP / "pids"
