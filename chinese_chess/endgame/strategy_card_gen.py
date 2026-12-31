@@ -90,6 +90,33 @@ class FelicityOracle:
         return [self.cache[_text_key(position.fen())] for position in positions]
 
 
+class ProofSearchOracle:
+    """Use explicit forced mates from a deeper native search as a proof source."""
+
+    def __init__(self, depth: int) -> None:
+        self.depth = depth
+        self.cache: Dict[Tuple[str, int], Probe] = {}
+
+    def probes(self, positions: Sequence[Position]) -> List[Probe]:
+        from chinese_chess.search import search
+
+        for position in positions:
+            key = _text_key(position.fen())
+            if key in self.cache:
+                continue
+            result = search(position, self.depth, backend="native")
+            if result.mate_plies is None or result.score <= 0:
+                raise ValueError("search did not prove a win at {}".format(position.fen()))
+            if result.best_move is None:
+                raise ValueError("proved win has no move at {}".format(position.fen()))
+            remaining = max(result.mate_plies - 1, 0)
+            self.cache[key] = Probe(
+                10000 - result.mate_plies,
+                ((result.best_move.coordinate(), -(10000 - remaining)),),
+            )
+        return [self.cache[_text_key(position.fen())] for position in positions]
+
+
 def _key(position: Position) -> CardKey:
     side = 0 if position.side == RED else 1
     return position.fen().split()[0], side
@@ -222,7 +249,10 @@ def _seed(name: str) -> Position:
     return Position.from_fen(case.fen)
 
 
-def build_cards(oracle: FelicityOracle) -> Dict[CardKey, CardMove]:
+def build_cards(
+    oracle: FelicityOracle,
+    proof_oracle: ProofSearchOracle,
+) -> Dict[CardKey, CardMove]:
     result: Dict[CardKey, CardMove] = {}
     strategies = []
     for name in (
@@ -234,6 +264,11 @@ def build_cards(oracle: FelicityOracle) -> Dict[CardKey, CardMove]:
         "two_pawns_tactical_win_vs_advisor_elephant",
         "two_pawns_tactical_win_vs_two_advisors_elephant",
         "two_pawns_tactical_win_vs_advisor_two_elephants",
+        "two_pawns_with_advisor_tactical_win_vs_missing_elephant",
+        "two_pawns_with_advisor_tactical_win_vs_missing_advisor",
+        "two_pawns_with_elephant_tactical_win_vs_missing_advisor",
+        "two_pawns_with_advisor_elephant_tactical_win_vs_full_defense",
+        "two_pawns_with_advisor_elephant_tactical_win_vs_missing_advisor",
     ):
         try:
             strategies.append(
@@ -254,6 +289,17 @@ def build_cards(oracle: FelicityOracle) -> Dict[CardKey, CardMove]:
                 )
             except ValueError as exc:
                 raise ValueError("{}: {}".format(name, exc)) from exc
+    try:
+        strategies.append(
+            _strategy(
+                proof_oracle,
+                _seed("two_high_pawns_tactical_win_vs_single_cannon_advisor_elephant"),
+                RED,
+                allow_draw=False,
+            )
+        )
+    except ValueError as exc:
+        raise ValueError("search-proven strategy: {}".format(exc)) from exc
     for cards in strategies:
         for key, move in cards.items():
             previous = result.get(key)
@@ -278,7 +324,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--output", default=str(CARD_PATH))
     args = parser.parse_args(argv)
     oracle = FelicityOracle(args.felicity, args.oracle_dir)
-    cards = build_cards(oracle)
+    cards = build_cards(oracle, ProofSearchOracle(depth=14))
     data = encode_cards(cards)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

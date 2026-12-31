@@ -32,6 +32,11 @@ DEFENSE_COUNTS = (
     ("single_cannon", 0, 0),
     ("bare_king", 0, 0),
 )
+ATTACKER_SUPPORT_COUNTS = (
+    ("with_advisor_elephant", 1, 1),
+    ("with_advisor", 1, 0),
+    ("with_elephant", 0, 1),
+)
 PAWN_COUNTS = (
     ("three_high_pawns", 3),
     ("two_high_pawns", 2),
@@ -108,15 +113,40 @@ class EndgameSuiteTests(unittest.TestCase):
                 defender = attacker ^ 1
                 attacker_base = attacker * PIECES_PER_SIDE
                 defender_base = defender * PIECES_PER_SIDE
+                support_name = case.name.split("_vs_", 1)[0]
+                support_markers = [
+                    marker
+                    for marker, _, _ in ATTACKER_SUPPORT_COUNTS
+                    if marker in support_name
+                ]
+                if support_markers:
+                    longest_support = max(
+                        len(marker) for marker in support_markers
+                    )
+                    supports = [
+                        (advisors, elephants)
+                        for marker, advisors, elephants in ATTACKER_SUPPORT_COUNTS
+                        if len(marker) == longest_support and marker in support_name
+                    ]
+                    self.assertEqual(len(supports), 1)
+                    self.assertEqual(
+                        position.pieces[attacker_base + ADVISOR].bit_count(),
+                        supports[0][0],
+                    )
+                    self.assertEqual(
+                        position.pieces[attacker_base + ELEPHANT].bit_count(),
+                        supports[0][1],
+                    )
+                defense_name = case.name.split("_vs_", 1)[1]
                 longest = max(
                     len(marker)
                     for marker, _, _ in DEFENSE_COUNTS
-                    if marker in case.name
+                    if marker in defense_name
                 )
                 defense_counts = [
                     (advisors, elephants)
                     for marker, advisors, elephants in DEFENSE_COUNTS
-                    if len(marker) == longest and marker in case.name
+                    if len(marker) == longest and marker in defense_name
                 ]
                 self.assertEqual(len(defense_counts), 1)
                 advisors, elephants = defense_counts[0]

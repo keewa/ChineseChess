@@ -58,6 +58,12 @@ _BASE_CASES = (
     EndgameCase("two_pawns_tactical_win_vs_advisor_elephant", "兵类", "5a3/4k4/b8/6P2/8P/9/9/9/3K5/9 w - - 0 1", "red"),
     EndgameCase("two_pawns_tactical_win_vs_two_advisors_elephant", "兵类", "2b2a3/3ka4/2P6/9/5P3/9/9/9/5K3/9 w - - 0 1", "red"),
     EndgameCase("two_pawns_tactical_win_vs_advisor_two_elephants", "兵类", "2b1k1b2/4a1P2/9/9/8P/9/9/9/4K4/9 w - - 0 1", "red"),
+    EndgameCase("two_pawns_with_advisor_tactical_win_vs_missing_elephant", "兵类", "5a3/4P4/3k1a3/4P4/6b2/9/9/3A5/9/3K5 w - - 0 1", "red"),
+    EndgameCase("two_pawns_with_advisor_tactical_win_vs_missing_advisor", "兵类", "5a3/4k4/b2P5/8P/2b6/9/9/5A3/5K3/9 w - - 0 1", "red"),
+    EndgameCase("two_pawns_with_elephant_tactical_win_vs_missing_advisor", "兵类", "3k1ab2/9/8b/3P5/P8/6B2/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("two_pawns_with_advisor_elephant_tactical_win_vs_full_defense", "兵类", "3k1ab2/8P/3a4b/3P5/9/2B6/9/3K5/9/5A3 w - - 0 1", "red"),
+    EndgameCase("two_pawns_with_advisor_elephant_tactical_win_vs_missing_advisor", "兵类", "3k5/9/b3ba3/3P5/8P/9/9/8B/3K5/3A5 w - - 0 1", "red"),
+    EndgameCase("two_high_pawns_tactical_win_vs_single_cannon_advisor_elephant", "兵类", "3ak4/4c4/b3PP3/9/9/9/9/9/9/4K4 w - - 0 1", "red"),
 )
 
 _PIECE_SWAP = str.maketrans(
