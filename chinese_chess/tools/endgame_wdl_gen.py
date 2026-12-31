@@ -1,20 +1,17 @@
 from __future__ import annotations
 
 import argparse
-import struct
 import zlib
 from collections import Counter, deque
-from itertools import combinations
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from chinese_chess.core import layout as L
 from chinese_chess.core.position import Position
 from chinese_chess.endgame.tablebase import (
-    ADVISOR_PAIRS,
     ADVISOR_SQUARES,
+    ADVISOR_STATES,
     BLACK_KING_SQUARES,
-    DRAW,
     PAYLOAD_BYTES,
     PAWN_SQUARES,
     RED_KING_SQUARES,
@@ -22,12 +19,7 @@ from chinese_chess.endgame.tablebase import (
     TABLE_HEADER,
     TABLE_MAGIC,
     TABLE_PATH,
-    TWO_ADVISOR_PAYLOAD_BYTES,
-    TWO_ADVISOR_STATE_COUNT,
-    TWO_ADVISOR_TABLE_PATH,
-    ATTACKER_WIN,
     encode_state,
-    encode_two_advisor_state,
 )
 
 State = Tuple[int, int, Tuple[int, ...], Optional[int], int]
@@ -93,12 +85,10 @@ def _state_legal(
 ) -> bool:
     if rk == bk:
         return False
-    if len(set(advisors)) != len(advisors):
-        return False
     occupied = (rk, bk, *advisors)
-    if bp is not None and bp in occupied:
-        return False
     if len(set(occupied)) != len(occupied):
+        return False
+    if bp is not None and bp in occupied:
         return False
     if _kings_face(rk, bk, advisors, bp):
         return False
@@ -134,7 +124,7 @@ def _moves(state: State) -> List[State]:
                 if target in (bk, rk, bp):
                     continue
                 if target in advisors:
-                    rest = tuple(square for square in advisors if square != target)
+                    rest = tuple(sorted(square for square in advisors if square != target))
                     if _kings_face(rk, bk, rest, target):
                         continue
                     out.append((rk, bk, rest, target, 1))
@@ -165,8 +155,7 @@ def _moves(state: State) -> List[State]:
             for target in _ADVISOR_MOVES[adv]:
                 if target in advisors or target == bk:
                     continue
-                rest = tuple(square for square in advisors if square != adv) + (target,)
-                rest = tuple(sorted(rest))
+                rest = tuple(sorted([square for square in advisors if square != adv] + [target]))
                 eaten_pawn = None if target == bp else bp
                 if _pawn_attacks(eaten_pawn, bk):
                     continue
@@ -176,14 +165,9 @@ def _moves(state: State) -> List[State]:
     return list(dict.fromkeys(out))
 
 
-def build_states(max_advisors: int) -> List[State]:
+def build_states() -> List[State]:
     states: List[State] = []
-    advisor_sets = [
-        tuple(sorted(combination))
-        for count in range(max_advisors + 1)
-        for combination in combinations(ADVISOR_SQUARES, count)
-    ]
-    for advisors in advisor_sets:
+    for advisors in ADVISOR_STATES:
         for rk in RED_KING_SQUARES:
             for bk in BLACK_KING_SQUARES:
                 for bp in (None,) + PAWN_SQUARES:
@@ -193,12 +177,12 @@ def build_states(max_advisors: int) -> List[State]:
     return states
 
 
-def solve(max_advisors: int) -> Tuple[List[State], List[Optional[int]]]:
+def solve() -> Tuple[List[State], List[Optional[int]]]:
     """Return legal states and their WDL value from the attacker's view.
 
     Values are 1 for an attacker win, 0 for a draw and -1 for a defender win.
     """
-    states = build_states(max_advisors)
+    states = build_states()
     index = {state: i for i, state in enumerate(states)}
     successors: List[List[int]] = []
     predecessors: List[List[int]] = [[] for _ in states]
@@ -235,42 +219,18 @@ def solve(max_advisors: int) -> Tuple[List[State], List[Optional[int]]]:
     return states, values
 
 
-def _pack(
-    states: Sequence[State],
-    values: Sequence[Optional[int]],
-    table: str,
-) -> bytes:
-    if table == "single_advisor":
-        size = PAYLOAD_BYTES
-        encode = lambda state: encode_state(
-            state[0], state[1], state[2][0] if state[2] else None, state[3], state[4]
-        )
-        include = lambda state: True
-        count = STATE_COUNT
-    elif table == "two_advisors":
-        size = TWO_ADVISOR_PAYLOAD_BYTES
-        encode = lambda state: encode_two_advisor_state(
-            state[0], state[1], state[2], state[3], state[4]
-        )
-        include = lambda state: len(state[2]) == 2
-        count = TWO_ADVISOR_STATE_COUNT
-    else:
-        raise ValueError("unknown table: " + table)
-    packed = bytearray(size)
+def build_table() -> bytes:
+    states, values = solve()
+    packed = bytearray(PAYLOAD_BYTES)
     for state, value in zip(states, values):
-        if value != 1 or not include(state):
+        if value != 1:
             continue
-        index = encode(state)
+        index = encode_state(state[0], state[1], state[2], state[3], state[4])
         assert index is not None
-        packed[index >> 2] |= 1 << ((index & 3) * 2)
+        packed[index >> 3] |= 1 << (index & 7)
     payload = bytes(packed)
     checksum = zlib.crc32(payload) & 0xFFFFFFFF
-    return TABLE_HEADER.pack(TABLE_MAGIC, count, checksum) + payload
-
-
-def build_table(table: str = "single_advisor") -> bytes:
-    states, values = solve(1 if table == "single_advisor" else 2)
-    return _pack(states, values, table)
+    return TABLE_HEADER.pack(TABLE_MAGIC, STATE_COUNT, checksum) + payload
 
 
 def _state_fen(state: State) -> str:
@@ -319,17 +279,17 @@ def _position_state(position: Position) -> State:
 
     rk = first(position.pieces[L.RED * L.PIECES_PER_SIDE + L.KING])
     bk = first(position.pieces[L.BLACK * L.PIECES_PER_SIDE + L.KING])
-    advisors = tuple(squares(position.pieces[L.BLACK * L.PIECES_PER_SIDE + L.ADVISOR]))
+    advisors = tuple(sorted(squares(position.pieces[L.BLACK * L.PIECES_PER_SIDE + L.ADVISOR])))
     pawns = squares(position.pieces[L.RED * L.PIECES_PER_SIDE + L.PAWN])
     bp = pawns[0] if pawns else None
     side = 0 if position.side == L.RED else 1
     return (rk, bk, advisors, bp, side)
 
 
-def verify_move_graph(max_advisors: int) -> int:
+def verify_move_graph() -> int:
     """Compare every generated state's moves against the project's legal moves."""
     mismatches = 0
-    for state in build_states(max_advisors):
+    for state in build_states():
         position = Position.from_fen(_state_fen(state))
         expected = set()
         for move in position.legal_moves():
@@ -340,20 +300,22 @@ def verify_move_graph(max_advisors: int) -> int:
         if expected != actual:
             mismatches += 1
             if mismatches <= 5:
-                print("mismatch", _state_fen(state), "expected", expected - actual, "actual", actual - expected)
+                print(
+                    "mismatch",
+                    _state_fen(state),
+                    "expected",
+                    expected - actual,
+                    "actual",
+                    actual - expected,
+                )
     return mismatches
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Generate the single pawn vs 1 or 2 advisors WDL tables"
+        description="Generate the single pawn vs 0~2 advisors WDL table"
     )
-    parser.add_argument(
-        "--table",
-        choices=("single_advisor", "two_advisors", "all"),
-        default="all",
-    )
-    parser.add_argument("--output", default=None)
+    parser.add_argument("--output", default=str(TABLE_PATH))
     parser.add_argument(
         "--summary",
         action="store_true",
@@ -365,29 +327,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="compare the generated move graph with Position.legal_moves()",
     )
     args = parser.parse_args(argv)
-    tables = ("single_advisor", "two_advisors") if args.table == "all" else (args.table,)
-    paths = {"single_advisor": TABLE_PATH, "two_advisors": TWO_ADVISOR_TABLE_PATH}
     if args.verify:
-        for max_advisors in (1, 2):
-            mismatches = verify_move_graph(max_advisors)
-            print("move graph max_advisors", max_advisors, "mismatches", mismatches)
-            if mismatches:
-                return 1
-    for table in tables:
-        states, values = solve(1 if table == "single_advisor" else 2)
-        data = _pack(states, values, table)
-        output = Path(args.output) if args.output else paths[table]
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(data)
-        if args.summary:
-            counts = Counter()
-            for state, value in zip(states, values):
-                if len(state[2]) == (1 if table == "single_advisor" else 2) and state[3] is not None:
-                    label = "draw" if value is None else ("win" if value > 0 else "loss")
-                    counts[(state[4], label)] += 1
-            print("table", table)
-            print("class states", counts)
-            print("bytes", len(data), "->", output)
+        mismatches = verify_move_graph()
+        print("move graph mismatches", mismatches)
+        if mismatches:
+            return 1
+    states, values = solve()
+    data = build_table()
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(data)
+    if args.summary:
+        counts = Counter()
+        for state, value in zip(states, values):
+            label = "draw" if value is None else ("win" if value > 0 else "loss")
+            counts[(len(state[2]), state[3] is not None, state[4], label)] += 1
+        print("states", len(states))
+        print("class states", counts)
+        print("bytes", len(data), "->", output)
     return 0
 
 

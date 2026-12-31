@@ -15,15 +15,23 @@ WIN_MIRROR_FEN = "3k5/9/9/9/9/9/9/3p1K3/9/5A3 b - - 0 1"
 DEFENSE_NODE_FEN = "9/9/5k3/9/9/9/9/4p4/4A4/4K4 w - - 15 9"
 TWO_ADVISOR_DRAW_FEN = "4ka3/4a4/9/4P4/9/9/9/9/9/4K4 w - - 0 1"
 TWO_ADVISOR_WIN_FEN = "3k5/9/3a1a3/4P4/9/9/9/9/9/3K5 w - - 0 1"
+BARE_KING_WIN_FEN = "9/5P3/4k4/9/9/9/9/3K5/9/9 w - - 0 1"
+BARE_KING_DRAW_FEN = "4P4/3k5/9/9/9/9/9/9/4K4/9 w - - 0 1"
 
 
 class EndgameTablebaseTests(unittest.TestCase):
     def test_table_file_matches_generator(self):
         self.assertEqual(tablebase.TABLE_PATH.read_bytes(), build_table())
-        self.assertEqual(
-            tablebase.TWO_ADVISOR_TABLE_PATH.read_bytes(),
-            build_table("two_advisors"),
-        )
+
+    def test_probe_covers_bare_king_states_in_both_colors(self):
+        for fen, expected in (
+            (BARE_KING_WIN_FEN, tablebase.ATTACKER_WIN),
+            (mirror_fen(BARE_KING_WIN_FEN), tablebase.ATTACKER_WIN),
+            (BARE_KING_DRAW_FEN, tablebase.DRAW),
+            (mirror_fen(BARE_KING_DRAW_FEN), tablebase.DRAW),
+        ):
+            with self.subTest(fen=fen):
+                self.assertEqual(tablebase.probe(Position.from_fen(fen)), expected)
 
     def test_probe_known_draw_and_win_positions(self):
         self.assertEqual(
