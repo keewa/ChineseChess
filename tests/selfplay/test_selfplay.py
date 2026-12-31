@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from chinese_chess.core.layout import RED
+from chinese_chess.paths import REAL_OPENINGS_DIR
 from chinese_chess.openings.game_file import (
     load_openings,
     load_single_opening,
@@ -48,7 +49,7 @@ from chinese_chess.training.selfplay import (
     summarize_report_data,
 )
 from chinese_chess.search import SearchResult, search
-from rule_cases import RULE_CASES
+from tests.rule_cases import RULE_CASES
 
 
 def fake_cycle_search(
@@ -241,10 +242,7 @@ class SelfPlayTests(unittest.TestCase):
 
     def test_real_wxf_opening_set_is_traceable_and_unique(self):
         path = (
-            Path(__file__).resolve().parent.parent
-            / "data"
-            / "openings"
-            / "wxf_real"
+            REAL_OPENINGS_DIR
         )
         openings = load_openings(path)
         final_positions = {
@@ -275,10 +273,7 @@ class SelfPlayTests(unittest.TestCase):
 
     def test_real_and_synthetic_openings_can_be_combined(self):
         path = (
-            Path(__file__).resolve().parent.parent
-            / "data"
-            / "openings"
-            / "wxf_real"
+            REAL_OPENINGS_DIR
         )
 
         openings = select_openings(path, 5, 17)
@@ -308,13 +303,7 @@ class SelfPlayTests(unittest.TestCase):
         )
 
     def test_single_opening_loader_rejects_multi_game_files(self):
-        path = (
-            Path(__file__).resolve().parent.parent
-            / "data"
-            / "openings"
-            / "wxf_real"
-            / "中炮对屏风马_01.json"
-        )
+        path = REAL_OPENINGS_DIR / "中炮对屏风马_01.json"
         opening = load_single_opening(path)
         self.assertEqual(opening.name, "中炮对屏风马_01")
 

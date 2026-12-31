@@ -5,7 +5,7 @@ from chinese_chess.core.position import Position, START_FEN
 from chinese_chess.core.rules import NATURAL_LIMIT_PLIES, RuleHistory
 from chinese_chess.search import MATE_SCORE, search
 from chinese_chess.search.python_backend import _Search
-from rule_cases import RULE_CASES
+from tests.rule_cases import RULE_CASES
 
 
 def case_by_name(name):

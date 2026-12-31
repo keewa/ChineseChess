@@ -1,7 +1,7 @@
 import unittest
 
 from chinese_chess.core.rules import RuleHistory, judge_simplified_rules
-from rule_cases import RULE_CASES
+from tests.rule_cases import RULE_CASES
 
 
 class RuleCaseContractTests(unittest.TestCase):

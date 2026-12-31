@@ -14,7 +14,7 @@ from chinese_chess.core.rules import (
     judge_simplified_rules,
 )
 from chinese_chess.match.session import MatchSession
-from rule_cases import RULE_CASES
+from tests.rule_cases import RULE_CASES
 
 
 def record_moves(history, position, coordinates):

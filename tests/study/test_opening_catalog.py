@@ -12,13 +12,11 @@ from chinese_chess.openings.catalog import (
     select_wxf_catalog,
 )
 from chinese_chess.openings.game_file import load_openings
-
-
-ROOT = Path(__file__).resolve().parent.parent
+from chinese_chess.paths import REAL_OPENINGS_DIR
 
 
 def tracked_opening(name):
-    path = ROOT / "data" / "openings" / "wxf_real" / (name + ".json")
+    path = REAL_OPENINGS_DIR / (name + ".json")
     return json.loads(path.read_text(encoding="utf-8"))["openings"][0]
 
 
@@ -111,7 +109,7 @@ class OpeningCatalogTests(unittest.TestCase):
         self.assertEqual(len(manifest["source_file_sha256"]), 64)
 
     def test_weighted_selection_follows_popularity_with_small_coverage_floor(self):
-        openings = load_openings(ROOT / "data" / "openings" / "wxf_real")
+        openings = load_openings(REAL_OPENINGS_DIR)
         repeated = next(
             opening
             for opening in openings
