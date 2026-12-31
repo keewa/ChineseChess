@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 from typing import Callable, List, Optional, Tuple
 
+from chinese_chess.core import layout as L
 from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator, evaluate_for_side
 from chinese_chess.endgame import tablebase
 from chinese_chess.core.position import Position
@@ -10,6 +11,24 @@ from chinese_chess.core.rules import RuleHistory
 from .native_backend import _load_native_backend, _native_nnue_arguments, _native_supports_mate_policy, _native_unsupported_reason, _resolve_search_backend, _search_native_legacy
 from .python_backend import _search_python
 from .results import *
+
+ENDGAME_EXTENSION_MAX_PIECES = 6
+ENDGAME_EXTENSION_DEPTH = 4
+
+
+def _endgame_depth_bonus(position: Position) -> int:
+    if tablebase.probe(position) is not None:
+        return 0
+    total = sum(mask.bit_count() for mask in position.pieces)
+    if total > ENDGAME_EXTENSION_MAX_PIECES:
+        return 0
+    for color in (L.RED, L.BLACK):
+        base = color * L.PIECES_PER_SIDE
+        for piece_type in (L.ROOK, L.HORSE, L.CANNON):
+            if position.pieces[base + piece_type]:
+                return 0
+    return ENDGAME_EXTENSION_DEPTH
+
 
 def _evaluator_identity(evaluator: Evaluator) -> Tuple[type, str]:
     return (type(evaluator), evaluator.identifier)
@@ -334,7 +353,7 @@ class Searcher:
             if self._native_backend is not None:
                 return self._search_parallel(
                     position,
-                    max_depth,
+                    max_depth + _endgame_depth_bonus(position),
                     rule_history,
                     mate_policy,
                     active_size_log,
@@ -387,6 +406,8 @@ def _search_impl(
         raise ValueError("node limit must be at least 1")
     if mate_policy not in MATE_POLICIES:
         raise ValueError("unknown mate policy: {}".format(mate_policy))
+    if threads == 1:
+        max_depth += _endgame_depth_bonus(position)
     if threads != 1:
         if transposition_table is not None:
             raise ValueError(
