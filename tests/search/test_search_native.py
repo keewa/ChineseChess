@@ -480,7 +480,6 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
         searcher = Searcher(
             backend="native",
             threads=3,
-            share_transposition=True,
             transposition_size_log=20,
             active_transposition_size_log=18,
         )
@@ -490,19 +489,74 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
         self.assertIn(result.best_move, position.legal_moves())
         self.assertGreater(result.nodes, 0)
 
-    def test_parallel_shared_search_needs_no_extra_peer_switch(self):
+    def test_parallel_final_result_matches_main_publication(self):
+        position = Position.from_fen(
+            "rnbakab1r/9/1c4nc1/p3p1p1p/2p6/9/"
+            "P1P1P1P1P/3CC4/9/RNBAKABNR b - - 3 3"
+        )
+        iterations = []
+        searcher = Searcher(
+            backend="native",
+            threads=2,
+            transposition_size_log=18,
+        )
+        result = searcher.search(
+            position,
+            5,
+            mate_policy="first",
+            on_iteration=iterations.append,
+        )
+
+        last = iterations[-1]
+        self.assertEqual(
+            result.best_move,
+            result.principal_variation[0],
+        )
+        self.assertEqual(
+            result.best_move,
+            last.principal_variation[0],
+        )
+        self.assertEqual(result.depth, last.depth)
+        self.assertEqual(result.score, last.score)
+        self.assertEqual(
+            result.principal_variation,
+            last.principal_variation,
+        )
+        self.assertEqual(
+            [info.depth for info in iterations],
+            list(range(1, result.depth + 1)),
+        )
+
+    def test_shared_search_reuses_table_when_threads_change(self):
         position = Position.from_fen(START_FEN)
         searcher = Searcher(
             backend="native",
-            threads=3,
-            share_transposition=True,
+            threads=1,
             transposition_size_log=18,
         )
-        result = searcher.search(position, 3)
 
-        self.assertEqual(result.depth, 3)
-        self.assertIn(result.best_move, position.legal_moves())
-        self.assertGreater(result.nodes, 0)
+        for expected_generation in (1, 2):
+            iterations = []
+            if expected_generation == 2:
+                searcher.set_threads(3)
+            result = searcher.search(
+                position,
+                5,
+                mate_policy="first",
+                on_iteration=iterations.append,
+            )
+
+            self.assertEqual(
+                searcher.transposition_generation,
+                expected_generation,
+            )
+            self.assertEqual(searcher.transposition_size, 1 << 18)
+            self.assertEqual(
+                result.best_move,
+                iterations[-1].principal_variation[0],
+            )
+            self.assertEqual(result.score, iterations[-1].score)
+            self.assertEqual(result.depth, iterations[-1].depth)
 
     def test_parallel_mate_reports_shortest_distance(self):
         position = Position.from_fen(
@@ -511,38 +565,30 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
 
         for policy in (MATE_POLICY_FIRST, MATE_POLICY_SHORTEST):
             for threads in (1, 2, 4):
-                for share_transposition in (False, True):
-                    if threads == 1 and share_transposition:
-                        continue
-                    with self.subTest(
-                        policy=policy,
+                with self.subTest(policy=policy, threads=threads):
+                    iterations = []
+                    searcher = Searcher(
+                        backend="native",
                         threads=threads,
-                        share_transposition=share_transposition,
-                    ):
-                        iterations = []
-                        searcher = Searcher(
-                            backend="native",
-                            threads=threads,
-                            share_transposition=share_transposition,
-                            transposition_size_log=20,
-                        )
-                        result = searcher.search(
-                            position,
-                            8,
-                            mate_policy=policy,
-                            on_iteration=iterations.append,
-                        )
+                        transposition_size_log=20,
+                    )
+                    result = searcher.search(
+                        position,
+                        8,
+                        mate_policy=policy,
+                        on_iteration=iterations.append,
+                    )
 
-                        self.assertEqual(result.mate_plies, 1)
-                        self.assertEqual(iterations[-1].mate_plies, 1)
-                        self.assertEqual(
-                            iterations[-1].score,
-                            result.score,
-                        )
-                        self.assertEqual(
-                            iterations[-1].depth,
-                            result.depth,
-                        )
+                    self.assertEqual(result.mate_plies, 1)
+                    self.assertEqual(iterations[-1].mate_plies, 1)
+                    self.assertEqual(
+                        iterations[-1].score,
+                        result.score,
+                    )
+                    self.assertEqual(
+                        iterations[-1].depth,
+                        result.depth,
+                    )
 
     def test_parallel_rule_win_matches_single_thread(self):
         position = Position.from_fen(
@@ -570,19 +616,11 @@ class NativeNNUEAlignmentTests(unittest.TestCase):
             history.record_move(position, move, captured)
 
         results = []
-        for threads, share_transposition in (
-            (1, False),
-            (2, False),
-            (2, True),
-        ):
-            with self.subTest(
-                threads=threads,
-                share_transposition=share_transposition,
-            ):
+        for threads in (1, 2):
+            with self.subTest(threads=threads):
                 searcher = Searcher(
                     backend="native",
                     threads=threads,
-                    share_transposition=share_transposition,
                     transposition_size_log=20,
                     natural_limit_enabled=False,
                 )

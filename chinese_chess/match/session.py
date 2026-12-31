@@ -125,7 +125,6 @@ class MatchSession:
             if engine is not None
             else EngineClient(
                 threads=DEFAULT_SEARCH_THREADS,
-                share_transposition=True,
             )
         )
         self.engines: Dict[int, object] = {BLACK: self.engine}
@@ -185,7 +184,6 @@ class MatchSession:
         engine = EngineClient(
             nnue_model=model,
             threads=self.search_threads[side],
-            share_transposition=True,
         )
         self.engines[side] = engine
         self._applied_evaluator[side] = mode

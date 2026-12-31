@@ -27,29 +27,6 @@ cdef extern from *:
     static inline int cc_popcount64(uint64_t value) {
         return (int)__popcnt64(value);
     }
-    static inline int64_t cc_bound_load(volatile int64_t* value) {
-        return (int64_t)_InterlockedCompareExchange64(
-            (volatile LONG64*)value, 0, 0
-        );
-    }
-    static inline int cc_bound_raise(
-        volatile int64_t* value,
-        int64_t candidate
-    ) {
-        LONG64 current = _InterlockedCompareExchange64(
-            (volatile LONG64*)value, 0, 0
-        );
-        while (candidate > current) {
-            LONG64 previous = _InterlockedCompareExchange64(
-                (volatile LONG64*)value, candidate, current
-            );
-            if (previous == current) {
-                return 1;
-            }
-            current = previous;
-        }
-        return 0;
-    }
     static inline uint64_t cc_tt_load_u64(const volatile uint64_t* value) {
         return *value;
     }
@@ -119,6 +96,28 @@ cdef extern from *:
         *target = value;
         _ReadWriteBarrier();
     }
+    static inline int cc_tt_claim_version(
+        volatile uint64_t* target,
+        uint64_t current
+    ) {
+        return _InterlockedCompareExchange64(
+            (volatile LONG64*)target,
+            (LONG64)(current + 1),
+            (LONG64)current
+        ) == (LONG64)current;
+    }
+    static inline void cc_tt_add_u64(
+        volatile uint64_t* target,
+        uint64_t value
+    ) {
+        _InterlockedExchangeAdd64((volatile LONG64*)target, value);
+    }
+    static inline int cc_stop_load(const volatile int32_t* value) {
+        return _InterlockedCompareExchange((volatile LONG*)value, 0, 0);
+    }
+    static inline void cc_stop_request(volatile int32_t* value) {
+        _InterlockedExchange((volatile LONG*)value, 1);
+    }
     #else
     static inline int cc_ctz64(uint64_t value) {
         return __builtin_ctzll(value);
@@ -128,28 +127,6 @@ cdef extern from *:
     }
     static inline int cc_popcount64(uint64_t value) {
         return __builtin_popcountll(value);
-    }
-    static inline int64_t cc_bound_load(volatile int64_t* value) {
-        return __atomic_load_n(value, __ATOMIC_RELAXED);
-    }
-    static inline int cc_bound_raise(
-        volatile int64_t* value,
-        int64_t candidate
-    ) {
-        int64_t current = __atomic_load_n(value, __ATOMIC_RELAXED);
-        while (candidate > current) {
-            if (__atomic_compare_exchange_n(
-                value,
-                &current,
-                candidate,
-                0,
-                __ATOMIC_RELAXED,
-                __ATOMIC_RELAXED
-            )) {
-                return 1;
-            }
-        }
-        return 0;
     }
     static inline uint64_t cc_tt_load_u64(const volatile uint64_t* value) {
         return __atomic_load_n(value, __ATOMIC_RELAXED);
@@ -216,16 +193,36 @@ cdef extern from *:
     ) {
         __atomic_store_n(target, value, __ATOMIC_RELEASE);
     }
+    static inline int cc_tt_claim_version(
+        volatile uint64_t* target,
+        uint64_t current
+    ) {
+        return __atomic_compare_exchange_n(
+            target,
+            &current,
+            current + 1,
+            0,
+            __ATOMIC_ACQUIRE,
+            __ATOMIC_RELAXED
+        );
+    }
+    static inline void cc_tt_add_u64(
+        volatile uint64_t* target,
+        uint64_t value
+    ) {
+        __atomic_fetch_add(target, value, __ATOMIC_RELAXED);
+    }
+    static inline int cc_stop_load(const volatile int32_t* value) {
+        return __atomic_load_n(value, __ATOMIC_ACQUIRE);
+    }
+    static inline void cc_stop_request(volatile int32_t* value) {
+        __atomic_store_n(value, 1, __ATOMIC_RELEASE);
+    }
     #endif
     """
     int cc_ctz64(uint64_t value) noexcept nogil
     int cc_msb64(uint64_t value) noexcept nogil
     int cc_popcount64(uint64_t value) noexcept nogil
-    int64_t cc_bound_load(volatile int64_t* value) noexcept nogil
-    int cc_bound_raise(
-        volatile int64_t* value,
-        int64_t candidate,
-    ) noexcept nogil
     uint64_t cc_tt_load_u64(const volatile uint64_t* value) noexcept nogil
     uint32_t cc_tt_load_u32(const volatile uint32_t* value) noexcept nogil
     int32_t cc_tt_load_i32(const volatile int32_t* value) noexcept nogil
@@ -263,6 +260,16 @@ cdef extern from *:
         volatile uint64_t* target,
         uint64_t value,
     ) noexcept nogil
+    int cc_tt_claim_version(
+        volatile uint64_t* target,
+        uint64_t current,
+    ) noexcept nogil
+    void cc_tt_add_u64(
+        volatile uint64_t* target,
+        uint64_t value,
+    ) noexcept nogil
+    int cc_stop_load(const volatile int32_t* value) noexcept nogil
+    void cc_stop_request(volatile int32_t* value) noexcept nogil
 
 
 cdef extern from "Python.h":
@@ -385,7 +392,6 @@ cdef enum:
     BOARD_HEIGHT = 10
     MAX_MOVES = 160
     MAX_PLY = 256
-    MAX_PEER_TABLES = 31
     MAX_HISTORY = 512
     OCC_SIZE = 1024
     OCC_MASK = OCC_SIZE - 1
@@ -582,16 +588,6 @@ ctypedef struct TTRecord:
     uint8_t recapture
 
 
-ctypedef struct TTPrivateRecord:
-    uint64_t key
-    uint32_t move
-    int32_t score
-    uint16_t age
-    int16_t depth
-    uint8_t meta
-    uint8_t recapture
-
-
 ctypedef struct Search:
     Board board
     RuleState rule
@@ -612,27 +608,14 @@ ctypedef struct Search:
     int32_t pv[MAX_PLY][MAX_PLY]
     int16_t pv_len[MAX_PLY]
     TTRecord* tt_entries
-    TTPrivateRecord* tt_private_entries
+    uint64_t* tt_counters
     uint32_t tt_mask
     uint16_t tt_generation
-    bint tt_versioned
-    bint has_peer_table
-    int peer_table_count
-    TTRecord* peer_tt_entries[MAX_PEER_TABLES]
-    uint32_t peer_tt_masks[MAX_PEER_TABLES]
-    int64_t peer_tt_probes
-    int64_t peer_tt_key_matches
-    int64_t peer_tt_valid
-    int64_t peer_tt_moves
-    int64_t peer_tt_cutoffs
-    int64_t peer_tt_races
-    int64_t peer_fallback_valid
-    int64_t peer_fallback_cutoffs
-    int32_t root_moves[MAX_MOVES]
-    int root_move_count
-    int64_t* root_bound
-    int root_bound_depth
-    bint root_improved
+    bint tt_concurrent
+    int64_t tt_write_attempts
+    int64_t tt_write_skips
+    int64_t tt_read_races
+    volatile int32_t* stop_signal
     bint last_tainted
     bint path_repeated
     bint rule_involved

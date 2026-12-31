@@ -16,6 +16,13 @@ cdef inline bint check_stop_nogil(Search* search) noexcept nogil:
     cdef double now
     cdef int truth
 
+    if (
+        search.stop_signal != NULL
+        and (search.nodes & 255) == 0
+        and cc_stop_load(search.stop_signal)
+    ):
+        search.stopped = 1
+        return False
     if search.node_limit >= 0 and search.nodes >= search.node_limit:
         search.stopped = 1
         return False
@@ -341,9 +348,7 @@ cdef int32_t negamax(
     cdef int32_t original_alpha
     cdef bint zero_window
     cdef TTEntry entry
-    cdef TTEntry peer_entry
     cdef bint has_entry
-    cdef bint has_peer_entry
     cdef int32_t tt_move = NO_MOVE
     cdef int32_t score
     cdef int32_t child_score
@@ -356,7 +361,6 @@ cdef int32_t negamax(
     cdef int legal_move_found = 0
     cdef int searched_moves = 0
     cdef int move_index
-    cdef int peer_index
     cdef int gives_check
     cdef int immediate_recapture
     cdef int child_depth
@@ -369,11 +373,6 @@ cdef int32_t negamax(
     cdef bint node_rule_critical
     cdef bint node_tainted
     cdef bint child_tainted
-    cdef int32_t filtered_moves[MAX_MOVES]
-    cdef int filtered_count
-    cdef int allowed_index
-    cdef bint move_allowed
-    cdef int64_t shared_bound
 
     if ply >= MAX_PLY:
         search.overflow = 1
@@ -398,9 +397,7 @@ cdef int32_t negamax(
 
     original_alpha = alpha
     zero_window = beta - alpha == 1
-    has_entry = False
-    if not (ply == 0 and search.root_move_count > 0):
-        has_entry = tt_probe(search, search.board.hash, &entry)
+    has_entry = tt_probe(search, search.board.hash, &entry)
     if has_entry:
         tt_move = (
             <int32_t>entry.best_move
@@ -427,78 +424,10 @@ cdef int32_t negamax(
                 search.last_tainted = 0
                 return score
 
-    has_peer_entry = False
-    if (
-        search.has_peer_table
-        and (not has_entry or entry.depth < depth)
-        and not (ply == 0 and search.root_move_count > 0)
-    ):
-        for peer_index in range(search.peer_table_count):
-            if tt_probe_peer(
-                search,
-                peer_index,
-                search.board.hash,
-                &peer_entry,
-            ):
-                has_peer_entry = True
-                if peer_index > 0:
-                    search.peer_fallback_valid += 1
-                break
-    if has_peer_entry:
-        if (
-            not node_tainted
-            and not (search.rule_involved and search.path_repeated)
-            and not peer_entry.rule_dependent
-            and zero_window
-            and peer_entry.depth >= depth
-            and peer_entry.extensions_left == extensions_left
-            and peer_entry.recapture_square == recapture_square
-        ):
-            score = score_from_table(peer_entry.score, ply)
-            if peer_entry.bound == TT_EXACT:
-                search.peer_tt_cutoffs += 1
-                if peer_index > 0:
-                    search.peer_fallback_cutoffs += 1
-                search.last_tainted = 0
-                return score
-            if peer_entry.bound == TT_LOWER and score >= beta:
-                search.peer_tt_cutoffs += 1
-                if peer_index > 0:
-                    search.peer_fallback_cutoffs += 1
-                search.last_tainted = 0
-                return score
-            if peer_entry.bound == TT_UPPER and score <= alpha:
-                search.peer_tt_cutoffs += 1
-                if peer_index > 0:
-                    search.peer_fallback_cutoffs += 1
-                search.last_tainted = 0
-                return score
-        if (
-            (not has_entry or peer_entry.depth > entry.depth)
-            and peer_entry.best_move != <uint32_t>0xFFFFFFFF
-        ):
-            tt_move = <int32_t>peer_entry.best_move
-            search.peer_tt_moves += 1
-
     move_count = generate_moves(search, moves, False)
     if search.overflow:
         search.last_tainted = 0
         return 0
-    if ply == 0 and search.root_move_count > 0:
-        filtered_count = 0
-        for index in range(move_count):
-            move = moves[index]
-            move_allowed = False
-            for allowed_index in range(search.root_move_count):
-                if move == search.root_moves[allowed_index]:
-                    move_allowed = True
-                    break
-            if move_allowed:
-                filtered_moves[filtered_count] = move
-                filtered_count += 1
-        move_count = filtered_count
-        for index in range(move_count):
-            moves[index] = filtered_moves[index]
     if move_count == 0:
         search.last_tainted = 1 if node_tainted else 0
         return -MATE_SCORE + ply
@@ -562,14 +491,6 @@ cdef int32_t negamax(
         move = moves[index]
         if move_to(move) == enemy_king_square:
             continue
-        if (
-            ply == 0
-            and search.root_bound != NULL
-            and depth == search.root_bound_depth
-        ):
-            shared_bound = cc_bound_load(search.root_bound)
-            if shared_bound > alpha:
-                alpha = <int32_t>shared_bound
         make_move(&search.board, move, &undo)
         if is_in_check(&search.board, moving_color):
             unmake_move(&search.board, &undo)
@@ -719,13 +640,6 @@ cdef int32_t negamax(
         unmake_move(&search.board, &undo)
         if score > alpha:
             alpha = score
-            if (
-                ply == 0
-                and search.root_bound != NULL
-                and depth == search.root_bound_depth
-            ):
-                if cc_bound_raise(search.root_bound, score):
-                    search.root_improved = 1
         if alpha >= beta:
             record_cutoff(search, move, depth, ply)
             break
@@ -741,18 +655,17 @@ cdef int32_t negamax(
         bound = TT_UPPER
     else:
         bound = TT_EXACT
-    if not (ply == 0 and search.root_move_count > 0):
-        tt_store(
-            search,
-            depth,
-            best_score,
-            bound,
-            best_move,
-            ply,
-            extensions_left,
-            recapture_square,
-            node_tainted,
-        )
+    tt_store(
+        search,
+        depth,
+        best_score,
+        bound,
+        best_move,
+        ply,
+        extensions_left,
+        recapture_square,
+        node_tainted,
+    )
     search.last_tainted = 1 if node_tainted else 0
     return best_score
 
@@ -764,19 +677,9 @@ cdef int32_t legal_fallback(Search* search) noexcept nogil:
     cdef int moving_color = search.board.side
     cdef int enemy_king_square = king_square(&search.board, moving_color ^ 1)
     cdef Undo undo
-    cdef int allowed_index
-    cdef bint move_allowed
     for index in range(count):
         if move_to(moves[index]) == enemy_king_square:
             continue
-        if search.root_move_count > 0:
-            move_allowed = False
-            for allowed_index in range(search.root_move_count):
-                if moves[index] == search.root_moves[allowed_index]:
-                    move_allowed = True
-                    break
-            if not move_allowed:
-                continue
         make_move(&search.board, moves[index], &undo)
         if not is_in_check(&search.board, moving_color):
             unmake_move(&search.board, &undo)
@@ -814,16 +717,15 @@ def search_native(
     object transposition_table=None,
     object transposition_size_log=None,
     object natural_limit_enabled=True,
-    object root_moves=None,
-    object root_bound=None,
-    object profile_root=False,
-    object peer_transposition_tables=None,
-    object publish_versions=False,
+    object advance_tt_generation=True,
+    int iteration_skip_mod=0,
+    int iteration_skip_phase=0,
+    object stop_signal=None,
+    bint concurrent_table=False,
 ):
     cdef Search* search
     cdef NativeTranspositionTable table
-    cdef NativeTranspositionTable peer_table
-    cdef NativeRootBound root_bound_owner
+    cdef NativeStopSignal stop_signal_owner
     cdef int active_tt_log
     cdef int index
     cdef int ply
@@ -840,9 +742,6 @@ def search_native(
     cdef object pv
     cdef object last_variation = ()
     cdef object iterations = []
-    cdef int root_move_index
-    cdef int root_move_count
-    cdef int peer_table_count = 0
 
     if mate_policy not in ("first", "shortest"):
         raise ValueError("unknown mate policy: {}".format(mate_policy))
@@ -868,75 +767,23 @@ def search_native(
                 table.configured_size_log,
             )
         )
-    table.advance_generation()
+    if advance_tt_generation:
+        table.advance_generation()
     search = <Search*>calloc(1, sizeof(Search))
     if search == NULL:
         raise MemoryError()
     search.tt_entries = table.entries
-    search.tt_private_entries = table.private_entries
+    search.tt_counters = table.counters
     search.tt_mask = (<uint32_t>1 << active_tt_log) - 1
     search.tt_generation = table.current_generation
-    if publish_versions and not table.shared:
-        free(search)
-        raise ValueError(
-            "publish_versions requires a shared transposition table"
-        )
-    search.tt_versioned = 1 if publish_versions else 0
+    search.tt_concurrent = concurrent_table
     search.natural_limit_enabled = 1 if natural_limit_enabled else 0
-    search.has_peer_table = False
-    if peer_transposition_tables is not None:
-        for peer_item in peer_transposition_tables:
-            if peer_table_count >= MAX_PEER_TABLES:
-                free(search)
-                raise ValueError("too many peer transposition tables")
-            if not isinstance(peer_item, NativeTranspositionTable):
-                free(search)
-                raise TypeError(
-                    "peer_transposition_tables must contain "
-                    "NativeTranspositionTable"
-                )
-            peer_table = <NativeTranspositionTable>peer_item
-            if not peer_table.shared:
-                free(search)
-                raise ValueError(
-                    "peer_transposition_tables must be shared"
-                )
-            search.peer_tt_entries[peer_table_count] = peer_table.entries
-            search.peer_tt_masks[peer_table_count] = (
-                (<uint32_t>1 << peer_table.configured_size_log) - 1
-            )
-            peer_table_count += 1
-    search.peer_table_count = peer_table_count
-    search.has_peer_table = peer_table_count > 0
-    search.peer_tt_probes = 0
-    search.peer_tt_key_matches = 0
-    search.peer_tt_valid = 0
-    search.peer_tt_moves = 0
-    search.peer_tt_cutoffs = 0
-    search.peer_tt_races = 0
-    search.peer_fallback_valid = 0
-    search.peer_fallback_cutoffs = 0
-    search.root_bound = NULL
-    search.root_bound_depth = max_depth
-    search.root_improved = False
-    if root_bound is not None:
-        if not isinstance(root_bound, NativeRootBound):
-            raise TypeError("root_bound must be NativeRootBound")
-        root_bound_owner = <NativeRootBound>root_bound
-        search.root_bound = &root_bound_owner.value
-    search.root_move_count = 0
-    if root_moves is not None:
-        root_move_count = len(root_moves)
-        if root_move_count < 1 or root_move_count > MAX_MOVES:
-            raise ValueError("root_moves must contain between 1 and MAX_MOVES moves")
-        for root_move_index in range(root_move_count):
-            move = root_moves[root_move_index]
-            search.root_moves[root_move_index] = encode_move(
-                move.piece,
-                move.from_square,
-                move.to_square,
-            )
-        search.root_move_count = root_move_count
+    search.stop_signal = NULL
+    if stop_signal is not None:
+        if not isinstance(stop_signal, NativeStopSignal):
+            raise TypeError("stop_signal must be NativeStopSignal")
+        stop_signal_owner = <NativeStopSignal>stop_signal
+        search.stop_signal = &stop_signal_owner.value
 
     try:
         initialize_board(&search.board, position)
@@ -979,6 +826,12 @@ def search_native(
         for depth in range(1, max_depth + 1):
             if search.stopped or search.overflow:
                 break
+            if (
+                depth < max_depth
+                and iteration_skip_mod > 0
+                and (depth + iteration_skip_phase) % iteration_skip_mod == 0
+            ):
+                continue
             if (
                 mate_policy == "shortest"
                 and shortest_win > 0
@@ -1057,14 +910,6 @@ def search_native(
         else:
             best_move = fallback
             pv = (decode_move(fallback),)
-        if (
-            search.root_bound != NULL
-            and completed_depth > 0
-            and completed_depth < max_depth
-            and last_score >= MATE_DISTANCE_THRESHOLD
-        ):
-            if cc_bound_raise(search.root_bound, last_score):
-                search.root_improved = True
         result = (
             decode_move(best_move),
             int(last_score),
@@ -1085,31 +930,21 @@ def search_native(
                     ),
                 },
             )
-        if profile_root:
-            result += (
-                {
-                    "root_improved": bool(search.root_improved),
-                    "root_bound": int(
-                        cc_bound_load(search.root_bound)
-                    )
-                    if search.root_bound != NULL
-                    else 0,
-                    "peer_probes": int(search.peer_tt_probes),
-                    "peer_key_matches": int(search.peer_tt_key_matches),
-                    "peer_valid": int(search.peer_tt_valid),
-                    "peer_moves": int(search.peer_tt_moves),
-                    "peer_cutoffs": int(search.peer_tt_cutoffs),
-                    "peer_races": int(search.peer_tt_races),
-                    "peer_fallback_valid": int(
-                        search.peer_fallback_valid
-                    ),
-                    "peer_fallback_cutoffs": int(
-                        search.peer_fallback_cutoffs
-                    ),
-                },
-            )
         return result
     finally:
+        if search.tt_counters != NULL:
+            cc_tt_add_u64(
+                &search.tt_counters[0],
+                <uint64_t>search.tt_write_attempts,
+            )
+            cc_tt_add_u64(
+                &search.tt_counters[1],
+                <uint64_t>search.tt_write_skips,
+            )
+            cc_tt_add_u64(
+                &search.tt_counters[2],
+                <uint64_t>search.tt_read_races,
+            )
         free(search.nnue.accumulators)
         free(search.nnue.hidden1)
         free(search.nnue.hidden2)

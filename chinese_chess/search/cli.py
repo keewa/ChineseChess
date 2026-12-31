@@ -37,11 +37,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="number of search threads",
     )
     parser.add_argument(
-        "--share-transposition",
-        action="store_true",
-        help="allow worker threads to read one another's transposition tables",
-    )
-    parser.add_argument(
         "--table-size-log",
         type=int,
         help="override the active transposition table size as a base-2 exponent",
@@ -77,7 +72,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             backend=args.backend,
             transposition_size_log=capacity_size_log,
             threads=args.threads,
-            share_transposition=args.share_transposition,
         )
         result = searcher.search(
             position,

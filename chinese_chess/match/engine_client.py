@@ -30,7 +30,6 @@ class EngineClient:
         transposition_size_log: Optional[int] = None,
         active_transposition_size_log: Optional[int] = None,
         threads: int = 1,
-        share_transposition: bool = False,
     ) -> None:
         if threads < 1:
             raise ValueError("threads must be at least 1")
@@ -39,7 +38,6 @@ class EngineClient:
         self.transposition_size_log = transposition_size_log
         self.active_transposition_size_log = active_transposition_size_log
         self.threads = threads
-        self.share_transposition = bool(share_transposition)
         self._process_threads: Optional[int] = None
         self._messages: "queue.Queue[Optional[str]]" = queue.Queue()
         self._state = _IDLE
@@ -88,8 +86,6 @@ class EngineClient:
                 ["--table-size-log", str(self.active_transposition_size_log)]
             )
         command.extend(["--threads", str(self.threads)])
-        if self.share_transposition:
-            command.append("--share-transposition")
         self.process = subprocess.Popen(
             command,
             cwd=str(PROJECT_ROOT),

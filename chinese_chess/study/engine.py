@@ -69,7 +69,6 @@ class StudyEngine:
             try:
                 engine = self._engine_factory(
                     threads=self._threads,
-                    share_transposition=True,
                 )
             except TypeError:
                 engine = self._engine_factory()

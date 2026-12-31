@@ -47,7 +47,6 @@ class UcciEngine:
             DEFAULT_TRANSPOSITION_SIZE_POLICY
         ),
         threads: int = 1,
-        share_transposition: Optional[bool] = None,
     ) -> None:
         self.input = input_stream
         self.output = output_stream
@@ -57,16 +56,10 @@ class UcciEngine:
         self.table_size_policy = table_size_policy
         if threads < 1:
             raise ValueError("threads must be at least 1")
-        share = (
-            threads > 1
-            if share_transposition is None
-            else share_transposition
-        )
         self.searcher = Searcher(
             evaluator=evaluator,
             transposition_size_log=transposition_size_log,
             threads=threads,
-            share_transposition=share,
         )
         self.position = Position.from_fen(START_FEN)
         self.rule_history = RuleHistory(self.position)
@@ -440,11 +433,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     parser.add_argument("--table-size-log", type=int)
     parser.add_argument("--threads", type=int, default=1)
-    parser.add_argument(
-        "--share-transposition",
-        action="store_true",
-        default=None,
-    )
     args = parser.parse_args(argv)
     evaluator: Evaluator = BASELINE_EVALUATOR
     if args.nnue_model is not None:
@@ -456,7 +444,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         transposition_size_log=args.table_capacity_log,
         active_transposition_size_log=args.table_size_log,
         threads=args.threads,
-        share_transposition=args.share_transposition,
     ).run()
     return 0
 

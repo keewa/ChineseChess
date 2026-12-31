@@ -41,7 +41,6 @@ class Searcher:
         transposition_size_log: int = DEEP_TRANSPOSITION_SIZE_LOG,
         natural_limit_enabled: bool = True,
         threads: int = 1,
-        share_transposition: bool = False,
         active_transposition_size_log: Optional[int] = None,
     ) -> None:
         if threads < 1:
@@ -58,15 +57,12 @@ class Searcher:
         self.natural_limit_enabled = natural_limit_enabled
         self.backend = backend
         self.threads = threads
-        self.share_transposition = bool(share_transposition)
         self.active_transposition_size_log_override = (
             active_transposition_size_log
         )
         self._evaluator_identity = _evaluator_identity(evaluator)
         self._native_backend = None
-        self._tables: List[object] = []
         self._native_table = None
-        self._parallel_tables = ()
         self._active_transposition_size: Optional[int] = None
         self._capacity_size_log = transposition_size_log
         selected = _resolve_search_backend(backend)
@@ -78,26 +74,9 @@ class Searcher:
             and hasattr(native, "NativeTranspositionTable")
         ):
             self._native_backend = native
-            table_count = (
-                threads
-                if threads > 1 or self.share_transposition
-                else 1
+            self._native_table = native.NativeTranspositionTable(
+                self._capacity_size_log
             )
-            self._ensure_tables(table_count)
-
-    def _ensure_tables(self, count: int) -> None:
-        native = self._native_backend
-        if native is None:
-            return
-        while len(self._tables) < count:
-            self._tables.append(
-                native.NativeTranspositionTable(
-                    self._capacity_size_log,
-                    shared=self.share_transposition,
-                )
-            )
-        self._native_table = self._tables[0] if self._tables else None
-        self._parallel_tables = tuple(self._tables)
 
     def set_threads(self, threads: int) -> None:
         if threads < 1:
@@ -125,14 +104,16 @@ class Searcher:
         return self._capacity_size_log
 
     def clear(self) -> None:
-        for table in self._tables:
-            table.clear()
+        if self._native_table is not None:
+            self._native_table.clear()
 
     def set_evaluator(self, evaluator: Evaluator) -> None:
         identity = _evaluator_identity(evaluator)
-        if identity != self._evaluator_identity:
-            for table in self._tables:
-                table.clear()
+        if (
+            identity != self._evaluator_identity
+            and self._native_table is not None
+        ):
+            self._native_table.clear()
         self.evaluator = evaluator
         self._evaluator_identity = identity
 
@@ -165,67 +146,49 @@ class Searcher:
             )
 
         self._active_transposition_size = 1 << active_size_log
-        shared_bound = native.NativeRootBound(-INFINITY)
-        worker_count = min(self.threads, len(moves))
-        self._ensure_tables(worker_count)
-        groups = tuple(
-            moves[index::worker_count]
-            for index in range(worker_count)
-        )
+        worker_count = self.threads
+        self._native_table.begin_search()
+        stop_signal = native.NativeStopSignal()
         ready = threading.Barrier(worker_count + 1)
         start = threading.Event()
         results = [None] * worker_count
-        profiles = [None] * worker_count
         errors = []
         done = [False] * worker_count
         reports_by_depth = {}
         iterations: List[IterationInfo] = []
-        best_mate: Optional[IterationInfo] = None
         report_lock = threading.Lock()
 
-        def report_key(info: IterationInfo):
-            return (
-                info.score,
-                tuple(
-                    move.coordinate()
-                    for move in info.principal_variation
-                ),
-            )
+        def helper_reports_depth(index: int, depth: int) -> bool:
+            if index == 0 or depth == max_depth:
+                return True
+            return (depth + index) % worker_count != 0
 
         def publish_ready_locked() -> None:
-            nonlocal best_mate
             while True:
                 depth = len(iterations) + 1
                 reports = reports_by_depth.get(depth)
-                if not reports:
+                if not reports or 0 not in reports:
                     return
                 finished_without_report = sum(
                     1
                     for index in range(worker_count)
-                    if done[index] and index not in reports
+                    if index not in reports
+                    and (
+                        done[index]
+                        or not helper_reports_depth(index, depth)
+                    )
                 )
                 if (
                     len(reports) + finished_without_report
                     < worker_count
                 ):
                     return
-                candidates = list(reports.values())
-                if best_mate is not None:
-                    candidates.append(best_mate)
-                best_report = max(candidates, key=report_key)
-                for info in reports.values():
-                    if abs(info.score) < MATE_DISTANCE_THRESHOLD:
-                        continue
-                    if (
-                        best_mate is None
-                        or report_key(info) > report_key(best_mate)
-                    ):
-                        best_mate = info
+                main_report = reports[0]
                 aggregate = IterationInfo(
                     depth,
-                    best_report.score,
+                    main_report.score,
                     sum(info.nodes for info in reports.values()),
-                    best_report.principal_variation,
+                    main_report.principal_variation,
                 )
                 iterations.append(aggregate)
                 if on_iteration is not None:
@@ -247,18 +210,6 @@ class Searcher:
             try:
                 ready.wait()
                 start.wait()
-                peer_options = {}
-                share_peers = (
-                    self.share_transposition
-                    and 1 < worker_count <= 32
-                )
-                if share_peers:
-                    peer_options["peer_transposition_tables"] = tuple(
-                        self._tables[
-                            (index + offset) % worker_count
-                        ]
-                        for offset in range(1, worker_count)
-                    )
                 raw = native.search_native(
                     position,
                     max_depth,
@@ -269,17 +220,22 @@ class Searcher:
                     lambda info: report_iteration(index, info),
                     nnue_model=_native_nnue_arguments(self.evaluator),
                     mate_policy=mate_policy,
-                    transposition_table=self._tables[index],
+                    transposition_table=self._native_table,
                     transposition_size_log=active_size_log,
                     natural_limit_enabled=self.natural_limit_enabled,
-                    root_moves=groups[index],
-                    root_bound=shared_bound,
-                    profile_root=True,
-                    publish_versions=share_peers,
-                    **peer_options,
+                    advance_tt_generation=False,
+                    iteration_skip_mod=(
+                        worker_count if index != 0 else 0
+                    ),
+                    iteration_skip_phase=index,
+                    stop_signal=(
+                        stop_signal if index != 0 else None
+                    ),
+                    concurrent_table=True,
                 )
                 results[index] = raw
-                profiles[index] = raw[6]
+                if index == 0:
+                    stop_signal.request()
             except BaseException as exc:
                 errors.append(exc)
                 ready.abort()
@@ -301,24 +257,15 @@ class Searcher:
         if errors:
             raise RuntimeError("parallel search failed") from errors[0]
 
-        improved = [
-            raw for raw, profile in zip(results, profiles)
-            if profile is not None and profile["root_improved"]
-        ]
-        completed = [raw for raw in results if raw is not None]
-        if improved:
-            best = max(improved, key=lambda raw: (raw[1], raw[2]))
-        elif completed:
-            best = max(completed, key=lambda raw: (raw[1], raw[2]))
-        else:
+        official = results[0]
+        if official is None:
             raise RuntimeError("parallel search completed without a result")
-        completed_depth = max(raw[2] for raw in completed)
         return SearchResult(
-            best[0],
-            best[1],
-            completed_depth,
+            official[0],
+            int(official[1]),
+            int(official[2]),
             sum(raw[3] for raw in results if raw is not None),
-            tuple(best[4]),
+            tuple(official[4]),
             tuple(iterations),
         )
 
@@ -397,7 +344,6 @@ def _search_impl(
     transposition_size_log: Optional[int] = None,
     natural_limit_enabled: bool = True,
     threads: int = 1,
-    share_transposition: bool = False,
     active_transposition_size_log: Optional[int] = None,
 ) -> SearchResult:
     if max_depth < 1:
@@ -423,7 +369,6 @@ def _search_impl(
             ),
             natural_limit_enabled=natural_limit_enabled,
             threads=threads,
-            share_transposition=share_transposition,
             active_transposition_size_log=active_transposition_size_log,
         ).search(
             position,
@@ -546,7 +491,6 @@ def search(
     transposition_size_log: Optional[int] = None,
     natural_limit_enabled: bool = True,
     threads: int = 1,
-    share_transposition: bool = False,
     active_transposition_size_log: Optional[int] = None,
 ) -> SearchResult:
     result = _search_impl(
@@ -564,7 +508,6 @@ def search(
         transposition_size_log,
         natural_limit_enabled,
         threads,
-        share_transposition,
         active_transposition_size_log,
     )
     override = strategy_cards.card_move(position)
