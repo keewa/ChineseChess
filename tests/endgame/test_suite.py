@@ -38,6 +38,7 @@ ATTACKER_SUPPORT_COUNTS = (
     ("with_elephant", 0, 1),
 )
 PAWN_COUNTS = (
+    ("three_pawns", 3),
     ("three_high_pawns", 3),
     ("two_high_pawns", 2),
     ("single_high_pawn", 1),

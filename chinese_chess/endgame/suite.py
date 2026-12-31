@@ -25,7 +25,8 @@ _BASE_CASES = (
     EndgameCase("rook_vs_two_elephants", "单车", "2b1k1b2/9/9/9/R8/9/9/9/9/3K5 w - - 0 1", "red"),
     EndgameCase("rook_vs_single_advisor", "单车", "3ak4/9/9/9/R8/9/9/9/9/3K5 w - - 0 1", "red"),
     EndgameCase("rook_vs_single_elephant", "单车", "2b1k4/9/9/9/R8/9/9/9/9/3K5 w - - 0 1", "red"),
-    EndgameCase("three_high_pawns_vs_full_defense", "兵类", "2bakab2/9/3PPP3/9/9/9/9/9/9/3K5 w - - 0 1", "red"),
+    # 《象棋实用残局》第一集兵类第19局——三高兵胜士象全。
+    EndgameCase("three_pawns_with_elephant_vs_full_defense", "兵类", "2ba5/4ak3/9/3P1PP2/6b2/9/9/9/9/2B1K4 w - - 0 1", "red"),
     EndgameCase("two_high_pawns_vs_full_defense", "兵类", "2bakab2/9/3PP4/9/9/9/9/9/9/3K5 w - - 0 1", "draw"),
     EndgameCase("two_high_pawns_vs_two_advisors", "兵类", "3aka3/9/3PP4/9/9/9/9/9/9/3K5 w - - 0 1", "red"),
     EndgameCase("two_high_pawns_vs_two_elephants", "兵类", "2b1k1b2/9/3PP4/9/9/9/9/9/9/3K5 w - - 0 1", "red"),

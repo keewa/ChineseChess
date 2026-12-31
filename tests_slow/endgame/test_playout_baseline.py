@@ -3,10 +3,7 @@ import unittest
 from chinese_chess.endgame.playout import play_case
 from chinese_chess.endgame.suite import ENDGAME_CASES
 
-UNRESOLVED_CASES = (
-    "three_high_pawns_vs_full_defense",
-    "three_high_pawns_vs_full_defense_black",
-)
+UNRESOLVED_CASES = ()
 
 
 class EndgamePlayoutTests(unittest.TestCase):
