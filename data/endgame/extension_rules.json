@@ -1,0 +1,22 @@
+{
+  "rules": [
+    {"sides": ["P3", "A2B2"], "minimum_depth": 9},
+    {"sides": ["P3", "A2B1"], "minimum_depth": 9},
+    {"sides": ["P3", "A1B1"], "minimum_depth": 9},
+    {"sides": ["P3", "P1A2B1"], "minimum_depth": 9},
+    {"sides": ["P3B1", "C1A2"], "minimum_depth": 9},
+    {"sides": ["P3B1", "C1A1"], "minimum_depth": 9},
+    {"sides": ["P2B1", "C1A1"], "minimum_depth": 9},
+    {"sides": ["P2B1", "C1"], "minimum_depth": 9},
+    {"sides": ["P3", "N1B2"], "minimum_depth": 9},
+    {"sides": ["P3", "N1A2"], "minimum_depth": 9},
+    {"sides": ["P3", "N1A1"], "minimum_depth": 9},
+    {"sides": ["P2", "N1A1"], "minimum_depth": 9},
+    {"sides": ["P2", "N1"], "minimum_depth": 9},
+    {
+      "sides": ["P3", "C1A1B1"],
+      "side_to_move": "C1A1B1",
+      "minimum_depth": 9
+    }
+  ]
+}

@@ -6,6 +6,7 @@ from typing import Callable, List, Optional, Tuple
 from chinese_chess.core import layout as L
 from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator, evaluate_for_side
 from chinese_chess.endgame import strategy_cards
+from chinese_chess.endgame.extensions import required_depth_for_material
 from chinese_chess.core.position import Position
 from chinese_chess.core.rules import RuleHistory
 from .native_backend import _load_native_backend, _native_nnue_arguments, _native_supports_mate_policy, _native_unsupported_reason, _resolve_search_backend, _search_native_legacy
@@ -13,21 +14,24 @@ from .python_backend import _search_python
 from .results import *
 
 ENDGAME_EXTENSION_MAX_PIECES = 6
-ENDGAME_EXTENSION_DEPTH = 4
+ENDGAME_MINIMUM_DEPTH = 12
 
 
-def _endgame_depth_bonus(position: Position) -> int:
+def _endgame_effective_depth(position: Position, requested_depth: int) -> int:
     if strategy_cards.has_card(position):
-        return 0
+        return requested_depth
+    required = required_depth_for_material(position)
+    if required:
+        return max(requested_depth, required)
     total = sum(mask.bit_count() for mask in position.pieces)
     if total > ENDGAME_EXTENSION_MAX_PIECES:
-        return 0
+        return requested_depth
     for color in (L.RED, L.BLACK):
         base = color * L.PIECES_PER_SIDE
         for piece_type in (L.ROOK, L.HORSE, L.CANNON):
             if position.pieces[base + piece_type]:
-                return 0
-    return ENDGAME_EXTENSION_DEPTH
+                return requested_depth
+    return max(requested_depth, ENDGAME_MINIMUM_DEPTH)
 
 
 def _evaluator_identity(evaluator: Evaluator) -> Tuple[type, str]:
@@ -300,7 +304,7 @@ class Searcher:
             if self._native_backend is not None:
                 return self._search_parallel(
                     position,
-                    max_depth + _endgame_depth_bonus(position),
+                    _endgame_effective_depth(position, max_depth),
                     rule_history,
                     mate_policy,
                     active_size_log,
@@ -353,7 +357,7 @@ def _search_impl(
     if mate_policy not in MATE_POLICIES:
         raise ValueError("unknown mate policy: {}".format(mate_policy))
     if threads == 1:
-        max_depth += _endgame_depth_bonus(position)
+        max_depth = _endgame_effective_depth(position, max_depth)
     if threads != 1:
         if transposition_table is not None:
             raise ValueError(

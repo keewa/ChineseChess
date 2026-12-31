@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import time
+from pathlib import Path
 from typing import List, NamedTuple, Optional, Sequence
 
 from chinese_chess.core.layout import RED
@@ -13,6 +14,7 @@ from chinese_chess.core.rules import (
     judge_simplified_rules,
 )
 from ..search import search
+from .corpus import load_corpus
 from .suite import ENDGAME_CASES, EndgameCase
 
 
@@ -110,6 +112,11 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=[case.name for case in ENDGAME_CASES],
         help="run only one named case",
     )
+    parser.add_argument(
+        "--corpus",
+        type=Path,
+        help="改用有出处的残局书谱清单",
+    )
     return parser
 
 
@@ -119,11 +126,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         raise SystemExit("depth must be at least 1")
     if args.max_plies < 1:
         raise SystemExit("max plies must be at least 1")
-    cases = [
-        case
-        for case in ENDGAME_CASES
-        if args.case is None or case.name == args.case
-    ]
+    if args.corpus is not None:
+        if args.case is not None:
+            raise SystemExit("--corpus and --case cannot be combined")
+        corpus = load_corpus(args.corpus)
+        cases = [
+            EndgameCase(
+                case.title,
+                corpus.identifier,
+                case.initial_fen,
+                case.book_result,
+            )
+            for case in corpus.cases
+        ]
+    else:
+        cases = [
+            case
+            for case in ENDGAME_CASES
+            if args.case is None or case.name == args.case
+        ]
     passed = 0
     failed: List[str] = []
     print("depth {} max_plies {}".format(args.depth, args.max_plies))

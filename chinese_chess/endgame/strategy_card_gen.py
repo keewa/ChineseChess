@@ -11,6 +11,7 @@ from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 from chinese_chess.core import layout as L
 from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
+from chinese_chess.endgame.corpus import load_corpus
 from chinese_chess.endgame.strategy_cards import CARD_PATH, CardKey, CardMove
 from chinese_chess.endgame.suite import ENDGAME_CASES
 
@@ -249,6 +250,15 @@ def _seed(name: str) -> Position:
     return Position.from_fen(case.fen)
 
 
+def _corpus_seed(number: int) -> Position:
+    case = next(
+        case for case in load_corpus().cases if case.number == number
+    )
+    if case.book_result != "red":
+        raise ValueError("corpus seed {} is not recorded as a red win".format(number))
+    return Position.from_fen(case.initial_fen)
+
+
 def build_cards(
     oracle: FelicityOracle,
     proof_oracle: ProofSearchOracle,
@@ -276,6 +286,19 @@ def build_cards(
             )
         except ValueError as exc:
             raise ValueError("{}: {}".format(name, exc)) from exc
+    for number in (2, 7, 15):
+        try:
+            strategies.append(
+                _strategy(oracle, _corpus_seed(number), RED, allow_draw=False)
+            )
+        except ValueError as exc:
+            raise ValueError("corpus case {}: {}".format(number, exc)) from exc
+    corpus = load_corpus()
+    for case in corpus.cases:
+        for selected in case.selected_moves:
+            position = Position.from_fen(selected.fen)
+            move = _move_by_coordinate(position, selected.move)
+            strategies.append({_key(position): (move.from_square, move.to_square)})
     for name in (
         "single_high_pawn_vs_single_advisor",
         "single_bottom_pawn_vs_bare_king",
