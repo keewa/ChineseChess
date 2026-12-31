@@ -220,6 +220,8 @@ class EndgameSuiteTests(unittest.TestCase):
                     self.assertEqual(case.expected, "draw")
                 elif "two_high_pawns_vs_advisor_elephant" in case.name:
                     self.assertEqual(case.expected, "draw")
+                elif "two_high_low_pawns_vs_single_cannon" in case.name:
+                    self.assertEqual(case.expected, "draw")
                 elif "tactical_win" in case.name:
                     self.assertEqual(case.expected, attacker_name)
                 else:
