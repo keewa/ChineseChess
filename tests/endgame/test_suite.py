@@ -14,7 +14,7 @@ from chinese_chess.core.layout import (
     ROOK,
 )
 from chinese_chess.core.position import Position
-from chinese_chess.tools.endgame_suite import ENDGAME_CASES
+from chinese_chess.endgame.suite import ENDGAME_CASES
 
 
 DEFENSE_COUNTS = (

@@ -13,7 +13,7 @@ from chinese_chess.core.rules import (
     judge_simplified_rules,
 )
 from ..search import search
-from .endgame_suite import ENDGAME_CASES, EndgameCase
+from .suite import ENDGAME_CASES, EndgameCase
 
 
 MAX_PLIES_LIMIT = 400

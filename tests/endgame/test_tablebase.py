@@ -3,8 +3,8 @@ import unittest
 from chinese_chess.core.position import Position
 from chinese_chess.endgame import tablebase
 from chinese_chess.search import search
-from chinese_chess.tools.endgame_suite import ENDGAME_CASES, mirror_fen
-from chinese_chess.tools.endgame_wdl_gen import build_table
+from chinese_chess.endgame.suite import ENDGAME_CASES, mirror_fen
+from chinese_chess.endgame.wdl_gen import build_table
 
 DRAW_FEN = "3ak4/9/4P4/9/9/9/9/9/9/3K5 w - - 0 1"
 DRAW_MIRROR_FEN = "3k5/9/9/9/9/9/9/4p4/9/3AK4 b - - 0 1"

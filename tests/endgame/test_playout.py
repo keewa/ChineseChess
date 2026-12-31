@@ -1,12 +1,12 @@
 import unittest
 
-from chinese_chess.tools.endgame_playout import (
+from chinese_chess.endgame.playout import (
     MAX_PLIES_LIMIT,
     PlayResult,
     _build_parser,
     play_case,
 )
-from chinese_chess.tools.endgame_suite import ENDGAME_CASES
+from chinese_chess.endgame.suite import ENDGAME_CASES
 
 
 class EndgamePlayoutTests(unittest.TestCase):

@@ -50,6 +50,18 @@ _COMMANDS: Mapping[str, tuple[str, str]] = {
         "chinese_chess.tools.match_report:main",
         "汇总对局报告",
     ),
+    "endgame-suite": (
+        "chinese_chess.endgame.suite:main",
+        "残局测试集静态评估",
+    ),
+    "endgame-playout": (
+        "chinese_chess.endgame.playout:main",
+        "残局对局制基线",
+    ),
+    "endgame-wdl-gen": (
+        "chinese_chess.endgame.wdl_gen:main",
+        "生成残局胜负表",
+    ),
     "ucci": ("chinese_chess.match.ucci:main", "UCCI 引擎"),
 }
 
