@@ -39,6 +39,16 @@ _BASE_CASES = (
     EndgameCase("single_pawn_with_advisor_tactical_win_vs_single_advisor", "兵类", "3ak4/9/3P5/9/9/9/9/9/4A4/4K4 w - - 0 1", "red"),
     EndgameCase("single_pawn_with_elephant_vs_single_advisor", "兵类", "3ak4/9/9/4P4/9/9/9/4B4/9/4K4 w - - 0 1", "draw"),
     EndgameCase("single_pawn_with_elephant_tactical_win_vs_single_advisor", "兵类", "3ak4/9/3P5/9/9/9/9/4B4/9/4K4 w - - 0 1", "red"),
+    EndgameCase("two_high_pawns_vs_bare_king", "兵类", "4k4/9/2P1P4/9/9/9/9/9/9/4K4 w - - 0 1", "red"),
+    EndgameCase("two_bottom_pawns_vs_bare_king", "兵类", "2P1k1P2/9/9/9/9/9/9/9/9/3K5 w - - 0 1", "draw"),
+    EndgameCase("two_bottom_pawns_vs_two_advisors", "兵类", "2PakaP2/9/9/9/9/9/9/9/9/3K5 w - - 0 1", "draw"),
+    EndgameCase("two_bottom_pawns_vs_two_elephants", "兵类", "2P1k1P2/9/b7b/9/9/9/9/9/9/3K5 w - - 0 1", "draw"),
+    EndgameCase("two_low_pawns_tactical_win_vs_two_elephants", "兵类", "2b1k4/3P1P3/4b4/9/9/9/9/9/9/4K4 w - - 0 1", "red"),
+    EndgameCase("two_high_pawns_vs_advisor_elephant", "兵类", "3ak4/9/b1P1P4/9/9/9/9/9/9/3K5 w - - 0 1", "draw"),
+    EndgameCase("two_high_low_pawns_tactical_win_vs_advisor_elephant", "兵类", "3k5/5P3/b2a1P3/9/9/9/9/9/9/4K4 w - - 0 1", "red"),
+    EndgameCase("two_high_pawns_vs_single_horse", "兵类", "3nk4/9/4PP3/9/9/9/9/9/9/4K4 w - - 0 1", "red"),
+    EndgameCase("two_high_low_pawns_tactical_win_vs_single_horse", "兵类", "4k4/6P2/4P4/n8/9/9/9/9/9/4K4 w - - 0 1", "red"),
+    EndgameCase("two_high_pawns_vs_single_cannon", "兵类", "4k4/4c4/4PP3/9/9/9/9/9/9/4K4 w - - 0 1", "red"),
 )
 
 _PIECE_SWAP = str.maketrans(
