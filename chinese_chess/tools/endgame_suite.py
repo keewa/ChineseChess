@@ -31,6 +31,8 @@ _BASE_CASES = (
     EndgameCase("two_high_pawns_vs_two_elephants", "兵类", "2b1k1b2/9/3PP4/9/9/9/9/9/9/3K5 w - - 0 1", "red"),
     EndgameCase("single_high_pawn_vs_single_advisor", "兵类", "3ak4/9/4P4/9/9/9/9/9/9/3K5 w - - 0 1", "draw"),
     EndgameCase("single_high_pawn_tactical_win_vs_single_advisor", "兵类", "5a3/9/3P1k3/9/9/9/9/9/9/3K5 w - - 0 1", "red"),
+    EndgameCase("single_low_pawn_vs_bare_king", "兵类", "9/5P3/4k4/9/9/9/9/3K5/9/9 w - - 0 1", "red"),
+    EndgameCase("single_bottom_pawn_vs_bare_king", "兵类", "4P4/3k5/9/9/9/9/9/9/4K4/9 w - - 0 1", "draw"),
 )
 
 _PIECE_SWAP = str.maketrans(
