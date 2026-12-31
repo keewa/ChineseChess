@@ -1,0 +1,291 @@
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import tempfile
+import zlib
+from pathlib import Path
+from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
+
+from chinese_chess.core import layout as L
+from chinese_chess.core.layout import RED
+from chinese_chess.core.position import Position
+from chinese_chess.endgame.strategy_cards import CARD_PATH, CardKey, CardMove
+from chinese_chess.endgame.suite import ENDGAME_CASES
+
+
+WIN = "win"
+DRAW = "draw"
+_MAGIC = b"XQSC1\x00\x00\x00"
+_FELICITY_ILLEGAL = 10004
+_FELICITY_MISSING = 10006
+
+
+class Probe(NamedTuple):
+    score: int
+    moves: Tuple[Tuple[str, int], ...]
+
+
+def _text_key(fen: str) -> Tuple[str, int]:
+    fields = fen.split()
+    return fields[0], 0 if fields[1] == "w" else 1
+
+
+class FelicityOracle:
+    """Offline adapter for the MIT-licensed Felicity Xiangqi prober."""
+
+    def __init__(self, executable: Path, directory: Path) -> None:
+        self.executable = executable
+        self.directory = directory
+        self.cache: Dict[Tuple[str, int], Probe] = {}
+
+    def probes(self, positions: Sequence[Position]) -> List[Probe]:
+        pending: Dict[Tuple[str, int], str] = {}
+        for position in positions:
+            fen = position.fen()
+            key = _text_key(fen)
+            if key not in self.cache:
+                pending.setdefault(key, fen)
+        if pending:
+            with tempfile.TemporaryDirectory() as temporary:
+                fen_file = Path(temporary) / "positions.fen"
+                fen_file.write_text(
+                    "\n".join(pending.values()) + "\n",
+                    encoding="utf-8",
+                )
+                completed = subprocess.run(
+                    [
+                        str(self.executable),
+                        "-d",
+                        str(self.directory),
+                        "-allmovescores",
+                        "-fenfile",
+                        str(fen_file),
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+            if completed.returncode:
+                raise RuntimeError(
+                    "Felicity probe failed: {}".format(completed.stderr.strip())
+                )
+            for block in re.split(r"Board to probe\n", completed.stdout)[1:]:
+                lines = block.splitlines()
+                key = _text_key(lines[0])
+                score_match = re.search(r"(?:^|\n)score: (-?\d+),", block)
+                if score_match is None:
+                    raise RuntimeError("Felicity did not score {}".format(lines[0]))
+                moves = tuple(
+                    (coordinate, int(score))
+                    for coordinate, score in re.findall(
+                        r"after move (\S+), score: (-?\d+)",
+                        block,
+                    )
+                )
+                self.cache[key] = Probe(int(score_match.group(1)), moves)
+        return [self.cache[_text_key(position.fen())] for position in positions]
+
+
+def _key(position: Position) -> CardKey:
+    side = 0 if position.side == RED else 1
+    return position.fen().split()[0], side
+
+
+def _after(position: Position, move) -> Position:
+    child = Position.from_fen(position.fen())
+    child.push(move)
+    return child
+
+
+def _move_by_coordinate(position: Position, coordinate: str):
+    for move in position.legal_moves():
+        if move.coordinate() == coordinate:
+            return move
+    raise ValueError(
+        "oracle move {} is illegal in {}".format(coordinate, position.fen())
+    )
+
+
+def _has_attackers(position: Position) -> bool:
+    for color in (L.RED, L.BLACK):
+        base = color * L.PIECES_PER_SIDE
+        for piece_type in (L.ROOK, L.HORSE, L.CANNON, L.PAWN):
+            if position.pieces[base + piece_type]:
+                return True
+    return False
+
+
+def _strategy(
+    oracle: FelicityOracle,
+    seed: Position,
+    controller_color: int,
+    *,
+    allow_draw: bool,
+) -> Dict[CardKey, CardMove]:
+    cards: Dict[CardKey, CardMove] = {}
+    seen: Set[CardKey] = set()
+    origin: Dict[CardKey, Tuple[CardKey, str]] = {}
+    frontier = [seed]
+    while frontier:
+        pending = [position for position in frontier if _key(position) not in seen]
+        frontier = []
+        controlled = []
+        for position in pending:
+            if position.side == controller_color:
+                controlled.append(position)
+                continue
+            seen.add(_key(position))
+            for move in position.legal_moves():
+                frontier.append(_after(position, move))
+        for position, probe in zip(controlled, oracle.probes(controlled)):
+            key = _key(position)
+            if key in seen:
+                continue
+            seen.add(key)
+            outcome = probe.score
+            # With no attacker left the prober reports "missing", while the game is a draw.
+            if outcome == _FELICITY_MISSING and not _has_attackers(position):
+                outcome = 0
+            elif outcome >= _FELICITY_ILLEGAL:
+                raise ValueError(
+                    "oracle could not score position: {} {}".format(
+                        position.fen(),
+                        probe,
+                    )
+                )
+            if outcome < 0 or (not allow_draw and outcome == 0):
+                trace = [position.fen()]
+                cursor = key
+                while cursor in origin and len(trace) < 12:
+                    cursor, description = origin[cursor]
+                    trace.append(description)
+                raise ValueError(
+                    "controller cannot reach its goal at {}: {}".format(
+                        position.fen(),
+                        " <- ".join(trace),
+                    )
+                )
+            moves = []
+            for coordinate, child_score in probe.moves:
+                move = _move_by_coordinate(position, coordinate)
+                child = _after(position, move)
+                if child_score == _FELICITY_MISSING and not _has_attackers(child):
+                    child_score = 0
+                elif child_score >= _FELICITY_ILLEGAL:
+                    raise ValueError(
+                        "oracle could not score {} in {}".format(
+                            coordinate,
+                            position.fen(),
+                        )
+                    )
+                moves.append((coordinate, child_score, move, child))
+            if outcome > 0:
+                choices = [item for item in moves if item[1] < 0]
+                if not choices:
+                    raise ValueError(
+                        "winning position has no winning move: {} {}".format(
+                            position.fen(),
+                            probe,
+                        )
+                    )
+                # The losing child is negative and moves toward -10000 as mate gets closer.
+                selected = min(choices, key=lambda item: (item[1], item[0]))
+            else:
+                choices = [item for item in moves if item[1] == 0]
+                if not choices:
+                    raise ValueError(
+                        "drawing position has no drawing move: {} {}".format(
+                            position.fen(),
+                            probe,
+                        )
+                    )
+                selected = min(choices, key=lambda item: item[0])
+            move = selected[2]
+            cards[key] = move.from_square, move.to_square
+            opponent = _after(position, move)
+            for reply in opponent.legal_moves():
+                child = _after(opponent, reply)
+                origin.setdefault(
+                    _key(child),
+                    (key, "{} {}".format(selected[0], reply.coordinate())),
+                )
+                frontier.append(child)
+    return cards
+
+
+def _seed(name: str) -> Position:
+    case = next(case for case in ENDGAME_CASES if case.name == name)
+    return Position.from_fen(case.fen)
+
+
+def build_cards(oracle: FelicityOracle) -> Dict[CardKey, CardMove]:
+    result: Dict[CardKey, CardMove] = {}
+    strategies = []
+    for name in (
+        "single_high_pawn_tactical_win_vs_single_advisor",
+        "single_low_pawn_vs_bare_king",
+        "single_pawn_tactical_win_vs_two_advisors",
+        "two_pawns_tactical_win_vs_missing_advisor",
+        "two_pawns_tactical_win_vs_two_elephants",
+        "two_pawns_tactical_win_vs_advisor_elephant",
+        "two_pawns_tactical_win_vs_two_advisors_elephant",
+        "two_pawns_tactical_win_vs_advisor_two_elephants",
+    ):
+        try:
+            strategies.append(
+                _strategy(oracle, _seed(name), RED, allow_draw=False)
+            )
+        except ValueError as exc:
+            raise ValueError("{}: {}".format(name, exc)) from exc
+    for name in (
+        "single_high_pawn_vs_single_advisor",
+        "single_bottom_pawn_vs_bare_king",
+        "single_pawn_vs_two_advisors",
+    ):
+        seed = _seed(name)
+        for controller in (RED, 1):
+            try:
+                strategies.append(
+                    _strategy(oracle, seed, controller, allow_draw=True)
+                )
+            except ValueError as exc:
+                raise ValueError("{}: {}".format(name, exc)) from exc
+    for cards in strategies:
+        for key, move in cards.items():
+            previous = result.get(key)
+            if previous is not None and previous != move:
+                raise ValueError("two strategies disagree on a card move")
+            result[key] = move
+    return result
+
+
+def encode_cards(cards: Dict[CardKey, CardMove]) -> bytes:
+    lines = []
+    for (board, side), (source, target) in sorted(cards.items()):
+        lines.append("{}|{}|{}|{}".format(board, side, source, target))
+    payload = "\n".join(lines).encode("utf-8")
+    return _MAGIC + zlib.compress(payload, level=9)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Extract cards with Felicity EGTB")
+    parser.add_argument("--felicity", required=True, type=Path)
+    parser.add_argument("--oracle-dir", required=True, type=Path)
+    parser.add_argument("--output", default=str(CARD_PATH))
+    args = parser.parse_args(argv)
+    oracle = FelicityOracle(args.felicity, args.oracle_dir)
+    cards = build_cards(oracle)
+    data = encode_cards(cards)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(data)
+    print("cards", len(cards), "bytes", len(data), "->", output)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -5,7 +5,7 @@ from typing import Callable, List, Optional, Tuple
 
 from chinese_chess.core import layout as L
 from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator, evaluate_for_side
-from chinese_chess.endgame import tablebase
+from chinese_chess.endgame import strategy_cards
 from chinese_chess.core.position import Position
 from chinese_chess.core.rules import RuleHistory
 from .native_backend import _load_native_backend, _native_nnue_arguments, _native_supports_mate_policy, _native_unsupported_reason, _resolve_search_backend, _search_native_legacy
@@ -17,7 +17,7 @@ ENDGAME_EXTENSION_DEPTH = 4
 
 
 def _endgame_depth_bonus(position: Position) -> int:
-    if tablebase.probe(position) is not None:
+    if strategy_cards.has_card(position):
         return 0
     total = sum(mask.bit_count() for mask in position.pieces)
     if total > ENDGAME_EXTENSION_MAX_PIECES:
@@ -567,19 +567,10 @@ def search(
         share_transposition,
         active_transposition_size_log,
     )
-    value = tablebase.probe(position)
-    if value is None:
+    override = strategy_cards.card_move(position)
+    if override is None:
         return result
-    if value == tablebase.ATTACKER_WIN and result.mate_plies is not None:
-        attacker = tablebase.attacker_color(position)
-        if attacker is not None:
-            attacker_score = (
-                result.score if position.side == attacker else -result.score
-            )
-            if attacker_score >= MATE_DISTANCE_THRESHOLD:
-                return result
-    override = tablebase.optimal_root_move(position)
-    if override is None or result.best_move == override:
+    if result.best_move == override:
         return result
     child = Position.from_fen(position.fen())
     child.push(override)

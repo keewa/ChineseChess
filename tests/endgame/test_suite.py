@@ -21,6 +21,8 @@ DEFENSE_COUNTS = (
     ("full_defense", 2, 2),
     ("missing_elephant", 2, 1),
     ("missing_advisor", 1, 2),
+    ("two_advisors_elephant", 2, 1),
+    ("advisor_two_elephants", 1, 2),
     ("two_advisors", 2, 0),
     ("two_elephants", 0, 2),
     ("single_advisor", 1, 0),
@@ -40,6 +42,7 @@ PAWN_COUNTS = (
     ("two_bottom_pawns", 2),
     ("two_low_pawns", 2),
     ("two_high_low_pawns", 2),
+    ("two_pawns", 2),
 )
 
 
@@ -105,10 +108,15 @@ class EndgameSuiteTests(unittest.TestCase):
                 defender = attacker ^ 1
                 attacker_base = attacker * PIECES_PER_SIDE
                 defender_base = defender * PIECES_PER_SIDE
+                longest = max(
+                    len(marker)
+                    for marker, _, _ in DEFENSE_COUNTS
+                    if marker in case.name
+                )
                 defense_counts = [
                     (advisors, elephants)
                     for marker, advisors, elephants in DEFENSE_COUNTS
-                    if marker in case.name
+                    if len(marker) == longest and marker in case.name
                 ]
                 self.assertEqual(len(defense_counts), 1)
                 advisors, elephants = defense_counts[0]
@@ -218,7 +226,7 @@ class EndgameSuiteTests(unittest.TestCase):
                     )
                 elif "two_bottom_pawns" in case.name:
                     self.assertEqual(case.expected, "draw")
-                elif "two_high_pawns_vs_advisor_elephant" in case.name:
+                elif "vs_advisor_elephant" in case.name and "tactical_win" not in case.name:
                     self.assertEqual(case.expected, "draw")
                 elif "two_high_low_pawns_vs_single_cannon" in case.name:
                     self.assertEqual(case.expected, "draw")
