@@ -2,6 +2,7 @@ import unittest
 
 from chinese_chess.core.position import Position
 from chinese_chess.endgame import tablebase
+from chinese_chess.search import search
 from chinese_chess.tools.endgame_playout import play_case
 from chinese_chess.tools.endgame_suite import ENDGAME_CASES
 from chinese_chess.tools.endgame_wdl_gen import build_table
@@ -46,6 +47,33 @@ class EndgameTablebaseTests(unittest.TestCase):
                 self.assertIsNone(
                     tablebase.probe(Position.from_fen(fen))
                 )
+
+    def test_tablebase_keeps_a_found_mate_in_its_own_class(self):
+        position = Position.from_fen("9/5P3/4k4/9/9/9/9/3K5/9/9 w - - 0 1")
+        for coordinate in (
+            "d2d1", "e7f7", "f8e8", "f7e7", "e8d8", "e7f7",
+        ):
+            move = next(
+                move
+                for move in position.legal_moves()
+                if move.coordinate() == coordinate
+            )
+            position.push(move)
+        result = search(position, 8, backend="native")
+        self.assertIsNotNone(result.mate_plies)
+        self.assertGreater(result.score, 0)
+
+    def test_bottom_pawn_vs_bare_king_has_no_forced_mate(self):
+        for name in (
+            "single_bottom_pawn_vs_bare_king",
+            "single_bottom_pawn_vs_bare_king_black",
+        ):
+            case = next(
+                case for case in ENDGAME_CASES if case.name == name
+            )
+            result = search(Position.from_fen(case.fen), 8, backend="native")
+            with self.subTest(case=name):
+                self.assertIsNone(result.mate_plies)
 
     def test_defender_holds_draw_in_playout(self):
         case = next(

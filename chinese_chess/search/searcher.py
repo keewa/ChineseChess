@@ -546,6 +546,17 @@ def search(
         share_transposition,
         active_transposition_size_log,
     )
+    value = tablebase.probe(position)
+    if value is None:
+        return result
+    if value == tablebase.ATTACKER_WIN and result.mate_plies is not None:
+        attacker = tablebase.attacker_color(position)
+        if attacker is not None:
+            attacker_score = (
+                result.score if position.side == attacker else -result.score
+            )
+            if attacker_score >= MATE_DISTANCE_THRESHOLD:
+                return result
     override = tablebase.optimal_root_move(position)
     if override is None or result.best_move == override:
         return result

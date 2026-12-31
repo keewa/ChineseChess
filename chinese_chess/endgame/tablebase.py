@@ -105,7 +105,7 @@ def _is_defender_material(position: Position, color: int) -> bool:
     )
 
 
-def _attacker_color(position: Position) -> Optional[int]:
+def attacker_color(position: Position) -> Optional[int]:
     red_attacker = _is_attacker_material(position, L.RED)
     black_defender = _is_defender_material(position, L.BLACK)
     black_attacker = _is_attacker_material(position, L.BLACK)
@@ -118,7 +118,7 @@ def _attacker_color(position: Position) -> Optional[int]:
 
 
 def canonical_index(position: Position) -> Optional[int]:
-    attacker = _attacker_color(position)
+    attacker = attacker_color(position)
     if attacker is None:
         return None
     if attacker == L.RED:
@@ -199,7 +199,7 @@ def _after(position: Position, move) -> Position:
 def optimal_root_move(position: Position):
     if probe(position) is None:
         return None
-    attacker = _attacker_color(position)
+    attacker = attacker_color(position)
     if attacker is None:
         return None
     moves = position.legal_moves()
