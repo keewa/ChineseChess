@@ -1,0 +1,380 @@
+{
+  "id": "shiyong-canjv-1-knight",
+  "work": "象棋实用残局",
+  "edition": "第一集",
+  "chapter": "马类（共9局）",
+  "repository": "https://github.com/zhengguozi/qp-corpus",
+  "commit": "2d9e6d3b8a1f2537c682ca4ccb2e54268f28219b",
+  "source_directory": "XQF-象棋谱大全/残局/《象棋实用残局》第一集/马类（共9局）",
+  "cases": [
+    {
+      "number": 29,
+      "title": "第29局 一马胜单士",
+      "file": "第29局 一马胜单士.XQF",
+      "sha256": "0f245a6ad2b9e5e28774b452e6717a9ea6d10c879a7bc2fac5e7da4e6bfe974e",
+      "book_result": "red",
+      "initial_fen": "3k5/4a4/9/6N2/9/9/9/9/9/4K4 w - - 0 1",
+      "mainline": [
+        "g6f8",
+        "d9d8",
+        "f8e6",
+        "d8d7",
+        "e6g7",
+        "e8f7",
+        "g7f5",
+        "f7e8",
+        "f5d6",
+        "e8f9",
+        "d6b7",
+        "f9e8",
+        "b7c9",
+        "d7d8",
+        "c9e8",
+        "d8d9",
+        "e8c7",
+        "d9d8",
+        "c7b9",
+        "d8d7",
+        "e0e1"
+      ],
+      "move_tree_nodes": 49,
+      "selected_moves": [
+        {
+          "fen": "4k4/4a4/9/6N2/9/9/9/9/4K4/9 w - - 2 2",
+          "move": "g6f8"
+        },
+        {
+          "fen": "3k5/4aN3/9/9/9/9/9/9/4K4/9 w - - 4 3",
+          "move": "f8e6"
+        },
+        {
+          "fen": "3k5/9/5a3/4N4/9/9/9/9/4K4/9 w - - 6 4",
+          "move": "e6c7"
+        },
+        {
+          "fen": "9/3k5/2N2a3/9/9/9/9/9/4K4/9 w - - 8 5",
+          "move": "e1e0"
+        },
+        {
+          "fen": "9/3k5/9/3N5/9/9/9/9/9/4K4 w - - 3 12",
+          "move": "e0e1"
+        }
+      ]
+    },
+    {
+      "number": 30,
+      "title": "第30局 一马难胜单象",
+      "file": "第30局 一马难胜单象.XQF",
+      "sha256": "4b3827c0d11192eb40a05b9653f220b284b34114af0a76e64985e66f686f26e2",
+      "book_result": "draw",
+      "initial_fen": "3k5/9/4bN3/9/9/9/9/9/9/4K4 w - - 0 1",
+      "mainline": [
+        "e0e1",
+        "d9d8",
+        "f7e5",
+        "e7g9",
+        "e5g6",
+        "d8d9",
+        "g6f8",
+        "d9d8",
+        "e1e2",
+        "g9i7",
+        "f8h7",
+        "d8d9"
+      ],
+      "move_tree_nodes": 14
+    },
+    {
+      "number": 31,
+      "title": "第31局 一马巧胜单象",
+      "file": "第31局 一马巧胜单象.XQF",
+      "sha256": "a6511a68696cd56bdcb88aed7af5f48d459aecf078a24fd82074835017c75726",
+      "book_result": "red",
+      "initial_fen": "3k5/9/b8/9/9/7N1/9/9/9/5K3 w - - 0 1",
+      "mainline": [
+        "f0e0",
+        "a7c9",
+        "h4f5",
+        "d9d8",
+        "f5d4",
+        "d8d9",
+        "d4c6"
+      ],
+      "move_tree_nodes": 23
+    },
+    {
+      "number": 32,
+      "title": "第32局 一马巧胜单象",
+      "file": "第32局 一马巧胜单象.XQF",
+      "sha256": "d8f0e2ff917454e662c52e38d77095d13e39cff636f7627284c95332ad5b3336",
+      "book_result": "red",
+      "initial_fen": "9/1N7/4bk3/9/9/9/9/9/9/3K5 w - - 0 1",
+      "mainline": [
+        "d0e0",
+        "e7g9",
+        "b8d7",
+        "g9i7",
+        "d7f6",
+        "i7g9",
+        "f6d5",
+        "g9i7",
+        "d5f4",
+        "i7g9",
+        "f4g6"
+      ],
+      "move_tree_nodes": 34,
+      "selected_moves": [
+        {
+          "fen": "9/9/3N1k2b/9/9/9/9/9/9/4K4 w - - 4 3",
+          "move": "d7b6"
+        },
+        {
+          "fen": "4k4/9/4N4/9/9/9/9/9/9/4K4 w - - 1 8",
+          "move": "e0f0"
+        },
+        {
+          "fen": "9/2Nk5/9/9/9/9/9/9/9/5K3 w - - 5 10",
+          "move": "f0e0"
+        },
+        {
+          "fen": "9/3k5/9/3N5/9/9/9/9/9/4K4 w - - 9 12",
+          "move": "e0e1"
+        },
+        {
+          "fen": "9/5k3/9/9/3N2b2/9/9/9/9/4K4 w - - 8 5",
+          "move": "d5f4"
+        }
+      ]
+    },
+    {
+      "number": 33,
+      "title": "第33局 一马巧胜单卒（一）",
+      "file": "第33局 一马巧胜单卒（一）.XQF",
+      "sha256": "6f472058e0a8fa75cc61b84597aa980c1ab42b40abfa6db835bc6b11ba69d795",
+      "book_result": "red",
+      "initial_fen": "3k5/9/8N/2p6/9/9/9/9/9/4K4 w - - 0 1",
+      "mainline": [
+        "i7g6",
+        "c6c5",
+        "g6e5",
+        "d9e9",
+        "e0f0",
+        "e9e8",
+        "f0f1",
+        "e8d8",
+        "e5c6",
+        "d8e8",
+        "c6a5",
+        "e8e9",
+        "f1f2",
+        "e9e8",
+        "a5b7",
+        "c5c4",
+        "b7d6"
+      ],
+      "move_tree_nodes": 29,
+      "selected_moves": [
+        {
+          "fen": "4k4/9/9/9/2p1N4/9/9/9/9/4K4 w - - 2 3",
+          "move": "e0f0"
+        },
+        {
+          "fen": "9/4k4/9/9/2N6/9/9/5K3/9/9 w - - 1 10",
+          "move": "c5e4"
+        },
+        {
+          "fen": "9/9/3k5/3N5/9/9/9/5K3/9/9 w - - 5 12",
+          "move": "f2e2"
+        },
+        {
+          "fen": "9/3k5/9/3N5/9/9/9/4K4/9/9 w - - 7 13",
+          "move": "e2e1"
+        },
+        {
+          "fen": "9/4k4/9/9/9/2N6/9/5K3/9/9 w - - 1 11",
+          "move": "f2f1"
+        }
+      ]
+    },
+    {
+      "number": 34,
+      "title": "第34局 一马巧胜单卒（二）",
+      "file": "第34局 一马巧胜单卒（二）.XQF",
+      "sha256": "732475485ce37ead808b3bc84690a7d01d4c0b1a7a9c17a43a55338f3eb80fc4",
+      "book_result": "red",
+      "initial_fen": "9/9/3k3N1/2p6/9/9/9/9/9/4K4 w - - 0 1",
+      "mainline": [
+        "h7f6",
+        "d7d8",
+        "f6e8",
+        "d8d9",
+        "e8c7",
+        "d9d8",
+        "c7a6",
+        "d8d9",
+        "a6b8",
+        "d9d8",
+        "b8c6",
+        "d8d9",
+        "e0e1"
+      ],
+      "move_tree_nodes": 25
+    },
+    {
+      "number": 35,
+      "title": "第35局 一马巧胜单卒（三）",
+      "file": "第35局 一马巧胜单卒（三）.XQF",
+      "sha256": "e0c103bf386df972223ff387bb54dc10c3e3d20f55dedd128641f375a26b8a80",
+      "book_result": "red",
+      "initial_fen": "9/3k5/9/N3p4/9/9/9/9/9/4K4 w - - 0 1",
+      "mainline": [
+        "a6c5",
+        "e6e5",
+        "c5b7",
+        "d8e8",
+        "e0f0",
+        "e8e7",
+        "b7d6",
+        "e7d7",
+        "f0e0",
+        "d7e7",
+        "d6c4",
+        "e5e4",
+        "c4d6",
+        "e4e3",
+        "d6f5"
+      ],
+      "move_tree_nodes": 29,
+      "selected_moves": [
+        {
+          "fen": "9/3k5/9/4p4/9/9/3N5/9/9/4K4 w - - 4 3",
+          "move": "e0e1"
+        },
+        {
+          "fen": "3k5/9/9/4p4/9/9/3N5/9/4K4/9 w - - 6 4",
+          "move": "d3c5"
+        },
+        {
+          "fen": "3k5/9/9/9/2N1p4/9/9/9/4K4/9 w - - 0 5",
+          "move": "e1f1"
+        },
+        {
+          "fen": "9/3k5/9/9/2N1p4/9/9/9/5K3/9 w - - 2 6",
+          "move": "c5b7"
+        },
+        {
+          "fen": "9/4k4/1N7/9/4p4/9/9/9/5K3/9 w - - 4 7",
+          "move": "b7d6"
+        },
+        {
+          "fen": "9/9/4k4/9/9/9/4N4/9/9/4K4 w - - 1 14",
+          "move": "e0f0"
+        },
+        {
+          "fen": "9/9/3k5/3N5/9/9/9/9/9/5K3 w - - 7 17",
+          "move": "f0e0"
+        },
+        {
+          "fen": "9/3k5/9/3N5/9/9/9/9/9/4K4 w - - 9 18",
+          "move": "e0e1"
+        },
+        {
+          "fen": "9/3k5/9/N3p4/9/9/9/9/9/4K4 w - - 0 1",
+          "move": "a6b4"
+        },
+        {
+          "fen": "9/9/4k4/3N5/4p4/9/9/9/5K3/9 w - - 6 8",
+          "move": "f1e1"
+        }
+      ]
+    },
+    {
+      "number": 36,
+      "title": "第36局 一马和炮双士",
+      "file": "第36局 一马和炮双士.XQF",
+      "sha256": "3a61497b05561a28d57b983f400f8b97b080eaf1538e71050c205e905f03d2d5",
+      "book_result": "draw",
+      "initial_fen": "3ak4/9/5ac2/9/9/7N1/9/9/9/5K3 w - - 0 1",
+      "mainline": [
+        "h4g6",
+        "g7g9",
+        "g6h8",
+        "g9g8",
+        "h8g6"
+      ],
+      "move_tree_nodes": 7
+    },
+    {
+      "number": 37,
+      "title": "第37局 一马巧胜双士",
+      "file": "第37局 一马巧胜双士.XQF",
+      "sha256": "f51c0be89e60e9978355704e15f08d8252705bfe5f230ba8781663e4546f56e0",
+      "book_result": "red",
+      "initial_fen": "9/4a4/3ak4/N8/9/9/9/9/9/5K3 w - - 0 1",
+      "mainline": [
+        "a6b8",
+        "e8f9",
+        "b8c6",
+        "e7e8",
+        "f0f1",
+        "e8e9",
+        "c6b8",
+        "f9e8",
+        "f1f0",
+        "e8f9",
+        "b8d7"
+      ],
+      "move_tree_nodes": 19,
+      "selected_moves": [
+        {
+          "fen": "9/4a4/3ak4/N8/9/9/9/9/9/5K3 w - - 0 1",
+          "move": "a6b8"
+        },
+        {
+          "fen": "5a3/9/3Nk4/9/9/9/9/9/5K3/9 w - - 1 6",
+          "move": "d7b6"
+        },
+        {
+          "fen": "9/4a4/4k4/1N7/9/9/9/9/5K3/9 w - - 3 7",
+          "move": "b6d5"
+        },
+        {
+          "fen": "9/4a4/3k5/9/3N5/9/9/9/5K3/9 w - - 5 8",
+          "move": "f1e1"
+        },
+        {
+          "fen": "9/3ka4/9/9/3N5/9/9/9/4K4/9 w - - 7 9",
+          "move": "e1e0"
+        },
+        {
+          "fen": "9/3k5/5a3/9/3N5/9/9/9/9/4K4 w - - 9 10",
+          "move": "d5c7"
+        },
+        {
+          "fen": "9/3k5/9/3N5/9/9/9/9/9/4K4 w - - 3 17",
+          "move": "e0e1"
+        },
+        {
+          "fen": "5a3/3k5/9/9/3N5/9/9/9/9/4K4 w - - 9 10",
+          "move": "d5c7"
+        },
+        {
+          "fen": "5a3/9/2Nk5/9/9/9/9/9/9/4K4 w - - 11 11",
+          "move": "c7d9"
+        },
+        {
+          "fen": "3N1a3/3k5/9/9/9/9/9/9/9/4K4 w - - 13 12",
+          "move": "d9f8"
+        },
+        {
+          "fen": "5a3/4k4/9/1N7/9/9/9/9/5K3/9 w - - 3 7",
+          "move": "b6d5"
+        },
+        {
+          "fen": "5a3/3k5/9/9/3N5/9/9/9/5K3/9 w - - 5 8",
+          "move": "f1e1"
+        }
+      ]
+    }
+  ]
+}

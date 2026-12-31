@@ -11,7 +11,7 @@ from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 from chinese_chess.core import layout as L
 from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
-from chinese_chess.endgame.corpus import load_corpus
+from chinese_chess.endgame.corpus import load_all_corpora, load_corpus
 from chinese_chess.endgame.strategy_cards import CARD_PATH, CardKey, CardMove
 from chinese_chess.endgame.suite import ENDGAME_CASES
 
@@ -293,12 +293,14 @@ def build_cards(
             )
         except ValueError as exc:
             raise ValueError("corpus case {}: {}".format(number, exc)) from exc
-    corpus = load_corpus()
-    for case in corpus.cases:
-        for selected in case.selected_moves:
-            position = Position.from_fen(selected.fen)
-            move = _move_by_coordinate(position, selected.move)
-            strategies.append({_key(position): (move.from_square, move.to_square)})
+    for corpus in load_all_corpora():
+        for case in corpus.cases:
+            for selected in case.selected_moves:
+                position = Position.from_fen(selected.fen)
+                move = _move_by_coordinate(position, selected.move)
+                strategies.append(
+                    {_key(position): (move.from_square, move.to_square)}
+                )
     for name in (
         "single_high_pawn_vs_single_advisor",
         "single_bottom_pawn_vs_bare_king",

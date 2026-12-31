@@ -109,11 +109,21 @@ def load_corpus(path: Path = DEFAULT_MANIFEST) -> Corpus:
     )
 
 
+def load_all_corpora() -> Tuple[Corpus, ...]:
+    return tuple(
+        load_corpus(path)
+        for path in sorted(ENDGAME_CORPUS_DIR.glob("*.json"))
+    )
+
+
 def validate_corpus(corpus: Corpus) -> Tuple[str, ...]:
     errors: List[str] = []
     numbers = [case.number for case in corpus.cases]
-    if numbers != list(range(1, len(corpus.cases) + 1)):
-        errors.append("cases are not numbered continuously from 1")
+    expected_numbers = list(
+        range(numbers[0], numbers[0] + len(numbers))
+    )
+    if numbers != expected_numbers:
+        errors.append("cases are not numbered continuously")
     for field in ("file", "sha256", "initial_fen"):
         values = [getattr(case, field) for case in corpus.cases]
         if len(values) != len(set(values)):
