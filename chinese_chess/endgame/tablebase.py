@@ -3,8 +3,9 @@ from __future__ import annotations
 import struct
 import zlib
 from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from chinese_chess.core import layout as L
 from chinese_chess.core.evaluation import evaluate_for_side
@@ -14,7 +15,6 @@ from chinese_chess.paths import ENDGAME_DIR
 ATTACKER_WIN = "attacker_win"
 DRAW = "draw"
 
-TABLE_PATH = ENDGAME_DIR / "single_pawn_vs_single_advisor.wdl"
 TABLE_MAGIC = b"XQWDL1\x00\x00"
 TABLE_HEADER = struct.Struct("<8sII")
 
@@ -46,6 +46,8 @@ _PAWN_INDEX: Dict[int, int] = {
     square: index + 1 for index, square in enumerate(PAWN_SQUARES)
 }
 
+# Single pawn vs single advisor (0~1 advisor, covers captures of the advisor).
+TABLE_PATH = ENDGAME_DIR / "single_pawn_vs_single_advisor.wdl"
 STATE_COUNT = (
     len(RED_KING_SQUARES)
     * len(BLACK_KING_SQUARES)
@@ -54,6 +56,21 @@ STATE_COUNT = (
     * 2
 )
 PAYLOAD_BYTES = (STATE_COUNT * 2 + 7) // 8
+
+# Single pawn vs two advisors (exactly 2 advisors, captures fall into TABLE_PATH).
+TWO_ADVISOR_TABLE_PATH = ENDGAME_DIR / "single_pawn_vs_two_advisors.wdl"
+ADVISOR_PAIRS = tuple(combinations(ADVISOR_SQUARES, 2))
+_TWO_ADVISOR_INDEX: Dict[Tuple[int, int], int] = {
+    tuple(sorted(pair)): index + 1 for index, pair in enumerate(ADVISOR_PAIRS)
+}
+TWO_ADVISOR_STATE_COUNT = (
+    len(RED_KING_SQUARES)
+    * len(BLACK_KING_SQUARES)
+    * len(ADVISOR_PAIRS)
+    * (len(PAWN_SQUARES) + 1)
+    * 2
+)
+TWO_ADVISOR_PAYLOAD_BYTES = (TWO_ADVISOR_STATE_COUNT * 2 + 7) // 8
 
 
 def encode_state(
@@ -71,123 +88,146 @@ def encode_state(
     bp = 0 if pawn is None else _PAWN_INDEX.get(pawn)
     if ba is None or bp is None:
         return None
-    return ((((rk * 9 + bk) * 6 + ba) * 56 + bp) * 2 + side)
+    return ((((rk * 9 + bk) * 6 + ba) * (len(PAWN_SQUARES) + 1) + bp) * 2 + side)
 
 
-def _first_square(position: Position, piece: int) -> Optional[int]:
-    mask = position.pieces[piece]
-    if not mask:
+def encode_two_advisor_state(
+    red_king: int,
+    black_king: int,
+    advisors: Tuple[int, int],
+    pawn: Optional[int],
+    side: int,
+) -> Optional[int]:
+    rk = _RED_KING_INDEX.get(red_king)
+    bk = _BLACK_KING_INDEX.get(black_king)
+    ba = _TWO_ADVISOR_INDEX.get(tuple(sorted(advisors)))
+    bp = 0 if pawn is None else _PAWN_INDEX.get(pawn)
+    if rk is None or bk is None or ba is None or bp is None:
         return None
-    return (mask & -mask).bit_length() - 1
+    pair_count = len(ADVISOR_PAIRS)
+    pawn_count = len(PAWN_SQUARES) + 1
+    return ((((rk * 9 + bk) * pair_count + (ba - 1)) * pawn_count + bp) * 2 + side)
 
 
-def _is_attacker_material(position: Position, color: int) -> bool:
+def _squares(mask: int) -> List[int]:
+    out: List[int] = []
+    while mask:
+        low = mask & -mask
+        out.append(low.bit_length() - 1)
+        mask ^= low
+    return out
+
+
+def _piece_data(position: Position, color: int):
     base = color * L.PIECES_PER_SIDE
     if position.pieces[base + L.KING].bit_count() != 1:
-        return False
-    if position.pieces[base + L.PAWN].bit_count() > 1:
-        return False
-    return all(
-        position.pieces[base + piece_type].bit_count() == 0
-        for piece_type in (L.ADVISOR, L.ELEPHANT, L.HORSE, L.ROOK, L.CANNON)
+        return None
+    for piece_type in (L.ELEPHANT, L.HORSE, L.ROOK, L.CANNON):
+        if position.pieces[base + piece_type]:
+            return None
+    pawns = _squares(position.pieces[base + L.PAWN])
+    advisors = _squares(position.pieces[base + L.ADVISOR])
+    if len(pawns) > 1:
+        return None
+    return (
+        (position.pieces[base + L.KING] & -position.pieces[base + L.KING]).bit_length() - 1,
+        pawns[0] if pawns else None,
+        tuple(advisors),
     )
 
 
-def _is_defender_material(position: Position, color: int) -> bool:
-    base = color * L.PIECES_PER_SIDE
-    if position.pieces[base + L.KING].bit_count() != 1:
-        return False
-    if position.pieces[base + L.ADVISOR].bit_count() > 1:
-        return False
-    return all(
-        position.pieces[base + piece_type].bit_count() == 0
-        for piece_type in (L.ELEPHANT, L.HORSE, L.ROOK, L.CANNON, L.PAWN)
-    )
-
-
-def attacker_color(position: Position) -> Optional[int]:
-    red_attacker = _is_attacker_material(position, L.RED)
-    black_defender = _is_defender_material(position, L.BLACK)
-    black_attacker = _is_attacker_material(position, L.BLACK)
-    red_defender = _is_defender_material(position, L.RED)
-    if red_attacker and black_defender:
-        return L.RED
-    if black_attacker and red_defender:
-        return L.BLACK
-    return None
-
-
-def canonical_index(position: Position) -> Optional[int]:
-    attacker = attacker_color(position)
-    if attacker is None:
+def _canonical(position: Position):
+    """Return (attacker, rk, bk, black_advisors, red_pawn, side) in normalized form."""
+    red = _piece_data(position, L.RED)
+    black = _piece_data(position, L.BLACK)
+    if red is None or black is None:
         return None
-    if attacker == L.RED:
-        red_king = _first_square(
-            position, L.RED * L.PIECES_PER_SIDE + L.KING
-        )
-        black_king = _first_square(
-            position, L.BLACK * L.PIECES_PER_SIDE + L.KING
-        )
-        advisor = _first_square(
-            position, L.BLACK * L.PIECES_PER_SIDE + L.ADVISOR
-        )
-        pawn = _first_square(position, L.RED * L.PIECES_PER_SIDE + L.PAWN)
-        side = 0 if position.side == L.RED else 1
-    else:
-        red_king_piece = _first_square(
-            position, L.RED * L.PIECES_PER_SIDE + L.KING
-        )
-        black_king_piece = _first_square(
-            position, L.BLACK * L.PIECES_PER_SIDE + L.KING
-        )
-        red_advisor = _first_square(
-            position, L.RED * L.PIECES_PER_SIDE + L.ADVISOR
-        )
-        black_pawn = _first_square(
-            position, L.BLACK * L.PIECES_PER_SIDE + L.PAWN
-        )
-
+    rk, rp, ra = red
+    bk, bp, ba = black
+    if not ra and bp is None and len(ba) in (1, 2):
+        return L.RED, rk, bk, ba, rp, (0 if position.side == L.RED else 1)
+    if not ba and rp is None and len(ra) in (1, 2):
         def flip(square: Optional[int]) -> Optional[int]:
             if square is None:
                 return None
             return (9 - square // 9) * 9 + square % 9
 
-        red_king = flip(black_king_piece)
-        black_king = flip(red_king_piece)
-        advisor = flip(red_advisor)
-        pawn = flip(black_pawn)
-        side = 0 if position.side == L.BLACK else 1
-    assert red_king is not None and black_king is not None
-    return encode_state(red_king, black_king, advisor, pawn, side)
+        assert rp is None
+        return (
+            L.BLACK,
+            flip(bk),
+            flip(rk),
+            tuple(flip(square) for square in ra),
+            flip(bp),
+            (0 if position.side == L.BLACK else 1),
+        )
+    return None
 
 
-@lru_cache(maxsize=1)
-def _payload() -> bytes:
-    raw = TABLE_PATH.read_bytes()
+def attacker_color(position: Position) -> Optional[int]:
+    info = _canonical(position)
+    return None if info is None else info[0]
+
+
+def canonical_index(position: Position) -> Optional[int]:
+    info = _canonical(position)
+    if info is None or len(info[3]) != 1:
+        return None
+    _, rk, bk, advisors, pawn, side = info
+    return encode_state(rk, bk, advisors[0], pawn, side)
+
+
+def canonical_two_advisor_index(position: Position) -> Optional[int]:
+    info = _canonical(position)
+    if info is None or len(info[3]) != 2:
+        return None
+    _, rk, bk, advisors, pawn, side = info
+    return encode_two_advisor_state(rk, bk, advisors, pawn, side)
+
+
+@lru_cache(maxsize=2)
+def _payload(path: Path, count: int, size: int) -> bytes:
+    raw = path.read_bytes()
     if len(raw) < TABLE_HEADER.size:
         raise ValueError("endgame table is too short")
-    magic, count, checksum = TABLE_HEADER.unpack_from(raw, 0)
+    magic, state_count, checksum = TABLE_HEADER.unpack_from(raw, 0)
     if magic != TABLE_MAGIC:
         raise ValueError("endgame table has an unknown magic")
     payload = raw[TABLE_HEADER.size :]
-    if count != STATE_COUNT or len(payload) != PAYLOAD_BYTES:
+    if state_count != count or len(payload) != size:
         raise ValueError("endgame table has an unexpected shape")
     if zlib.crc32(payload) & 0xFFFFFFFF != checksum:
         raise ValueError("endgame table checksum mismatch")
     return payload
 
 
-def _value_at(index: int) -> str:
-    packed = _payload()[index >> 2]
+def _value_at(
+    index: Optional[int], path: Path, count: int, size: int
+) -> Optional[str]:
+    assert index is not None
+    packed = _payload(path, count, size)[index >> 2]
     value = (packed >> ((index & 3) * 2)) & 3
     return ATTACKER_WIN if value == 1 else DRAW
 
 
 def probe(position: Position) -> Optional[str]:
-    index = canonical_index(position)
-    if index is None:
+    info = _canonical(position)
+    if info is None:
         return None
-    return _value_at(index)
+    _, rk, bk, advisors, pawn, side = info
+    if len(advisors) == 1:
+        return _value_at(
+            encode_state(rk, bk, advisors[0], pawn, side),
+            TABLE_PATH,
+            STATE_COUNT,
+            PAYLOAD_BYTES,
+        )
+    return _value_at(
+        encode_two_advisor_state(rk, bk, advisors, pawn, side),
+        TWO_ADVISOR_TABLE_PATH,
+        TWO_ADVISOR_STATE_COUNT,
+        TWO_ADVISOR_PAYLOAD_BYTES,
+    )
 
 
 def _after(position: Position, move) -> Position:
