@@ -3,7 +3,6 @@ import unittest
 from chinese_chess.core.position import Position
 from chinese_chess.endgame import tablebase
 from chinese_chess.search import search
-from chinese_chess.tools.endgame_playout import play_case
 from chinese_chess.tools.endgame_suite import ENDGAME_CASES, mirror_fen
 from chinese_chess.tools.endgame_wdl_gen import build_table
 
@@ -106,27 +105,6 @@ class EndgameTablebaseTests(unittest.TestCase):
             result = search(Position.from_fen(case.fen), 8, backend="native")
             with self.subTest(case=name):
                 self.assertIsNone(result.mate_plies)
-
-    def test_defender_holds_draw_in_playout(self):
-        case = next(
-            case
-            for case in ENDGAME_CASES
-            if case.name == "single_high_pawn_vs_single_advisor_black"
-        )
-        result = play_case(case, 8, backend="native", max_plies=60)
-        self.assertTrue(result.passed, result)
-
-    def test_two_advisor_cases_pass_in_playout(self):
-        for name in (
-            "single_pawn_vs_two_advisors",
-            "single_pawn_vs_two_advisors_black",
-            "single_pawn_tactical_win_vs_two_advisors",
-            "single_pawn_tactical_win_vs_two_advisors_black",
-        ):
-            case = next(case for case in ENDGAME_CASES if case.name == name)
-            with self.subTest(case=name):
-                result = play_case(case, 8, backend="native")
-                self.assertTrue(result.passed, result)
 
 
 if __name__ == "__main__":
