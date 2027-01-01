@@ -12,13 +12,18 @@ from chinese_chess.core import layout as L
 from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
 from chinese_chess.endgame.corpus import load_all_corpora, load_corpus
-from chinese_chess.endgame.strategy_cards import CARD_PATH, CardKey, CardMove
+from chinese_chess.endgame.strategy_cards import (
+    CARD_PATH,
+    Card,
+    CardKey,
+    DRAW,
+    LOSS,
+    WIN,
+)
 from chinese_chess.endgame.suite import ENDGAME_CASES
 
 
-WIN = "win"
-DRAW = "draw"
-_MAGIC = b"XQSC1\x00\x00\x00"
+_MAGIC = b"XQSC2\x00\x00\x00"
 _FELICITY_ILLEGAL = 10004
 _FELICITY_MISSING = 10006
 
@@ -153,8 +158,8 @@ def _strategy(
     controller_color: int,
     *,
     allow_draw: bool,
-) -> Dict[CardKey, CardMove]:
-    cards: Dict[CardKey, CardMove] = {}
+) -> Dict[CardKey, Card]:
+    cards: Dict[CardKey, Card] = {}
     seen: Set[CardKey] = set()
     origin: Dict[CardKey, Tuple[CardKey, str]] = {}
     frontier = [seed]
@@ -233,7 +238,10 @@ def _strategy(
                     )
                 selected = min(choices, key=lambda item: item[0])
             move = selected[2]
-            cards[key] = move.from_square, move.to_square
+            cards[key] = Card(
+                (move.from_square, move.to_square),
+                WIN if outcome > 0 else DRAW,
+            )
             opponent = _after(position, move)
             for reply in opponent.legal_moves():
                 child = _after(opponent, reply)
@@ -262,8 +270,8 @@ def _corpus_seed(number: int) -> Position:
 def build_cards(
     oracle: FelicityOracle,
     proof_oracle: ProofSearchOracle,
-) -> Dict[CardKey, CardMove]:
-    result: Dict[CardKey, CardMove] = {}
+) -> Dict[CardKey, Card]:
+    result: Dict[CardKey, Card] = {}
     strategies = []
     for name in (
         "single_high_pawn_tactical_win_vs_single_advisor",
@@ -299,7 +307,12 @@ def build_cards(
                 position = Position.from_fen(selected.fen)
                 move = _move_by_coordinate(position, selected.move)
                 strategies.append(
-                    {_key(position): (move.from_square, move.to_square)}
+                    {
+                        _key(position): Card(
+                            (move.from_square, move.to_square),
+                            WIN,
+                        )
+                    }
                 )
     for name in (
         "single_high_pawn_vs_single_advisor",
@@ -326,18 +339,29 @@ def build_cards(
     except ValueError as exc:
         raise ValueError("search-proven strategy: {}".format(exc)) from exc
     for cards in strategies:
-        for key, move in cards.items():
+        for key, card in cards.items():
             previous = result.get(key)
-            if previous is not None and previous != move:
-                raise ValueError("two strategies disagree on a card move")
-            result[key] = move
+            if previous is not None and previous != card:
+                raise ValueError("two strategies disagree on a card")
+            result[key] = card
     return result
 
 
-def encode_cards(cards: Dict[CardKey, CardMove]) -> bytes:
+def encode_cards(cards: Dict[CardKey, Card]) -> bytes:
     lines = []
-    for (board, side), (source, target) in sorted(cards.items()):
-        lines.append("{}|{}|{}|{}".format(board, side, source, target))
+    for (board, side), card in sorted(cards.items()):
+        if card.result not in (LOSS, DRAW, WIN):
+            raise ValueError("invalid strategy card result")
+        source, target = card.move
+        lines.append(
+            "{}|{}|{}|{}|{}".format(
+                board,
+                side,
+                source,
+                target,
+                card.result,
+            )
+        )
     payload = "\n".join(lines).encode("utf-8")
     return _MAGIC + zlib.compress(payload, level=9)
 

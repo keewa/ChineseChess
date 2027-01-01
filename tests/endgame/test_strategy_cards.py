@@ -2,6 +2,7 @@ import unittest
 
 from chinese_chess.core.position import Position
 from chinese_chess.endgame import strategy_cards
+from chinese_chess.endgame.strategy_card_gen import encode_cards
 from chinese_chess.endgame.suite import mirror_fen
 
 
@@ -9,10 +10,13 @@ TWO_PAWNS_WIN = "4k4/2P1a4/4b4/3P5/6b2/9/9/9/9/4K4 w - - 0 1"
 
 
 class StrategyCardTests(unittest.TestCase):
-    def test_every_card_names_a_legal_move(self):
+    def test_every_card_has_a_result_and_legal_move(self):
         table = strategy_cards.cards()
         self.assertTrue(table)
-        for (board, side), (source, target) in table.items():
+        self.assertIn(strategy_cards.WIN, {card.result for card in table.values()})
+        self.assertIn(strategy_cards.DRAW, {card.result for card in table.values()})
+        for (board, side), card in table.items():
+            source, target = card.move
             fen = "{} {} - - 0 1".format(board, "w" if side == 0 else "b")
             position = Position.from_fen(fen)
             moves = {
@@ -20,27 +24,46 @@ class StrategyCardTests(unittest.TestCase):
                 for move in position.legal_moves()
             }
             with self.subTest(fen=fen, move=(source, target)):
+                self.assertIn(
+                    card.result,
+                    (
+                        strategy_cards.LOSS,
+                        strategy_cards.DRAW,
+                        strategy_cards.WIN,
+                    ),
+                )
                 self.assertIn((source, target), moves)
 
-    def test_cards_apply_to_both_colors(self):
+    def test_cards_apply_move_and_result_to_both_colors(self):
         red = Position.from_fen(TWO_PAWNS_WIN)
         black = Position.from_fen(mirror_fen(TWO_PAWNS_WIN))
-        red_move = strategy_cards.card_move(red)
-        black_move = strategy_cards.card_move(black)
-        self.assertIsNotNone(red_move)
-        self.assertIsNotNone(black_move)
+        red_entry = strategy_cards.card(red)
+        black_entry = strategy_cards.card(black)
+        self.assertIsNotNone(red_entry)
+        self.assertIsNotNone(black_entry)
+        red_move, red_result = red_entry
+        black_move, black_result = black_entry
 
         def flip(square):
             return (9 - square // 9) * 9 + square % 9
 
         self.assertEqual(black_move.from_square, flip(red_move.from_square))
         self.assertEqual(black_move.to_square, flip(red_move.to_square))
+        self.assertEqual(black_result, red_result)
+        self.assertEqual(red_result, strategy_cards.WIN)
 
     def test_unknown_position_does_not_claim_a_move(self):
         initial = Position.from_fen(
             "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1"
         )
+        self.assertIsNone(strategy_cards.card(initial))
         self.assertIsNone(strategy_cards.card_move(initial))
+
+    def test_card_encoding_preserves_move_and_result(self):
+        table = strategy_cards.cards()
+        entries = dict(list(table.items())[:20])
+        encoded = encode_cards(entries)
+        self.assertEqual(strategy_cards.decode_cards(encoded), entries)
 
 
 if __name__ == "__main__":

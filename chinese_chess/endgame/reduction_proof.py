@@ -352,14 +352,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
             if args.output_cards is not None:
                 from chinese_chess.endgame.strategy_card_gen import encode_cards
-                from chinese_chess.endgame.strategy_cards import cards
+                from chinese_chess.endgame.strategy_cards import (
+                    Card,
+                    WIN,
+                    cards,
+                )
 
                 merged = dict(cards())
                 for key, move in solver.strategy.items():
+                    card = Card(move, WIN)
                     previous = merged.get(key)
-                    if previous is not None and previous != move:
+                    if previous is not None and previous != card:
                         raise ValueError("strategy card conflict at {}".format(key))
-                    merged[key] = move
+                    merged[key] = card
                 args.output_cards.write_bytes(encode_cards(merged))
                 print("wrote", len(merged), "cards ->", args.output_cards)
         if depth == 2 and not solved:
