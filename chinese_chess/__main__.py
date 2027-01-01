@@ -56,11 +56,11 @@ _COMMANDS: Mapping[str, tuple[str, str]] = {
     ),
     "endgame-playout": (
         "chinese_chess.endgame.playout:main",
-        "残局对局制基线",
+        "残局对局诊断与基线",
     ),
     "endgame-corpus": (
         "chinese_chess.endgame.corpus:main",
-        "核对有出处的残局书谱用例",
+        "核对或生成残局书谱清单",
     ),
     "endgame-wdl-gen": (
         "chinese_chess.endgame.wdl_gen:main",

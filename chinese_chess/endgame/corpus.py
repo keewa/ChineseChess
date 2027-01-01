@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
@@ -33,6 +34,7 @@ class CorpusCase:
     mainline: Tuple[str, ...]
     move_tree_nodes: int
     selected_moves: Tuple[SelectedMove, ...] = ()
+    guide_mainline: bool = False
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,9 @@ def load_corpus(path: Path = DEFAULT_MANIFEST) -> Corpus:
         raw_selected = raw.get("selected_moves", [])
         if not isinstance(raw_selected, list):
             raise ValueError("corpus selected moves must be a list")
+        guide_mainline = raw.get("guide_mainline", False)
+        if not isinstance(guide_mainline, bool):
+            raise ValueError("corpus guide_mainline must be true or false")
         selected = []
         for item in raw_selected:
             if not isinstance(item, dict):
@@ -95,6 +100,7 @@ def load_corpus(path: Path = DEFAULT_MANIFEST) -> Corpus:
                 mainline=tuple(mainline),
                 move_tree_nodes=int(raw["move_tree_nodes"]),
                 selected_moves=tuple(selected),
+                guide_mainline=guide_mainline,
             )
         )
     return Corpus(
@@ -113,6 +119,117 @@ def load_all_corpora() -> Tuple[Corpus, ...]:
     return tuple(
         load_corpus(path)
         for path in sorted(ENDGAME_CORPUS_DIR.glob("*.json"))
+    )
+
+
+def _case_number(filename: str) -> int:
+    match = re.match(r"^第(\d+)局", filename)
+    if match is None:
+        raise ValueError("不能从文件名确定局号：{}".format(filename))
+    return int(match.group(1))
+
+
+def build_corpus(
+    source_directory: Path,
+    *,
+    identifier: str,
+    work: str,
+    edition: str,
+    chapter: str,
+    repository: str,
+    commit: str,
+    source_path: Optional[str] = None,
+) -> Corpus:
+    files = sorted(
+        (
+            path
+            for path in source_directory.glob("*.XQF")
+            if path.is_file()
+        ),
+        key=lambda path: _case_number(path.name),
+    )
+    if not files:
+        raise ValueError("原谱目录中没有 XQF 文件：{}".format(source_directory))
+    cases = []
+    numbers = set()
+    for path in files:
+        number = _case_number(path.name)
+        if number in numbers:
+            raise ValueError("原谱目录中存在重复局号：{}".format(number))
+        numbers.add(number)
+        raw = path.read_bytes()
+        game = parse_xqf(raw)
+        errors = validate_game(game)
+        if errors:
+            raise ValueError(
+                "{}：{}".format(path.name, "；".join(errors))
+            )
+        if game.result not in ("red", "black", "draw"):
+            raise ValueError("{} 缺少有效谱载结果".format(path.name))
+        cases.append(
+            CorpusCase(
+                number=number,
+                title=game.title,
+                file=path.name,
+                sha256=hashlib.sha256(raw).hexdigest(),
+                book_result=game.result,
+                initial_fen=game.initial_fen,
+                mainline=game.mainline,
+                move_tree_nodes=game.node_count,
+            )
+        )
+    corpus = Corpus(
+        identifier=identifier,
+        work=work,
+        edition=edition,
+        chapter=chapter,
+        repository=repository,
+        commit=commit,
+        source_directory=source_path or source_directory.as_posix(),
+        cases=tuple(cases),
+    )
+    errors = validate_corpus(corpus)
+    if errors:
+        raise ValueError("；".join(errors))
+    return corpus
+
+
+def write_corpus(corpus: Corpus, path: Path) -> None:
+    cases = []
+    for case in corpus.cases:
+        raw = {
+            "number": case.number,
+            "title": case.title,
+            "file": case.file,
+            "sha256": case.sha256,
+            "book_result": case.book_result,
+            "initial_fen": case.initial_fen,
+            "mainline": list(case.mainline),
+            "move_tree_nodes": case.move_tree_nodes,
+        }
+        if case.selected_moves:
+            raw["selected_moves"] = [
+                {"fen": item.fen, "move": item.move}
+                for item in case.selected_moves
+            ]
+        if case.guide_mainline:
+            raw["guide_mainline"] = True
+        cases.append(raw)
+    payload = {
+        "id": corpus.identifier,
+        "work": corpus.work,
+        "edition": corpus.edition,
+        "chapter": corpus.chapter,
+        "repository": corpus.repository,
+        "commit": corpus.commit,
+        "source_directory": corpus.source_directory,
+        "cases": cases,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -216,7 +333,7 @@ def compare_sources(corpus: Corpus, source_directory: Path) -> Tuple[str, ...]:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="核对残局书谱用例")
+    parser = argparse.ArgumentParser(description="核对或从原谱生成残局书谱清单")
     parser.add_argument(
         "--manifest",
         type=Path,
@@ -226,13 +343,69 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--source-dir",
         type=Path,
-        help="同时对照原始 XQF 文件和校验值",
+        help="原始 XQF 目录；核对时比对校验值，生成时作为输入",
+    )
+    parser.add_argument(
+        "--write-manifest",
+        type=Path,
+        help="从 --source-dir 生成清单并写入此路径",
+    )
+    parser.add_argument("--id", dest="identifier", help="清单标识")
+    parser.add_argument("--work", help="书名")
+    parser.add_argument("--edition", help="版本或集数")
+    parser.add_argument("--chapter", help="章节名")
+    parser.add_argument("--repository", help="原谱仓库地址")
+    parser.add_argument("--commit", help="固定原谱提交")
+    parser.add_argument(
+        "--source-path",
+        help="写入清单的来源目录标识，默认使用 --source-dir",
     )
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.write_manifest is not None:
+        required = (
+            ("--source-dir", args.source_dir),
+            ("--id", args.identifier),
+            ("--work", args.work),
+            ("--edition", args.edition),
+            ("--chapter", args.chapter),
+            ("--repository", args.repository),
+            ("--commit", args.commit),
+        )
+        missing = [flag for flag, value in required if not value]
+        if missing:
+            parser.error(
+                "生成清单缺少参数：" + " ".join(missing)
+            )
+        try:
+            corpus = build_corpus(
+                args.source_dir,
+                identifier=args.identifier,
+                work=args.work,
+                edition=args.edition,
+                chapter=args.chapter,
+                repository=args.repository,
+                commit=args.commit,
+                source_path=args.source_path,
+            )
+        except (OSError, ValueError) as exc:
+            print("错误：{}".format(exc))
+            return 1
+        write_corpus(corpus, args.write_manifest)
+        print(
+            "{} {} {}：{} 局 -> {}".format(
+                corpus.work,
+                corpus.edition,
+                corpus.chapter,
+                len(corpus.cases),
+                args.write_manifest,
+            )
+        )
+        return 0
     corpus = load_corpus(args.manifest)
     errors = list(validate_corpus(corpus))
     if args.source_dir is not None:

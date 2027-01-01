@@ -12,7 +12,7 @@ from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 from chinese_chess.core import layout as L
 from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
-from chinese_chess.endgame.corpus import load_all_corpora
+from chinese_chess.endgame.corpus import Corpus, load_all_corpora
 from chinese_chess.endgame.strategy_cards import (
     CARD_PATH,
     Card,
@@ -21,6 +21,7 @@ from chinese_chess.endgame.strategy_cards import (
     LOSS,
     CardResult,
     WIN,
+    decode_cards,
 )
 from chinese_chess.endgame.suite import ENDGAME_CASES
 
@@ -317,6 +318,67 @@ def _supplementary_cards() -> Dict[CardKey, Card]:
     return result
 
 
+def _book_card_result(case, position: Position) -> CardResult:
+    if case.book_result == "draw":
+        return DRAW
+    if (case.book_result == "red") == (position.side == RED):
+        return WIN
+    return LOSS
+
+
+def corpus_guide_cards(corpus: Corpus) -> Dict[CardKey, Card]:
+    result: Dict[CardKey, Card] = {}
+
+    def add(position: Position, coordinate: str) -> None:
+        move = _move_by_coordinate(position, coordinate)
+        key = _key(position)
+        card = Card(
+            (move.from_square, move.to_square),
+            _book_card_result(case, position),
+        )
+        previous = result.get(key)
+        if previous is not None and previous != card:
+            raise ValueError(
+                "corpus case {} has conflicting choices at {}".format(
+                    case.number,
+                    position.fen(),
+                )
+            )
+        result[key] = card
+
+    for case in corpus.cases:
+        for selected in case.selected_moves:
+            position = Position.from_fen(selected.fen)
+            add(position, selected.move)
+        if case.guide_mainline:
+            position = Position.from_fen(case.initial_fen)
+            for coordinate in case.mainline:
+                add(position, coordinate)
+                move = _move_by_coordinate(position, coordinate)
+                position.push(move)
+    return result
+
+
+def all_corpus_guide_cards() -> Dict[CardKey, Card]:
+    result: Dict[CardKey, Card] = {}
+    for corpus in load_all_corpora():
+        for key, card in corpus_guide_cards(corpus).items():
+            previous = result.get(key)
+            if previous is not None and previous != card:
+                raise ValueError(
+                    "two corpus cases disagree on a card at {}".format(key)
+                )
+            result[key] = card
+    return result
+
+
+def overlay_cards(base: Dict[CardKey, Card]) -> Dict[CardKey, Card]:
+    result = dict(base)
+    result.update(all_corpus_guide_cards())
+    result.update(_supplementary_cards())
+    return result
+
+
 def build_cards(
     oracle: FelicityOracle,
     proof_oracle: ProofSearchOracle,
@@ -352,24 +414,7 @@ def build_cards(
         except ValueError as exc:
             raise ValueError("corpus case {}: {}".format(number, exc)) from exc
     for corpus in load_all_corpora():
-        for case in corpus.cases:
-            for selected in case.selected_moves:
-                position = Position.from_fen(selected.fen)
-                move = _move_by_coordinate(position, selected.move)
-                if case.book_result == "draw":
-                    card_result = DRAW
-                elif (case.book_result == "red") == (position.side == RED):
-                    card_result = WIN
-                else:
-                    card_result = LOSS
-                strategies.append(
-                    {
-                        _key(position): Card(
-                            (move.from_square, move.to_square),
-                            card_result,
-                        )
-                    }
-                )
+        strategies.append(corpus_guide_cards(corpus))
     for name in (
         "single_high_pawn_vs_single_advisor",
         "single_bottom_pawn_vs_bare_king",
@@ -424,13 +469,35 @@ def encode_cards(cards: Dict[CardKey, Card]) -> bytes:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Extract cards with Felicity EGTB")
-    parser.add_argument("--felicity", required=True, type=Path)
-    parser.add_argument("--oracle-dir", required=True, type=Path)
+    parser = argparse.ArgumentParser(description="生成策略卡库")
+    parser.add_argument(
+        "--felicity",
+        type=Path,
+        help="Felicity 原生探测程序；完整重建时必填",
+    )
+    parser.add_argument(
+        "--oracle-dir",
+        type=Path,
+        help="Felicity 残局表目录；完整重建时必填",
+    )
+    parser.add_argument(
+        "--overlay-on",
+        type=Path,
+        help="在现有卡库上叠加书谱选择和补充卡，不重跑完整表提取",
+    )
     parser.add_argument("--output", default=str(CARD_PATH))
     args = parser.parse_args(argv)
-    oracle = FelicityOracle(args.felicity, args.oracle_dir)
-    cards = build_cards(oracle, ProofSearchOracle(depth=14))
+    if args.overlay_on is not None:
+        try:
+            base = decode_cards(args.overlay_on.read_bytes())
+        except (OSError, ValueError) as exc:
+            parser.error("无法读取叠加卡库：{}".format(exc))
+        cards = overlay_cards(base)
+    else:
+        if args.felicity is None or args.oracle_dir is None:
+            parser.error("完整重建需要 --felicity 和 --oracle-dir")
+        oracle = FelicityOracle(args.felicity, args.oracle_dir)
+        cards = build_cards(oracle, ProofSearchOracle(depth=14))
     data = encode_cards(cards)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -1,12 +1,15 @@
 import unittest
+from dataclasses import replace
 
 from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
 from chinese_chess.endgame import strategy_cards
-from chinese_chess.endgame.corpus import load_all_corpora
+from chinese_chess.endgame.corpus import Corpus, CorpusCase, load_all_corpora
 from chinese_chess.endgame.strategy_card_gen import (
     _supplementary_cards,
+    corpus_guide_cards,
     encode_cards,
+    overlay_cards,
 )
 from chinese_chess.endgame.suite import mirror_fen
 
@@ -101,6 +104,56 @@ class StrategyCardTests(unittest.TestCase):
                         move, result = entry
                         self.assertEqual(move.coordinate(), selected.move)
                         self.assertEqual(result, expected_result)
+
+    def test_guide_mainline_expands_both_sides_with_book_results(self):
+        case = CorpusCase(
+            number=1,
+            title="第1局 测试",
+            file="第1局 测试.XQF",
+            sha256="0" * 64,
+            book_result="red",
+            initial_fen="4k4/9/9/4P4/9/9/9/9/9/4K4 w - - 0 1",
+            mainline=("e6e7", "e9d9"),
+            move_tree_nodes=2,
+            guide_mainline=True,
+        )
+        corpus = Corpus(
+            identifier="test",
+            work="测试",
+            edition="第一集",
+            chapter="测试",
+            repository="https://example.invalid",
+            commit="abc123",
+            source_directory="测试",
+            cases=(case,),
+        )
+        guided = corpus_guide_cards(corpus)
+        self.assertEqual(len(guided), 2)
+        self.assertEqual(
+            {card.result for card in guided.values()},
+            {strategy_cards.WIN, strategy_cards.LOSS},
+        )
+        draw = corpus_guide_cards(
+            replace(corpus, cases=(replace(case, book_result="draw"),))
+        )
+        self.assertEqual(
+            {card.result for card in draw.values()},
+            {strategy_cards.DRAW},
+        )
+
+    def test_overlay_preserves_base_cards_and_adds_book_choices(self):
+        base = {
+            ("9/9/9/9/9/9/9/9/9/9", 0): strategy_cards.Card((0, 1), 0)
+        }
+        overlaid = overlay_cards(base)
+        self.assertEqual(overlaid[("9/9/9/9/9/9/9/9/9/9", 0)], base[
+            ("9/9/9/9/9/9/9/9/9/9", 0)
+        ])
+        self.assertGreater(len(overlaid), len(base))
+
+    def test_overlay_reproduces_current_distribution(self):
+        table = strategy_cards.cards()
+        self.assertEqual(overlay_cards(table), table)
 
 
 if __name__ == "__main__":
