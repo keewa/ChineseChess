@@ -1,5 +1,8 @@
+import json
+import tempfile
 import unittest
 from dataclasses import replace
+from pathlib import Path
 
 from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
@@ -12,6 +15,7 @@ from chinese_chess.endgame.strategy_card_gen import (
     overlay_cards,
 )
 from chinese_chess.endgame.suite import mirror_fen
+from chinese_chess.paths import ENDGAME_CORPUS_DIR, ENDGAME_SUPPLEMENTS_DIR
 
 
 TWO_PAWNS_WIN = "4k4/2P1a4/4b4/3P5/6b2/9/9/9/9/4K4 w - - 0 1"
@@ -80,6 +84,49 @@ class StrategyCardTests(unittest.TestCase):
         for key, card in supplements.items():
             with self.subTest(key=key):
                 self.assertEqual(table.get(key), card)
+
+    def test_supplement_fragments_are_scoped_to_corpora(self):
+        manifest_names = {
+            path.stem for path in ENDGAME_CORPUS_DIR.glob("*.json")
+        }
+        fragment_names = {
+            path.stem for path in ENDGAME_SUPPLEMENTS_DIR.glob("*.json")
+        }
+        self.assertIn("_common", fragment_names)
+        self.assertNotIn("_common", manifest_names)
+        self.assertEqual(
+            fragment_names - {"_common"} - manifest_names,
+            set(),
+        )
+
+    def test_supplements_conflicting_across_fragments_are_rejected(self):
+        position = Position.from_fen(TWO_PAWNS_WIN)
+        moves = position.legal_moves()
+        self.assertGreaterEqual(len(moves), 2)
+        entries = [
+            {
+                "fen": position.fen(),
+                "move": moves[0].coordinate(),
+                "result": strategy_cards.WIN,
+            },
+            {
+                "fen": position.fen(),
+                "move": moves[1].coordinate(),
+                "result": strategy_cards.WIN,
+            },
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name, entry in zip(("one.json", "two.json"), entries):
+                (root / name).write_text(
+                    json.dumps([entry], ensure_ascii=False),
+                    encoding="utf-8",
+                )
+            with self.assertRaisesRegex(
+                ValueError,
+                "conflicting strategy card supplements",
+            ):
+                _supplementary_cards(root)
 
     def test_corpus_selected_moves_match_the_distributed_table(self):
         for corpus in load_all_corpora():
