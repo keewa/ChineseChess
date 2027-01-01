@@ -125,3 +125,36 @@ def card(position: Position):
 def card_move(position: Position):
     entry = card(position)
     return None if entry is None else entry[0]
+
+
+@lru_cache(maxsize=1)
+def native_entries():
+    table = cards()
+    entries: Dict[int, Tuple[int, int, int]] = {}
+    for (board, side), entry in table.items():
+        source, target = entry.move
+        for target_board, target_side, source_square, target_square in (
+            (board, side, source, target),
+            (
+                _mirror_board(board),
+                1 - side,
+                (9 - source // 9) * 9 + source % 9,
+                (9 - target // 9) * 9 + target % 9,
+            ),
+        ):
+            position = Position.from_fen(
+                "{} {} - - 0 1".format(
+                    target_board,
+                    "w" if target_side == 0 else "b",
+                )
+            )
+            key = position.zobrist_hash
+            value = (source_square, target_square, entry.result)
+            previous = entries.get(key)
+            if previous is not None and previous != value:
+                raise ValueError("strategy card position hash collision")
+            entries[key] = value
+    return tuple(
+        (key, value[0], value[1], value[2])
+        for key, value in sorted(entries.items())
+    )

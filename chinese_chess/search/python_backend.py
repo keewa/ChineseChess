@@ -6,6 +6,7 @@ from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 from chinese_chess.core.evaluation import BASELINE_EVALUATOR, PIECE_VALUES, EvaluationContext, Evaluator, evaluate_for_side
 from chinese_chess.core.layout import CANNON, HORSE, PIECES_PER_SIDE, ROOK, SQUARE_COUNT
 from chinese_chess.core.position import Move, Position
+from chinese_chess.endgame import strategy_cards
 from chinese_chess.core.rules import (
     RULE_CRITICAL_PLIES,
     SEARCH_REPETITION_LIMIT,
@@ -40,6 +41,7 @@ class _Search:
         evaluator: Evaluator = BASELINE_EVALUATOR,
         position: Optional[Position] = None,
         natural_limit_enabled: bool = True,
+        strategy_cards_enabled: bool = True,
     ) -> None:
         self.nodes = 0
         self.deadline = deadline
@@ -48,6 +50,7 @@ class _Search:
         self.node_limit = node_limit
         self.evaluator = evaluator
         self.natural_limit_enabled = natural_limit_enabled
+        self.strategy_cards_enabled = strategy_cards_enabled
         self.updates_evaluation = evaluator.stateful
         self.evaluation: Optional[EvaluationContext] = (
             evaluator.new_context(position) if position is not None else None
@@ -265,6 +268,45 @@ class _Search:
             return -MATE_SCORE + ply, ()
         return MATE_SCORE - ply, ()
 
+    def _strategy_card_result(
+        self,
+        position: Position,
+        ply: int,
+    ) -> Optional[Tuple[int, Tuple[Move, ...]]]:
+        if not self.strategy_cards_enabled:
+            return None
+        entry = strategy_cards.card(position)
+        if entry is None:
+            return None
+        move, result = entry
+        score = (
+            STRATEGY_WIN_SCORE
+            if result > 0
+            else STRATEGY_LOSS_SCORE
+            if result < 0
+            else 0
+        )
+        if self.rule_history is not None:
+            child = Position.from_fen(position.fen())
+            history = self.rule_history.copy()
+            captured = child.piece_at(move.to_square)
+            child.push(move)
+            history.record_move(child, move, captured)
+            decision = judge_simplified_rules(
+                child,
+                history,
+                SEARCH_REPETITION_LIMIT,
+                natural_limit_enabled=self.natural_limit_enabled,
+            )
+            if decision is not None:
+                if decision.loser is None:
+                    score = 0
+                elif decision.loser == position.side:
+                    score = -MATE_SCORE + ply + 1
+                else:
+                    score = MATE_SCORE - ply - 1
+        return score, (move,)
+
     def has_legal_move(self, position: Position, moves: Sequence[Move]) -> bool:
         moving_color = position.side
         enemy_king_bit = 1 << position.king_square(moving_color ^ 1)
@@ -406,6 +448,9 @@ class _Search:
         rule_result = self._rule_result(position, ply)
         if rule_result is not None:
             return rule_result
+        card_result = self._strategy_card_result(position, ply)
+        if card_result is not None:
+            return card_result
         if depth == 0:
             return self.quiescence(position, alpha, beta, ply)
 
@@ -678,6 +723,7 @@ def _search_python(
     evaluator: Evaluator = BASELINE_EVALUATOR,
     mate_policy: str = MATE_POLICY_SHORTEST,
     natural_limit_enabled: bool = True,
+    strategy_cards_enabled: bool = True,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -704,6 +750,7 @@ def _search_python(
         evaluator,
         position,
         natural_limit_enabled=natural_limit_enabled,
+        strategy_cards_enabled=strategy_cards_enabled,
     )
     iterations: List[IterationInfo] = []
     previous_best: Optional[Move] = None

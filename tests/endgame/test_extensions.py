@@ -81,7 +81,7 @@ class EffectiveDepthTests(unittest.TestCase):
         from chinese_chess.search.searcher import _endgame_effective_depth
 
         position = Position.from_fen(
-            "4k4/4a4/4P4/9/9/9/9/9/9/5K3 w - - 0 1"
+            "5k3/4a4/4P4/9/9/9/9/9/9/4K4 w - - 0 1"
         )
         self.assertEqual(_endgame_effective_depth(position, 8), 12)
         self.assertEqual(_endgame_effective_depth(position, 10), 12)

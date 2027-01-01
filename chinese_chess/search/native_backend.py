@@ -65,6 +65,26 @@ def _native_supports_mate_policy(native) -> bool:
         return False
     return "mate_policy" in parameters
 
+
+@lru_cache(maxsize=1)
+def _native_supports_strategy_cards(native) -> bool:
+    try:
+        parameters = inspect.signature(native.search_native).parameters
+    except (TypeError, ValueError):
+        return False
+    return "strategy_cards" in parameters
+
+
+@lru_cache(maxsize=1)
+def _native_strategy_cards():
+    native = _load_native_backend()
+    if native is None or not _native_supports_strategy_cards(native):
+        return None
+    from ..endgame import strategy_cards
+
+    return native.NativeStrategyCards(strategy_cards.native_entries())
+
+
 def _search_native_legacy(
     native,
     position: Position,
@@ -77,6 +97,7 @@ def _search_native_legacy(
     evaluator: Evaluator,
     mate_policy: str,
     natural_limit_enabled: bool = True,
+    use_strategy_cards: bool = True,
 ) -> SearchResult:
     iterations: List[IterationInfo] = []
     shortest_win: Optional[int] = None
@@ -108,6 +129,8 @@ def _search_native_legacy(
     native_kwargs = {"nnue_model": _native_nnue_arguments(evaluator)}
     if "natural_limit_enabled" in inspect.signature(native.search_native).parameters:
         native_kwargs["natural_limit_enabled"] = natural_limit_enabled
+    if use_strategy_cards and _native_supports_strategy_cards(native):
+        native_kwargs["strategy_cards"] = _native_strategy_cards()
 
     try:
         raw = native.search_native(

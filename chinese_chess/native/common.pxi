@@ -1,5 +1,6 @@
 
 from libc.stdint cimport int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t
+from libc.stddef cimport size_t
 from libc.stdlib cimport calloc, free
 from libc.math cimport nearbyint
 from libc.string cimport memset
@@ -401,6 +402,8 @@ cdef enum:
     TT_GENERATION_MAX = 65535
     MATE_SCORE = 1_000_000
     INFINITY = 2_000_000
+    STRATEGY_WIN_SCORE = 500_000
+    STRATEGY_LOSS_SCORE = -500_000
     MAX_HISTORY_SCORE = 10_000
     ROOT_MOVE_BONUS = 2_000_000
     TT_MOVE_BONUS = 1_500_000
@@ -588,6 +591,13 @@ ctypedef struct TTRecord:
     uint8_t recapture
 
 
+ctypedef struct StrategyCardEntry:
+    uint64_t key
+    uint8_t source
+    uint8_t target
+    int8_t result
+
+
 ctypedef struct Search:
     Board board
     RuleState rule
@@ -609,6 +619,8 @@ ctypedef struct Search:
     int16_t pv_len[MAX_PLY]
     TTRecord* tt_entries
     uint64_t* tt_counters
+    StrategyCardEntry* strategy_cards
+    size_t strategy_card_count
     uint32_t tt_mask
     uint16_t tt_generation
     bint tt_concurrent
@@ -619,6 +631,55 @@ ctypedef struct Search:
     bint last_tainted
     bint path_repeated
     bint rule_involved
+
+
+cdef class NativeStrategyCards:
+    cdef StrategyCardEntry* entries
+    cdef size_t entry_count
+
+    def __cinit__(self):
+        self.entries = NULL
+        self.entry_count = 0
+
+    def __init__(self, entries):
+        cdef size_t index
+        cdef uint64_t previous = 0
+        cdef StrategyCardEntry* entry
+        self.entry_count = len(entries)
+        if self.entry_count == 0:
+            return
+        self.entries = <StrategyCardEntry*>calloc(
+            self.entry_count,
+            sizeof(StrategyCardEntry),
+        )
+        if self.entries == NULL:
+            self.entry_count = 0
+            raise MemoryError()
+        for index, item in enumerate(entries):
+            key, source, target, result = item
+            key = int(key)
+            source = int(source)
+            target = int(target)
+            result = int(result)
+            if index and key <= previous:
+                raise ValueError("strategy card keys must be strictly increasing")
+            if not (0 <= source < SQUARE_COUNT and 0 <= target < SQUARE_COUNT):
+                raise ValueError("strategy card square is out of range")
+            if result not in (-1, 0, 1):
+                raise ValueError("strategy card result is invalid")
+            previous = key
+            entry = &self.entries[index]
+            entry.key = <uint64_t>key
+            entry.source = <uint8_t>source
+            entry.target = <uint8_t>target
+            entry.result = <int8_t>result
+
+    def __dealloc__(self):
+        free(self.entries)
+
+    @property
+    def count(self):
+        return int(self.entry_count)
 
 
 

@@ -362,9 +362,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 for key, move in solver.strategy.items():
                     card = Card(move, WIN)
                     previous = merged.get(key)
-                    if previous is not None and previous != card:
-                        raise ValueError("strategy card conflict at {}".format(key))
-                    merged[key] = card
+                    if previous is None:
+                        merged[key] = card
                 args.output_cards.write_bytes(encode_cards(merged))
                 print("wrote", len(merged), "cards ->", args.output_cards)
         if depth == 2 and not solved:

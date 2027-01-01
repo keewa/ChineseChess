@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import tempfile
@@ -18,6 +19,7 @@ from chinese_chess.endgame.strategy_cards import (
     CardKey,
     DRAW,
     LOSS,
+    CardResult,
     WIN,
 )
 from chinese_chess.endgame.suite import ENDGAME_CASES
@@ -26,6 +28,7 @@ from chinese_chess.endgame.suite import ENDGAME_CASES
 _MAGIC = b"XQSC2\x00\x00\x00"
 _FELICITY_ILLEGAL = 10004
 _FELICITY_MISSING = 10006
+_SUPPLEMENTS_PATH = CARD_PATH.parent / "strategy_card_supplements.json"
 
 
 class Probe(NamedTuple):
@@ -104,13 +107,18 @@ class ProofSearchOracle:
         self.cache: Dict[Tuple[str, int], Probe] = {}
 
     def probes(self, positions: Sequence[Position]) -> List[Probe]:
-        from chinese_chess.search import search
+        from chinese_chess.search.searcher import _search_impl
 
         for position in positions:
             key = _text_key(position.fen())
             if key in self.cache:
                 continue
-            result = search(position, self.depth, backend="native")
+            result = _search_impl(
+                position,
+                self.depth,
+                backend="native",
+                use_strategy_cards=False,
+            )
             if result.mate_plies is None or result.score <= 0:
                 raise ValueError("search did not prove a win at {}".format(position.fen()))
             if result.best_move is None:
@@ -267,6 +275,45 @@ def _corpus_seed(number: int) -> Position:
     return Position.from_fen(case.initial_fen)
 
 
+def _supplementary_cards() -> Dict[CardKey, Card]:
+    try:
+        payload = json.loads(
+            _SUPPLEMENTS_PATH.read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(
+            "cannot read strategy card supplements: {}".format(
+                _SUPPLEMENTS_PATH
+            )
+        ) from exc
+    if not isinstance(payload, list):
+        raise ValueError("strategy card supplements must be a list")
+    result: Dict[CardKey, Card] = {}
+    for raw in payload:
+        if not isinstance(raw, dict):
+            raise ValueError("strategy card supplement must be an object")
+        try:
+            fen = str(raw["fen"])
+            coordinate = str(raw["move"])
+            card_result = int(raw["result"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("invalid strategy card supplement") from exc
+        if card_result not in (LOSS, DRAW, WIN):
+            raise ValueError("invalid strategy card supplement result")
+        position = Position.from_fen(fen)
+        move = _move_by_coordinate(position, coordinate)
+        key = _key(position)
+        card = Card(
+            (move.from_square, move.to_square),
+            CardResult(card_result),
+        )
+        previous = result.get(key)
+        if previous is not None and previous != card:
+            raise ValueError("conflicting strategy card supplements")
+        result[key] = card
+    return result
+
+
 def build_cards(
     oracle: FelicityOracle,
     proof_oracle: ProofSearchOracle,
@@ -344,6 +391,7 @@ def build_cards(
             if previous is not None and previous != card:
                 raise ValueError("two strategies disagree on a card")
             result[key] = card
+    result.update(_supplementary_cards())
     return result
 
 

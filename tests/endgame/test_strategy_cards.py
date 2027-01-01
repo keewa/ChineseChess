@@ -2,7 +2,10 @@ import unittest
 
 from chinese_chess.core.position import Position
 from chinese_chess.endgame import strategy_cards
-from chinese_chess.endgame.strategy_card_gen import encode_cards
+from chinese_chess.endgame.strategy_card_gen import (
+    _supplementary_cards,
+    encode_cards,
+)
 from chinese_chess.endgame.suite import mirror_fen
 
 
@@ -64,6 +67,14 @@ class StrategyCardTests(unittest.TestCase):
         entries = dict(list(table.items())[:20])
         encoded = encode_cards(entries)
         self.assertEqual(strategy_cards.decode_cards(encoded), entries)
+
+    def test_supplementary_cards_are_included_in_the_distributed_table(self):
+        supplements = _supplementary_cards()
+        self.assertTrue(supplements)
+        table = strategy_cards.cards()
+        for key, card in supplements.items():
+            with self.subTest(key=key):
+                self.assertEqual(table.get(key), card)
 
 
 if __name__ == "__main__":

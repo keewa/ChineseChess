@@ -4,12 +4,24 @@ import threading
 from typing import Callable, List, Optional, Tuple
 
 from chinese_chess.core import layout as L
-from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator, evaluate_for_side
+from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator
 from chinese_chess.endgame import strategy_cards
 from chinese_chess.endgame.extensions import required_depth_for_material
 from chinese_chess.core.position import Position
-from chinese_chess.core.rules import RuleHistory
-from .native_backend import _load_native_backend, _native_nnue_arguments, _native_supports_mate_policy, _native_unsupported_reason, _resolve_search_backend, _search_native_legacy
+from chinese_chess.core.rules import (
+    SEARCH_REPETITION_LIMIT,
+    RuleHistory,
+    judge_simplified_rules,
+)
+from .native_backend import (
+    _load_native_backend,
+    _native_nnue_arguments,
+    _native_strategy_cards,
+    _native_supports_mate_policy,
+    _native_unsupported_reason,
+    _resolve_search_backend,
+    _search_native_legacy,
+)
 from .python_backend import _search_python
 from .results import *
 
@@ -36,6 +48,53 @@ def _endgame_effective_depth(position: Position, requested_depth: int) -> int:
 
 def _evaluator_identity(evaluator: Evaluator) -> Tuple[type, str]:
     return (type(evaluator), evaluator.identifier)
+
+
+def _strategy_card_result(
+    position: Position,
+    max_depth: int,
+    rule_history: Optional[RuleHistory],
+    natural_limit_enabled: bool,
+) -> Optional[SearchResult]:
+    entry = strategy_cards.card(position)
+    if entry is None:
+        return None
+    move, result = entry
+    score = (
+        STRATEGY_WIN_SCORE
+        if result > 0
+        else STRATEGY_LOSS_SCORE
+        if result < 0
+        else 0
+    )
+    if rule_history is not None:
+        child = Position.from_fen(position.fen())
+        child_history = rule_history.copy()
+        captured = child.piece_at(move.to_square)
+        child.push(move)
+        child_history.record_move(child, move, captured)
+        decision = judge_simplified_rules(
+            child,
+            child_history,
+            SEARCH_REPETITION_LIMIT,
+            natural_limit_enabled=natural_limit_enabled,
+        )
+        if decision is not None:
+            if decision.loser is None:
+                score = 0
+            elif decision.loser == position.side:
+                score = -MATE_SCORE + 1
+            else:
+                score = MATE_SCORE - 1
+    return SearchResult(
+        move,
+        score,
+        max_depth,
+        0,
+        (move,),
+        (),
+    )
+
 
 class Searcher:
     def __init__(
@@ -235,6 +294,7 @@ class Searcher:
                     stop_signal=(
                         stop_signal if index != 0 else None
                     ),
+                    strategy_cards=_native_strategy_cards(),
                     concurrent_table=True,
                 )
                 results[index] = raw
@@ -300,6 +360,14 @@ class Searcher:
                     self._capacity_size_log
                 )
             )
+        card_result = _strategy_card_result(
+            position,
+            max_depth,
+            rule_history,
+            self.natural_limit_enabled,
+        )
+        if card_result is not None:
+            return card_result
         if self.threads > 1 and deadline is None and node_limit is None:
             if self._native_backend is not None:
                 return self._search_parallel(
@@ -349,6 +417,7 @@ def _search_impl(
     natural_limit_enabled: bool = True,
     threads: int = 1,
     active_transposition_size_log: Optional[int] = None,
+    use_strategy_cards: bool = True,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -356,9 +425,22 @@ def _search_impl(
         raise ValueError("node limit must be at least 1")
     if mate_policy not in MATE_POLICIES:
         raise ValueError("unknown mate policy: {}".format(mate_policy))
+    if use_strategy_cards:
+        card_result = _strategy_card_result(
+            position,
+            max_depth,
+            rule_history,
+            natural_limit_enabled,
+        )
+        if card_result is not None:
+            return card_result
     if threads == 1:
         max_depth = _endgame_effective_depth(position, max_depth)
     if threads != 1:
+        if not use_strategy_cards:
+            raise ValueError(
+                "disabling strategy cards requires one search thread"
+            )
         if transposition_table is not None:
             raise ValueError(
                 "a custom transposition table requires a Searcher"
@@ -398,6 +480,7 @@ def _search_impl(
             evaluator,
             mate_policy,
             natural_limit_enabled,
+            use_strategy_cards,
         )
 
     native = _load_native_backend()
@@ -427,6 +510,7 @@ def _search_impl(
             evaluator,
             mate_policy,
             natural_limit_enabled,
+            use_strategy_cards,
         )
 
     if not supports_mate_policy:
@@ -442,6 +526,7 @@ def _search_impl(
             evaluator,
             mate_policy,
             natural_limit_enabled,
+            use_strategy_cards,
         )
 
     native_callback = None
@@ -465,6 +550,9 @@ def _search_impl(
         transposition_table=transposition_table,
         transposition_size_log=transposition_size_log,
         natural_limit_enabled=natural_limit_enabled,
+        strategy_cards=(
+            _native_strategy_cards() if use_strategy_cards else None
+        ),
     )
     iterations = tuple(
         IterationInfo(depth, score, nodes, tuple(variation))
@@ -496,6 +584,7 @@ def search(
     natural_limit_enabled: bool = True,
     threads: int = 1,
     active_transposition_size_log: Optional[int] = None,
+    use_strategy_cards: bool = True,
 ) -> SearchResult:
     result = _search_impl(
         position,
@@ -513,20 +602,6 @@ def search(
         natural_limit_enabled,
         threads,
         active_transposition_size_log,
+        use_strategy_cards,
     )
-    override = strategy_cards.card_move(position)
-    if override is None:
-        return result
-    if result.best_move == override:
-        return result
-    child = Position.from_fen(position.fen())
-    child.push(override)
-    score = -evaluate_for_side(child)
-    return SearchResult(
-        override,
-        score,
-        result.depth,
-        result.nodes,
-        (override,),
-        result.iterations,
-    )
+    return result
