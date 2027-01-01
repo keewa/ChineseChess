@@ -117,6 +117,29 @@ class KnightPawnCorpusTests(unittest.TestCase):
         self.assertEqual(results.count("draw"), 10)
 
 
+class DoubleKnightCorpusTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.corpus = load_corpus(
+            ENDGAME_CORPUS_DIR / "book1-double-knight.json"
+        )
+
+    def test_chapter_is_complete_and_numbered(self):
+        self.assertEqual(self.corpus.chapter, "双马类（共11局）")
+        self.assertEqual(
+            [case.number for case in self.corpus.cases],
+            list(range(69, 80)),
+        )
+        self.assertEqual(len(self.corpus.cases), 11)
+
+    def test_manifest_positions_and_mainlines_are_legal(self):
+        self.assertEqual(validate_corpus(self.corpus), ())
+
+    def test_source_results_are_recorded_without_changing_them(self):
+        results = [case.book_result for case in self.corpus.cases]
+        self.assertEqual(results.count("red"), 11)
+
+
 class CannonCorpusTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -247,6 +270,7 @@ class AllCorpusTests(unittest.TestCase):
                 "shiyong-canjv-1-pawn",
                 "shiyong-canjv-1-knight",
                 "shiyong-canjv-1-knight-pawn",
+                "shiyong-canjv-1-double-knight",
                 "shiyong-canjv-1-cannon",
                 "shiyong-canjv-1-cannon-pawn",
                 "shiyong-canjv-1-double-cannon",
