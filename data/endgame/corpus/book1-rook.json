@@ -1,0 +1,2173 @@
+{
+  "id": "shiyong-canjv-1-rook",
+  "work": "象棋实用残局",
+  "edition": "第一集",
+  "chapter": "车类（共50局）",
+  "repository": "https://github.com/zhengguozi/qp-corpus",
+  "commit": "2d9e6d3b8a1f2537c682ca4ccb2e54268f28219b",
+  "source_directory": "XQF-象棋谱大全/残局/《象棋实用残局》第一集/车类（共50局）",
+  "cases": [
+    {
+      "number": 149,
+      "title": "第149局 一车和士象全",
+      "file": "第149局 一车和士象全.XQF",
+      "sha256": "4496a6e017d56e6f17c0c29f8dd9271728872cd321d837fcbe8905165fb6a3dd",
+      "book_result": "draw",
+      "initial_fen": "3a2b2/R3ak3/8b/9/9/9/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "3ak1b2/9/R3ba3/9/9/9/9/9/9/3K5 w - - 18 10",
+          "move": "d0d1"
+        },
+        {
+          "fen": "3ak1b2/9/R3ba3/9/9/9/9/9/3K5/9 b - - 19 10",
+          "move": "e9f9"
+        },
+        {
+          "fen": "3a1kb2/9/R3ba3/9/9/9/9/9/3K5/9 w - - 20 11",
+          "move": "d1d0"
+        },
+        {
+          "fen": "3a1kb2/9/R3ba3/9/9/9/9/9/9/3K5 b - - 21 11",
+          "move": "f9e9"
+        }
+      ],
+      "mainline": [
+        "a8a5",
+        "f8f9",
+        "a5e5",
+        "f9f8",
+        "e5f5",
+        "e8f7",
+        "e0f0",
+        "d9e8",
+        "f5h5",
+        "f8f9",
+        "h5a5",
+        "f9e9",
+        "f0e0",
+        "g9e7",
+        "e0d0",
+        "e8d9",
+        "a5a7",
+        "i7g9"
+      ],
+      "move_tree_nodes": 26
+    },
+    {
+      "number": 150,
+      "title": "第150局 一车巧胜士象全（一）",
+      "file": "第150局 一车巧胜士象全（一）.XQF",
+      "sha256": "77d2fea8d4367ed81212758587eda5111ca7707ec15708d157146688986cb4e4",
+      "book_result": "red",
+      "initial_fen": "3k5/4a4/5a2b/9/6b2/9/9/9/4A4/4K2R1 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "h0h9",
+        "d9d8",
+        "h9i9",
+        "d8d7",
+        "e1f0",
+        "d7d8",
+        "e0e1",
+        "d8d7",
+        "i9b9",
+        "d7d8",
+        "b9b6",
+        "d8d9",
+        "b6d6",
+        "d9e9",
+        "d6d7",
+        "e9f9",
+        "d7b7",
+        "f9f8",
+        "b7b9",
+        "e8d7",
+        "e1f1",
+        "d7e8",
+        "b9h9",
+        "e8d7",
+        "h9h7",
+        "d7e8",
+        "h7h8",
+        "f8f9",
+        "h8e8",
+        "i7g9",
+        "e8g8",
+        "g9e7",
+        "g8g7",
+        "f9e9",
+        "g7f7",
+        "e9e8",
+        "f1e1",
+        "e8e9",
+        "f7g7",
+        "e9d9",
+        "g7g8",
+        "g5i7",
+        "g8e8",
+        "i7g5",
+        "e1e2",
+        "e7c5",
+        "e8e5"
+      ],
+      "move_tree_nodes": 59
+    },
+    {
+      "number": 151,
+      "title": "第151局 一车巧胜士象全（二）",
+      "file": "第151局 一车巧胜士象全（二）.XQF",
+      "sha256": "4047a006af34747ee326fc529ba52cf3a571c1ead8ce38f5233bf1ab33f6a643",
+      "book_result": "red",
+      "initial_fen": "2b6/1R2ak3/5a3/9/2b6/9/9/9/9/5K3 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "b8b5",
+        "c9e7",
+        "b5b9",
+        "e8f9",
+        "b9b6",
+        "f9e8",
+        "b6h6",
+        "e8d7",
+        "h6h7",
+        "d7e8",
+        "h7h8",
+        "f8f9",
+        "h8e8"
+      ],
+      "move_tree_nodes": 25
+    },
+    {
+      "number": 152,
+      "title": "第152局 一车巧胜士象全（三）",
+      "file": "第152局 一车巧胜士象全（三）.XQF",
+      "sha256": "e4ce5d13faa06922857fbe6b51b58b3a37994d5d01a59fe8d082fc8ec8844ac9",
+      "book_result": "red",
+      "initial_fen": "2bak4/4a4/b8/9/9/2R6/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "c4c7",
+        "e9f9",
+        "c7h7",
+        "f9f8",
+        "h7h5",
+        "f8f9",
+        "h5f5",
+        "f9e9",
+        "f5e5",
+        "e9f9",
+        "e0e1",
+        "f9e9",
+        "e1f1",
+        "a7c5",
+        "e5c5",
+        "c9e7",
+        "c5c7",
+        "e7g9",
+        "c7g7"
+      ],
+      "move_tree_nodes": 35
+    },
+    {
+      "number": 153,
+      "title": "第153局 一车巧胜士双卒",
+      "file": "第153局 一车巧胜士双卒.XQF",
+      "sha256": "6cc3cfd4aa8b6b5933009729843d0f266b06a12f61f1fc19129386b080ecd6b9",
+      "book_result": "red",
+      "initial_fen": "3k5/4a4/9/9/9/8R/9/9/3pp4/5K3 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "i4d4",
+        "d9e9",
+        "d4e4",
+        "e9d9",
+        "e4e8",
+        "d1c1",
+        "e8e1"
+      ],
+      "move_tree_nodes": 13
+    },
+    {
+      "number": 154,
+      "title": "第154局 一车难胜象双卒",
+      "file": "第154局 一车难胜象双卒.XQF",
+      "sha256": "bb3a54f3277b98d5d9db09a79aa46e9a6135fc85ed4f052124706bc63988b716",
+      "book_result": "draw",
+      "initial_fen": "9/3k5/b8/9/9/8R/9/9/3pp4/5K3 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "9/3k5/b8/9/9/8R/9/9/3pp4/5K3 w - - 0 1",
+          "move": "i4i8"
+        },
+        {
+          "fen": "9/3k4R/b8/9/9/9/9/9/3pp4/5K3 b - - 1 1",
+          "move": "d8d9"
+        },
+        {
+          "fen": "3k5/8R/b8/9/9/9/9/9/3pp4/5K3 w - - 2 2",
+          "move": "i8i7"
+        },
+        {
+          "fen": "3k5/9/b7R/9/9/9/9/9/3pp4/5K3 b - - 3 2",
+          "move": "d9d8"
+        },
+        {
+          "fen": "9/3k5/b7R/9/9/9/9/9/3pp4/5K3 w - - 4 3",
+          "move": "i7i5"
+        },
+        {
+          "fen": "9/3k5/b8/9/8R/9/9/9/3pp4/5K3 b - - 5 3",
+          "move": "d8d9"
+        },
+        {
+          "fen": "3k5/9/b8/9/8R/9/9/9/3pp4/5K3 w - - 6 4",
+          "move": "i5d5"
+        },
+        {
+          "fen": "3k5/9/b8/9/3R5/9/9/9/3pp4/5K3 b - - 7 4",
+          "move": "d9e9"
+        },
+        {
+          "fen": "4k4/9/b8/9/3R5/9/9/9/3pp4/5K3 w - - 8 5",
+          "move": "d5e5"
+        },
+        {
+          "fen": "4k4/9/b8/9/4R4/9/9/9/3pp4/5K3 b - - 9 5",
+          "move": "e9d9"
+        },
+        {
+          "fen": "3k5/9/b8/9/4R4/9/9/9/3pp4/5K3 w - - 10 6",
+          "move": "e5e8"
+        },
+        {
+          "fen": "3k5/4R4/b8/9/9/9/9/9/3pp4/5K3 b - - 11 6",
+          "move": "a7c9"
+        },
+        {
+          "fen": "3k5/9/b8/4R4/9/9/9/9/3pp4/5K3 w - - 14 8",
+          "move": "e6a6"
+        },
+        {
+          "fen": "3k5/9/b8/R8/9/9/9/9/3pp4/5K3 b - - 15 8",
+          "move": "d9e9"
+        },
+        {
+          "fen": "4k4/9/b8/R8/9/9/9/9/3pp4/5K3 w - - 16 9",
+          "move": "a6b6"
+        },
+        {
+          "fen": "4k4/9/b8/1R7/9/9/9/9/3pp4/5K3 b - - 17 9",
+          "move": "e9d9"
+        },
+        {
+          "fen": "3k5/9/b8/1R7/9/9/9/9/3pp4/5K3 w - - 18 10",
+          "move": "b6a6"
+        }
+      ],
+      "mainline": [
+        "i4i8",
+        "d8d9",
+        "i8i7",
+        "d9d8",
+        "i7i5",
+        "d8d9",
+        "i5d5",
+        "d9e9",
+        "d5e5",
+        "e9d9",
+        "e5e8",
+        "a7c9",
+        "e8e6",
+        "c9a7"
+      ],
+      "move_tree_nodes": 33
+    },
+    {
+      "number": 155,
+      "title": "第155局 一车巧胜双卒双士",
+      "file": "第155局 一车巧胜双卒双士.XQF",
+      "sha256": "9a084b4ed926a1b4302c6d35d3acf41002055098d2664ca863bc92e3f1af4950",
+      "book_result": "red",
+      "initial_fen": "3ak4/4a4/9/7R1/9/9/2p1p4/9/9/4KA3 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "h6d6",
+        "c3d3",
+        "e0e1",
+        "e9f9",
+        "d6f6",
+        "f9e9",
+        "e1f1",
+        "d3c3",
+        "f6h6",
+        "c3d3",
+        "h6h9",
+        "e8f9",
+        "h9f9",
+        "e9e8",
+        "f9d9",
+        "d3c3",
+        "d9d6",
+        "c3d3",
+        "d6e6",
+        "e8d8",
+        "f1e1",
+        "d8d9",
+        "e6d6",
+        "d9e9",
+        "d6d3"
+      ],
+      "move_tree_nodes": 39
+    },
+    {
+      "number": 156,
+      "title": "第156局 一车难胜双卒双象",
+      "file": "第156局 一车难胜双卒双象.XQF",
+      "sha256": "f0344079248227eedb314a130627e710d5d961e6e206fba5410ebbea3a2390f2",
+      "book_result": "draw",
+      "initial_fen": "2b1k4/9/4b4/9/9/1R7/5pp2/9/9/4K4 w - - 0 1",
+      "selected_moves": [
+        {
+          "fen": "2b1k4/9/4b4/9/9/1R7/5pp2/9/9/4K4 w - - 0 1",
+          "move": "e0d0"
+        },
+        {
+          "fen": "2b1k4/9/4b4/9/9/1R7/5pp2/9/9/3K5 b - - 1 1",
+          "move": "e9e8"
+        },
+        {
+          "fen": "2b6/4k4/4b4/9/9/1R7/5pp2/9/9/3K5 w - - 2 2",
+          "move": "d0e0"
+        },
+        {
+          "fen": "2b6/4k4/4b4/9/9/1R7/5pp2/9/9/4K4 b - - 3 2",
+          "move": "e8e9"
+        }
+      ],
+      "mainline": [
+        "b4g4",
+        "e9f9",
+        "e0f0",
+        "f9e9",
+        "f0e0",
+        "e9f9",
+        "g4f4",
+        "f9e9",
+        "f4h4",
+        "f3e3",
+        "h4e4",
+        "g3f3",
+        "e0e1",
+        "e9e8"
+      ],
+      "move_tree_nodes": 24
+    },
+    {
+      "number": 157,
+      "title": "第157局 一车巧胜双卒双象",
+      "file": "第157局 一车巧胜双卒双象.XQF",
+      "sha256": "5733223a9f0cc6acad97c7c22fa16d51db2f868df4aefeebf691c2a3d2c1973b",
+      "book_result": "red",
+      "initial_fen": "3k2b2/9/4b4/9/9/8R/1pp6/9/4K4/9 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "3k2b2/9/4b4/9/9/8R/1pp6/9/4K4/9 w - - 0 1",
+          "move": "i4d4"
+        }
+      ],
+      "mainline": [
+        "i4d4",
+        "d9e9",
+        "e1e0",
+        "g9i7",
+        "e0d0",
+        "e9e8",
+        "d4d8",
+        "e8e9",
+        "d8d9",
+        "e9e8",
+        "d0e0",
+        "i7g5",
+        "e0e1",
+        "g5i7",
+        "d9i9",
+        "i7g5",
+        "i9i4",
+        "c3d3",
+        "i4e4",
+        "b3c3",
+        "e4e5",
+        "e8d8",
+        "e5d5",
+        "d8e8",
+        "d5g5"
+      ],
+      "move_tree_nodes": 35
+    },
+    {
+      "number": 158,
+      "title": "第158局 一车难胜三卒（一）",
+      "file": "第158局 一车难胜三卒（一）.XQF",
+      "sha256": "859a959dd2b7b655f998ff54694f2b92fe6da07dec5747e3ae46cd31cddf8929",
+      "book_result": "draw",
+      "initial_fen": "4k4/9/9/8R/9/4pp3/4p4/9/9/3K5 w - - 0 1",
+      "selected_moves": [
+        {
+          "fen": "4k4/9/9/8R/9/4pp3/4p4/9/9/3K5 w - - 0 1",
+          "move": "d0e0"
+        },
+        {
+          "fen": "4k4/9/9/8R/9/4pp3/4p4/9/9/4K4 b - - 1 1",
+          "move": "e9e8"
+        },
+        {
+          "fen": "9/4k4/9/8R/9/4pp3/4p4/9/9/4K4 w - - 2 2",
+          "move": "e0d0"
+        },
+        {
+          "fen": "9/4k4/9/8R/9/4pp3/4p4/9/9/3K5 b - - 3 2",
+          "move": "e8e9"
+        }
+      ],
+      "mainline": [
+        "i6e6",
+        "e9f9",
+        "d0e0",
+        "f9f8",
+        "e6e9",
+        "e3f3",
+        "e9e6",
+        "f3e3",
+        "e0f0",
+        "e3f3",
+        "e6e7",
+        "f8f9",
+        "e7e8",
+        "e4d4",
+        "e8e6",
+        "d4e4",
+        "f0e0",
+        "f3e3"
+      ],
+      "move_tree_nodes": 18
+    },
+    {
+      "number": 159,
+      "title": "第159局 一车难胜三卒（二）",
+      "file": "第159局 一车难胜三卒（二）.XQF",
+      "sha256": "c4a22e30c44324866351cb81240aba94c39e85f07b067c42be65dc763f6c1eac",
+      "book_result": "draw",
+      "initial_fen": "5k3/9/9/4R4/9/4ppp2/9/9/9/4K4 w - - 0 1",
+      "selected_moves": [
+        {
+          "fen": "5k3/9/9/4R4/9/4ppp2/9/9/9/4K4 w - - 0 1",
+          "move": "e0d0"
+        },
+        {
+          "fen": "5k3/9/9/4R4/9/4ppp2/9/9/9/3K5 b - - 1 1",
+          "move": "f9f8"
+        },
+        {
+          "fen": "9/5k3/9/4R4/9/4ppp2/9/9/9/3K5 w - - 2 2",
+          "move": "d0e0"
+        },
+        {
+          "fen": "9/5k3/9/4R4/9/4ppp2/9/9/9/4K4 b - - 3 2",
+          "move": "f8f9"
+        }
+      ],
+      "mainline": [
+        "e0f0",
+        "e4d4",
+        "e6e8",
+        "g4h4",
+        "e8e6",
+        "h4g4",
+        "e6e5",
+        "f9f8",
+        "e5d5",
+        "d4e4",
+        "d5g5",
+        "f8e8",
+        "f0e0",
+        "e8d8",
+        "g5d5",
+        "d8e8",
+        "e0d0",
+        "e8e9",
+        "d5e5",
+        "e9f9",
+        "d0e0",
+        "f9f8",
+        "e0f0",
+        "e4d4"
+      ],
+      "move_tree_nodes": 24
+    },
+    {
+      "number": 160,
+      "title": "第160局 一车巧胜三卒",
+      "file": "第160局 一车巧胜三卒.XQF",
+      "sha256": "04bbee66a9aaa15384baa5a642e0d3ee326875d245a4a4b926e53a7bce93703e",
+      "book_result": "red",
+      "initial_fen": "4k4/9/9/8R/9/3ppp3/9/9/9/5K3 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "i6e6",
+        "e9d9",
+        "f0e0",
+        "d4c4",
+        "e6c6",
+        "c4b4",
+        "c6d6",
+        "d9e9",
+        "d6d4",
+        "b4b3",
+        "d4d3",
+        "b3b2",
+        "d3d2",
+        "e9e8",
+        "d2b2",
+        "e8e9",
+        "b2b9",
+        "e9e8",
+        "b9f9",
+        "e8d8",
+        "f9e9",
+        "e4d4",
+        "e0d0",
+        "f4g4",
+        "e9e4"
+      ],
+      "move_tree_nodes": 37
+    },
+    {
+      "number": 161,
+      "title": "第161局 一车难胜马卒象",
+      "file": "第161局 一车难胜马卒象.XQF",
+      "sha256": "3877d62e1388195140bf54b8081e3787a8465875813b89527c21f29f98889df4",
+      "book_result": "draw",
+      "initial_fen": "9/4k4/4b4/9/2n6/4p4/8R/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "9/4k4/4b4/4R4/2n6/4p4/9/9/9/4K4 w - - 16 9",
+          "move": "e0d0"
+        },
+        {
+          "fen": "9/4k4/4b4/4R4/2n6/4p4/9/9/9/3K5 b - - 17 9",
+          "move": "e8f8"
+        },
+        {
+          "fen": "9/5k3/4b4/4R4/2n6/4p4/9/9/9/3K5 w - - 18 10",
+          "move": "d0e0"
+        },
+        {
+          "fen": "9/5k3/4b4/4R4/2n6/4p4/9/9/9/4K4 b - - 19 10",
+          "move": "f8e8"
+        }
+      ],
+      "mainline": [
+        "i3i5",
+        "c5d3",
+        "i5d5",
+        "d3c5",
+        "e0e1",
+        "e8e9",
+        "e1e2",
+        "e9e8",
+        "d5e5",
+        "c5a4",
+        "e2e1",
+        "a4c5",
+        "e1e0",
+        "c5d3",
+        "e5e6",
+        "d3c5"
+      ],
+      "move_tree_nodes": 52
+    },
+    {
+      "number": 162,
+      "title": "第162局 一车巧胜马卒象",
+      "file": "第162局 一车巧胜马卒象.XQF",
+      "sha256": "edd49cb31bccd5bdf0dd9463913d5120c1986b171918c395e12521f6db609375",
+      "book_result": "red",
+      "initial_fen": "4k4/9/4n4/2p6/1Rb6/9/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "b5b4",
+        "e9e8",
+        "b4e4",
+        "e8e9",
+        "e4e6",
+        "e9f9",
+        "e6f6",
+        "f9e9",
+        "f6c6",
+        "c5a7",
+        "c6c7"
+      ],
+      "move_tree_nodes": 11
+    },
+    {
+      "number": 163,
+      "title": "第163局 车士巧胜马卒象",
+      "file": "第163局 车士巧胜马卒象.XQF",
+      "sha256": "050c943cada4418ffbed199ec229a78f084802ca5e201056563c4a5847aec9e6",
+      "book_result": "red",
+      "initial_fen": "4k4/9/4b4/8R/2n6/4p4/9/5A3/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "i6i5",
+        "e9e8",
+        "f2e1",
+        "e8e9",
+        "i5d5",
+        "e9e8",
+        "e1d2",
+        "e8e9",
+        "e0e1",
+        "e9e8",
+        "d5e5",
+        "c5b3",
+        "e5e4",
+        "b3d2",
+        "e4e7",
+        "e8f8",
+        "e7e2"
+      ],
+      "move_tree_nodes": 29
+    },
+    {
+      "number": 164,
+      "title": "第164局 一车胜马双士（一）",
+      "file": "第164局 一车胜马双士（一）.XQF",
+      "sha256": "b8ba78d1332ba007d5d4d8b8ee2e50fc3552a79a7206d5c54ca72432ef77af17",
+      "book_result": "red",
+      "initial_fen": "3ak4/4a4/3n5/9/9/7R1/9/9/9/3K5 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "d0e0",
+        "e9f9",
+        "h4f4",
+        "f9e9",
+        "f4f7",
+        "d7c9",
+        "f7c7",
+        "c9a8",
+        "c7c6",
+        "e9f9",
+        "e0e1",
+        "f9e9",
+        "e1f1",
+        "e8f9",
+        "c6f6",
+        "f9e8",
+        "f6i6",
+        "e8f9",
+        "i6i9",
+        "d9e8",
+        "f1e1",
+        "a8b6",
+        "i9i6",
+        "b6d7",
+        "i6a6",
+        "e9d9",
+        "a6a9",
+        "d9d8",
+        "e1d1",
+        "e8f7",
+        "a9f9"
+      ],
+      "move_tree_nodes": 69
+    },
+    {
+      "number": 165,
+      "title": "第165局 一车胜马双士（二）",
+      "file": "第165局 一车胜马双士（二）.XQF",
+      "sha256": "520b8b4671d13cc20bac51f22f1963d68f85638d79838cf005a923d8d00d1369",
+      "book_result": "red",
+      "initial_fen": "4ka3/4an3/9/9/4R4/9/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "4ka3/4an3/9/9/4R4/9/9/9/9/4K4 w - - 0 1",
+          "move": "e0d0"
+        }
+      ],
+      "mainline": [
+        "e0d0",
+        "f8h9",
+        "e5b5",
+        "e8d9",
+        "b5b8",
+        "h9i7",
+        "b8b9",
+        "f9e8",
+        "d0e0",
+        "i7g6",
+        "b9b7",
+        "g6e5",
+        "b7h7",
+        "e9f9",
+        "h7h9",
+        "f9f8",
+        "h9h5",
+        "e5d7",
+        "h5f5",
+        "e8f7",
+        "e0f0",
+        "d9e8",
+        "f5h5",
+        "d7f6",
+        "h5h6",
+        "f6g4",
+        "h6h8",
+        "f8f9",
+        "h8e8"
+      ],
+      "move_tree_nodes": 49
+    },
+    {
+      "number": 166,
+      "title": "第166局 一车胜马双士（三）",
+      "file": "第166局 一车胜马双士（三）.XQF",
+      "sha256": "bf02f494876c35922876ff212e22f1347d6caaca0b937e60f3b43fac6523a462",
+      "book_result": "red",
+      "initial_fen": "4ka3/4a4/9/6n2/4R4/9/9/9/9/3K5 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "e5b5",
+        "g6e7",
+        "d0e0",
+        "e9d9",
+        "b5b9",
+        "d9d8",
+        "b9b7",
+        "e7f5",
+        "b7b5",
+        "f5e7",
+        "b5e5",
+        "e7g6",
+        "e5d5",
+        "e8d7",
+        "e0d0",
+        "f9e8",
+        "d5g5",
+        "g6e7",
+        "g5b5",
+        "e8f9",
+        "b5b7",
+        "e7d5",
+        "b7b8",
+        "d8d9",
+        "b8b9"
+      ],
+      "move_tree_nodes": 31
+    },
+    {
+      "number": 167,
+      "title": "第167局 一车难胜马双象",
+      "file": "第167局 一车难胜马双象.XQF",
+      "sha256": "a8bf5ddfb4b86b1b145220e6ec326d674621bc455d35c607bc18adceaf7ad62a",
+      "book_result": "draw",
+      "initial_fen": "9/4k4/8b/6n2/6b2/1R7/9/9/9/3K5 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "9/5k3/4n3b/4R4/6b2/9/9/9/9/4K4 w - - 12 7",
+          "move": "e0d0"
+        },
+        {
+          "fen": "9/5k3/4n3b/4R4/6b2/9/9/9/9/3K5 b - - 13 7",
+          "move": "f8e8"
+        },
+        {
+          "fen": "9/4k4/4n3b/4R4/6b2/9/9/9/9/3K5 w - - 14 8",
+          "move": "d0e0"
+        },
+        {
+          "fen": "9/4k4/4n3b/4R4/6b2/9/9/9/9/4K4 b - - 15 8",
+          "move": "e8f8"
+        }
+      ],
+      "mainline": [
+        "b4b6",
+        "g6e7",
+        "d0e0",
+        "e8e9",
+        "b6b9",
+        "e9e8",
+        "b9d9",
+        "e8f8",
+        "d9e9",
+        "e7c6",
+        "e9e6",
+        "c6e7"
+      ],
+      "move_tree_nodes": 12
+    },
+    {
+      "number": 168,
+      "title": "第168局 一车巧胜马双象（一）",
+      "file": "第168局 一车巧胜马双象（一）.XQF",
+      "sha256": "c033127fbf0acacfe003ef887ec26571fde5da7a8e9f71a057f1de57c3619a34",
+      "book_result": "red",
+      "initial_fen": "6b2/4k4/9/6n2/6b2/7R1/9/9/9/3K5 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "6b2/4k4/9/6n2/6b2/7R1/9/9/9/3K5 w - - 0 1",
+          "move": "h4h6"
+        },
+        {
+          "fen": "6b2/4k4/9/6nR1/6b2/9/9/9/9/3K5 b - - 1 1",
+          "move": "g6e7"
+        },
+        {
+          "fen": "6b2/4k4/4n4/7R1/6b2/9/9/9/9/3K5 w - - 2 2",
+          "move": "h6h8"
+        },
+        {
+          "fen": "6b2/4k2R1/4n4/9/6b2/9/9/9/9/3K5 b - - 3 2",
+          "move": "e8e9"
+        },
+        {
+          "fen": "4k1b2/7R1/4n4/9/6b2/9/9/9/9/3K5 w - - 4 3",
+          "move": "h8h9"
+        },
+        {
+          "fen": "4k1bR1/9/4n4/9/6b2/9/9/9/9/3K5 b - - 5 3",
+          "move": "g5i7"
+        },
+        {
+          "fen": "4k1bR1/9/4n3b/9/9/9/9/9/9/3K5 w - - 6 4",
+          "move": "d0e0"
+        },
+        {
+          "fen": "4k1bR1/9/4n3b/9/9/9/9/9/9/4K4 b - - 7 4",
+          "move": "e9e8"
+        },
+        {
+          "fen": "6bR1/4k4/4n3b/9/9/9/9/9/9/4K4 w - - 8 5",
+          "move": "h9h6"
+        },
+        {
+          "fen": "6b2/4k4/4n3b/7R1/9/9/9/9/9/4K4 b - - 9 5",
+          "move": "e8e9"
+        },
+        {
+          "fen": "4k1b2/9/4n3b/7R1/9/9/9/9/9/4K4 w - - 10 6",
+          "move": "h6b6"
+        }
+      ],
+      "mainline": [
+        "h4h6",
+        "g6e7",
+        "h6h8",
+        "e8e9",
+        "h8h9",
+        "g5i7",
+        "d0e0",
+        "e9e8",
+        "h9h6",
+        "e8e9",
+        "h6b6",
+        "e9e8",
+        "b6b8",
+        "e8e9",
+        "b8b9",
+        "e9e8",
+        "b9d9",
+        "e8f8",
+        "d9e9",
+        "f8f7",
+        "e0e1",
+        "e7d5",
+        "e9f9"
+      ],
+      "move_tree_nodes": 43
+    },
+    {
+      "number": 169,
+      "title": "第169局 一车巧胜马双象（二）",
+      "file": "第169局 一车巧胜马双象（二）.XQF",
+      "sha256": "180ed39e50139798569746bb867e71a50e6f6c89365b3cc8d943e2b1f70ec422",
+      "book_result": "red",
+      "initial_fen": "2b1k1n2/9/4b4/4R4/9/9/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "e6f6",
+        "g9e8",
+        "e0f0",
+        "e8c7",
+        "f6f9",
+        "e9e8",
+        "f0e0",
+        "c7e6",
+        "f9d9",
+        "e8f8",
+        "d9d6",
+        "e6g5",
+        "d6f6",
+        "f8e8",
+        "f6f5",
+        "g5h3",
+        "e0e1",
+        "h3i1",
+        "f5h5",
+        "i1g2",
+        "e1e0",
+        "e8f8",
+        "h5f5",
+        "f8e8",
+        "f5g5",
+        "g2e3",
+        "g5g3",
+        "e3f5",
+        "g3g8",
+        "e8e9",
+        "g8g9",
+        "e9e8",
+        "g9c9",
+        "e8f8",
+        "c9e9"
+      ],
+      "move_tree_nodes": 87
+    },
+    {
+      "number": 170,
+      "title": "第170局 一车巧胜马双象（三）",
+      "file": "第170局 一车巧胜马双象（三）.XQF",
+      "sha256": "2ada91ae64ea026b67b7816f1c0de9f8fe7fb1c7729f4b1c5a5912d017cd2df5",
+      "book_result": "red",
+      "initial_fen": "5R3/4k4/b1n1b4/9/9/9/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "5R3/4k4/b1n1b4/9/9/9/9/9/9/4K4 w - - 0 1",
+          "move": "f9a9"
+        },
+        {
+          "fen": "R8/4k4/b1n1b4/9/9/9/9/9/9/4K4 b - - 1 1",
+          "move": "c7b5"
+        },
+        {
+          "fen": "R8/4k4/b3b4/9/1n7/9/9/9/9/4K4 w - - 2 2",
+          "move": "a9d9"
+        },
+        {
+          "fen": "3R5/4k4/b3b4/9/1n7/9/9/9/9/4K4 b - - 3 2",
+          "move": "e8f8"
+        }
+      ],
+      "mainline": [
+        "f9a9",
+        "c7b5",
+        "a9d9",
+        "e8f8",
+        "d9d5",
+        "b5c3",
+        "d5e5",
+        "a7c9",
+        "e0e1",
+        "c3b1",
+        "e5e3",
+        "b1d2",
+        "e3d3",
+        "d2c0",
+        "e1e2",
+        "c0b2",
+        "d3b3",
+        "b2d1",
+        "e2e1"
+      ],
+      "move_tree_nodes": 37
+    },
+    {
+      "number": 171,
+      "title": "第171局 一车难胜马单缺士",
+      "file": "第171局 一车难胜马单缺士.XQF",
+      "sha256": "d6b28a37c0a8a989d487c102bd76746652ea866408e492f62483ced6c7f00ee6",
+      "book_result": "draw",
+      "initial_fen": "3k2b2/4a4/4b2n1/9/9/5R3/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "3k2b2/4a4/4b2n1/9/9/5R3/9/9/9/4K4 w - - 0 1",
+          "move": "f4a4"
+        },
+        {
+          "fen": "4k1b2/3Ra4/3nb4/9/9/9/9/9/9/3K5 w - - 22 12",
+          "move": "d0e0"
+        },
+        {
+          "fen": "4k1b2/3Ra4/3nb4/9/9/9/9/9/9/4K4 b - - 23 12",
+          "move": "e9f9"
+        },
+        {
+          "fen": "5kb2/3Ra4/3nb4/9/9/9/9/9/9/4K4 w - - 24 13",
+          "move": "e0d0"
+        },
+        {
+          "fen": "5kb2/3Ra4/3nb4/9/9/9/9/9/9/3K5 b - - 25 13",
+          "move": "f9e9"
+        }
+      ],
+      "mainline": [
+        "f4a4",
+        "d9e9",
+        "a4a6",
+        "e8d9",
+        "a6g6",
+        "d9e8",
+        "g6h6",
+        "h7f8",
+        "e0d0",
+        "e8d9",
+        "h6d6",
+        "d9e8",
+        "d6f6",
+        "f8h7",
+        "f6a6",
+        "e8d9",
+        "a6a9",
+        "h7f8",
+        "a9a8",
+        "f8d7",
+        "a8d8",
+        "d9e8"
+      ],
+      "move_tree_nodes": 38
+    },
+    {
+      "number": 172,
+      "title": "第172局 一车巧胜马单缺士",
+      "file": "第172局 一车巧胜马单缺士.XQF",
+      "sha256": "1a4c59adea763c3df2e3221ff557e658393482ed9b07ac8c1532ad9f3f4e9744",
+      "book_result": "red",
+      "initial_fen": "5kb2/4a4/4b2n1/9/9/1R7/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "b4b9",
+        "f9f8",
+        "b9e9",
+        "g9i7",
+        "e9h9",
+        "h7g9",
+        "h9h8",
+        "f8f7",
+        "h8g8",
+        "e7g5",
+        "e0e1",
+        "e8d9",
+        "g8g6",
+        "g9e8",
+        "g6h6",
+        "f7f8",
+        "h6h4",
+        "e8d6",
+        "h4d4",
+        "d6f7",
+        "d4d9",
+        "f7e5",
+        "d9d5",
+        "e5f7",
+        "d5f5",
+        "i7g9",
+        "e1f1"
+      ],
+      "move_tree_nodes": 60
+    },
+    {
+      "number": 173,
+      "title": "第173局 一车难胜马单缺象",
+      "file": "第173局 一车难胜马单缺象.XQF",
+      "sha256": "4c3dc935aa1ca2b5585d938708dc20fd7c4e64871bb42f551bcf650a9201966f",
+      "book_result": "draw",
+      "initial_fen": "4ka3/4a4/3nb4/9/9/5R3/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "4ka3/4a4/3nb4/9/3R5/9/9/9/4K4/9 w - - 16 9",
+          "move": "e1e0"
+        },
+        {
+          "fen": "4ka3/4a4/3nb4/9/3R5/9/9/9/9/4K4 b - - 17 9",
+          "move": "e9d9"
+        },
+        {
+          "fen": "3k1a3/4a4/3nb4/9/3R5/9/9/9/9/4K4 w - - 18 10",
+          "move": "e0e1"
+        },
+        {
+          "fen": "3k1a3/4a4/3nb4/9/3R5/9/9/9/4K4/9 b - - 19 10",
+          "move": "d9e9"
+        }
+      ],
+      "mainline": [
+        "f4a4",
+        "e7c9",
+        "a4a9",
+        "e9d9",
+        "e0d0",
+        "d9e9",
+        "a9a8",
+        "c9e7",
+        "a8d8",
+        "e7c5",
+        "d0e0",
+        "c5e7",
+        "e0e1",
+        "d7c5",
+        "d8d5",
+        "c5d7"
+      ],
+      "move_tree_nodes": 44
+    },
+    {
+      "number": 174,
+      "title": "第174局 一车巧胜马单缺象",
+      "file": "第174局 一车巧胜马单缺象.XQF",
+      "sha256": "b578dd3e014be4021bb2a74254688b96c49b59037c426a31f3083b5c9ebd215d",
+      "book_result": "red",
+      "initial_fen": "3k1a3/4a4/4bn3/9/9/8R/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "i4e4",
+        "e7g5",
+        "e4d4",
+        "d9e9",
+        "d4d7",
+        "f7e5",
+        "d7b7",
+        "e9d9",
+        "b7b9",
+        "d9d8",
+        "b9b5",
+        "e5f3",
+        "b5d5",
+        "e8d7",
+        "d5f5",
+        "f3d2",
+        "e0d0",
+        "f9e8",
+        "f5g5"
+      ],
+      "move_tree_nodes": 37
+    },
+    {
+      "number": 175,
+      "title": "第175局 一车难胜马卒双士",
+      "file": "第175局 一车难胜马卒双士.XQF",
+      "sha256": "2396a600f150bd189b6f40250d3f09928e55264141a045d1cb6e5eb83408f188",
+      "book_result": "draw",
+      "initial_fen": "3k5/4a4/3a1n3/9/9/9/3p5/9/9/3K4R w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "3k5/4a4/3a1n3/9/9/9/3p5/9/9/3K4R w - - 0 1",
+          "move": "i0i9"
+        }
+      ],
+      "mainline": [
+        "i0i9",
+        "d9d8",
+        "i9i3",
+        "f7e5",
+        "i3i5",
+        "e5f7",
+        "i5d5",
+        "d3c3",
+        "d5a5",
+        "c3d3",
+        "a5a3",
+        "f7e5",
+        "a3a5",
+        "e5f7"
+      ],
+      "move_tree_nodes": 16
+    },
+    {
+      "number": 176,
+      "title": "第176局 车相胜马卒双士",
+      "file": "第176局 车相胜马卒双士.XQF",
+      "sha256": "5fac48410e5f30e48b3d53834e5fd9cd1443229c9b0f9eede5e0e1e0500b4ecb",
+      "book_result": "red",
+      "initial_fen": "3k1a3/4a4/3n5/9/9/9/3p5/9/9/R1BK5 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "a0a9",
+        "d9d8",
+        "a9a3",
+        "d7e5",
+        "a3a5",
+        "e5d7",
+        "a5d5",
+        "d3e3",
+        "d5i5",
+        "e3d3",
+        "i5i3",
+        "d7c5",
+        "c0a2",
+        "d8d9",
+        "a2c4"
+      ],
+      "move_tree_nodes": 19
+    },
+    {
+      "number": 177,
+      "title": "第177局 一车难胜马双卒",
+      "file": "第177局 一车难胜马双卒.XQF",
+      "sha256": "cad3dcebe67d022f7fe1c0b7550e21288498c1a8ef0388d9da8a6409886b29f3",
+      "book_result": "draw",
+      "initial_fen": "3k5/1R7/9/9/9/2n6/3pp4/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "3k5/9/9/9/9/9/9/3ppn3/6R2/5K3 w - - 0 8",
+          "move": "f0f1"
+        },
+        {
+          "fen": "3k5/9/9/9/9/9/9/3ppn3/5KR2/9 b - - 1 8",
+          "move": "d9d8"
+        },
+        {
+          "fen": "9/3k5/9/9/9/9/9/3ppn3/5KR2/9 w - - 2 9",
+          "move": "f1f0"
+        },
+        {
+          "fen": "9/3k5/9/9/9/9/9/3ppn3/6R2/5K3 b - - 3 9",
+          "move": "d8d9"
+        }
+      ],
+      "mainline": [
+        "b8b4",
+        "c4d2",
+        "e0e1",
+        "d2f3",
+        "e1e0",
+        "e3e2",
+        "b4f4",
+        "f3g1",
+        "f4f1",
+        "g1h3",
+        "e0f0",
+        "h3f2",
+        "f1g1",
+        "d3d2"
+      ],
+      "move_tree_nodes": 39
+    },
+    {
+      "number": 178,
+      "title": "第178局 一车难胜马双士双低卒",
+      "file": "第178局 一车难胜马双士双低卒.XQF",
+      "sha256": "fc7d5292933ce1601f0986f95f33e7ca593b2737fbdebf74a767afb62b288773",
+      "book_result": "draw",
+      "initial_fen": "2R2a3/3ka4/3n5/9/9/9/9/9/3K1p3/6p2 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "2R2a3/3ka4/3n5/9/9/9/9/9/3K1p3/6p2 w - - 0 1",
+          "move": "c9c0"
+        },
+        {
+          "fen": "5a3/3ka4/3n5/9/9/9/9/9/3K1p3/2R3p2 b - - 1 1",
+          "move": "f1f0"
+        },
+        {
+          "fen": "5a3/3ka4/3n5/9/9/9/9/9/3K5/2R2pp2 w - - 0 2",
+          "move": "c0a0"
+        },
+        {
+          "fen": "3k1a3/4a4/3n5/9/9/9/9/9/3K5/R4pp2 w - - 2 3",
+          "move": "d1d0"
+        },
+        {
+          "fen": "3k1a3/4a4/3n5/9/9/9/9/9/9/R2K1pp2 b - - 3 3",
+          "move": "d9e9"
+        },
+        {
+          "fen": "4ka3/4a4/3n5/9/9/9/9/9/9/R2K1pp2 w - - 4 4",
+          "move": "d0d1"
+        },
+        {
+          "fen": "4ka3/4a4/3n5/9/9/9/9/9/3K5/R4pp2 b - - 5 4",
+          "move": "e9d9"
+        }
+      ],
+      "mainline": [
+        "c9c0",
+        "f1f0",
+        "c0a0",
+        "d8d9"
+      ],
+      "move_tree_nodes": 4
+    },
+    {
+      "number": 179,
+      "title": "第179局 一车难胜炮双象",
+      "file": "第179局 一车难胜炮双象.XQF",
+      "sha256": "610e442b9efbf96e54572710a054dd10d2c01f8412ee2c2e75417422d8c8467b",
+      "book_result": "draw",
+      "initial_fen": "2bc5/3k5/9/9/2b6/7R1/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "h4h8",
+        "d8d7",
+        "h8c8",
+        "c5a7",
+        "e0e1",
+        "d9e9",
+        "c8c6",
+        "e9d9",
+        "e1e0",
+        "d7d8",
+        "c6c7",
+        "d9e9",
+        "c7c6",
+        "e9d9"
+      ],
+      "move_tree_nodes": 25
+    },
+    {
+      "number": 180,
+      "title": "第180局 一车巧胜炮双象（一）",
+      "file": "第180局 一车巧胜炮双象（一）.XQF",
+      "sha256": "4ac027f9ddf56334d0a23d19a91a785c4bdc62177815b80018eca649dbf19c88",
+      "book_result": "red",
+      "initial_fen": "4k4/9/4b4/9/2b6/9/4c4/5R3/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "4k4/9/4b4/9/2b6/9/4c4/5R3/9/4K4 w - - 0 1",
+          "move": "f2f5"
+        },
+        {
+          "fen": "4k4/9/4b4/9/2b2R3/9/4c4/9/9/4K4 b - - 1 1",
+          "move": "e3e6"
+        },
+        {
+          "fen": "4k4/9/4b4/4c4/2b2R3/9/9/9/9/4K4 w - - 2 2",
+          "move": "e0e1"
+        }
+      ],
+      "mainline": [
+        "f2f5",
+        "e3e6",
+        "e0e1",
+        "e9d9",
+        "f5f9",
+        "d9d8",
+        "f9f6",
+        "e6e4",
+        "f6d6",
+        "d8e8",
+        "d6e6",
+        "e4h4",
+        "e6e5",
+        "e8f8",
+        "e5f5",
+        "f8e8",
+        "f5c5"
+      ],
+      "move_tree_nodes": 33
+    },
+    {
+      "number": 181,
+      "title": "第181局 一车巧胜炮双象（二）",
+      "file": "第181局 一车巧胜炮双象（二）.XQF",
+      "sha256": "bed4ee9eaed35ab2a0402d5ffc507cf57295cb417598189aab08ec076d4ae553",
+      "book_result": "red",
+      "initial_fen": "2bk5/R8/b8/7c1/9/9/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "a8h8",
+        "h6d6",
+        "h8h9",
+        "d9d8",
+        "h9e9",
+        "d6d7",
+        "e9e5",
+        "d7d6",
+        "e5d5",
+        "d6d7",
+        "e0e1"
+      ],
+      "move_tree_nodes": 23
+    },
+    {
+      "number": 182,
+      "title": "第182局 一车巧胜炮双象（三）",
+      "file": "第182局 一车巧胜炮双象（三）.XQF",
+      "sha256": "732f8ba5af449db441772cddc086990093527e05da8d008e4f911de3654f620b",
+      "book_result": "red",
+      "initial_fen": "6c2/3k5/4b4/9/6b2/7R1/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "h4d4",
+        "d8e8",
+        "d4d5",
+        "g9e9",
+        "d5d9",
+        "g5i7",
+        "d9b9",
+        "e9g9",
+        "b9b7",
+        "i7g5",
+        "b7b5",
+        "g5i7",
+        "b5i5"
+      ],
+      "move_tree_nodes": 15
+    },
+    {
+      "number": 183,
+      "title": "第183局 一车巧胜炮双象（四）",
+      "file": "第183局 一车巧胜炮双象（四）.XQF",
+      "sha256": "f06ca8aabed3ebe13b864e8a02c9850f3beedad7e777045196b9c9b5bed4f454",
+      "book_result": "red",
+      "initial_fen": "2b1c4/4k4/b8/9/9/8R/9/9/9/5K3 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "2b1c4/4k4/b8/9/9/8R/9/9/9/5K3 w - - 0 1",
+          "move": "i4i8"
+        }
+      ],
+      "mainline": [
+        "i4i8",
+        "e8e7",
+        "i8i9",
+        "e7e8",
+        "i9f9",
+        "a7c5",
+        "f9f8",
+        "e8e7",
+        "f8d8",
+        "c9a7",
+        "d8d9",
+        "e7e8",
+        "f0f1",
+        "c5e7",
+        "f1e1",
+        "a7c5",
+        "d9c9"
+      ],
+      "move_tree_nodes": 25
+    },
+    {
+      "number": 184,
+      "title": "第184局 一车巧胜炮卒双象（五）",
+      "file": "第184局 一车巧胜炮卒双象（五）.XQF",
+      "sha256": "b5d413bcb0251b2a0b63d7c5150285440a7df77c44181f90de8a1dc12bbd1882",
+      "book_result": "red",
+      "initial_fen": "5k3/9/b3b4/9/9/9/9/9/3p4R/4KABc1 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "5k3/9/b3b4/9/9/9/9/9/3p4R/4KABc1 w - - 0 1",
+          "move": "i1f1"
+        },
+        {
+          "fen": "5k3/9/b3b4/9/9/9/9/9/3p1R3/4KABc1 b - - 1 1",
+          "move": "f9e9"
+        },
+        {
+          "fen": "4k4/9/b3b4/9/9/9/9/9/3p1R3/4KABc1 w - - 2 2",
+          "move": "f1h1"
+        },
+        {
+          "fen": "4k4/9/b3b4/9/9/9/9/9/3p3R1/4KABc1 b - - 3 2",
+          "move": "h0i0"
+        },
+        {
+          "fen": "4k4/9/b3b4/9/9/9/9/9/3p3R1/4KAB1c w - - 4 3",
+          "move": "h1h7"
+        },
+        {
+          "fen": "4k4/9/b3b2R1/9/9/9/9/9/3p5/4KAB1c b - - 5 3",
+          "move": "a7c5"
+        },
+        {
+          "fen": "4k4/9/4b2R1/9/2b6/9/9/9/3p5/4KAB1c w - - 6 4",
+          "move": "h7h9"
+        },
+        {
+          "fen": "4k2R1/9/4b4/9/2b6/9/9/9/3p5/4KAB1c b - - 7 4",
+          "move": "e9e8"
+        },
+        {
+          "fen": "7R1/4k4/4b4/9/2b6/9/9/9/3p5/4KAB1c w - - 8 5",
+          "move": "h9h5"
+        },
+        {
+          "fen": "9/4k4/4b4/9/2b4R1/9/9/9/3p5/4KAB1c b - - 9 5",
+          "move": "c5a7"
+        },
+        {
+          "fen": "9/4k4/b3b4/9/7R1/9/9/9/3p5/4KAB1c w - - 10 6",
+          "move": "h5e5"
+        },
+        {
+          "fen": "9/4k4/b3b4/9/4R4/9/9/9/3p5/4KAB1c b - - 11 6",
+          "move": "a7c9"
+        },
+        {
+          "fen": "2b6/4k4/4b4/9/4R4/9/9/9/3p5/4KAB1c w - - 12 7",
+          "move": "e5i5"
+        },
+        {
+          "fen": "2b6/4k4/4b4/9/8R/9/9/9/3p5/4KAB1c b - - 13 7",
+          "move": "d1e1"
+        }
+      ],
+      "mainline": [
+        "i1f1",
+        "f9e9",
+        "f1h1",
+        "h0i0",
+        "h1h7",
+        "a7c5",
+        "h7h9",
+        "e9e8",
+        "h9h5",
+        "c5a7",
+        "h5e5",
+        "a7c9",
+        "e5i5",
+        "d1e1",
+        "e0e1",
+        "i0f0",
+        "i5c5",
+        "c9a7",
+        "c5c7"
+      ],
+      "move_tree_nodes": 31
+    },
+    {
+      "number": 185,
+      "title": "第185局 一车巧胜炮双士",
+      "file": "第185局 一车巧胜炮双士.XQF",
+      "sha256": "e81662ee88814dfcb061dc915c484451f519cba3a3915e9001f52f5768fd81c7",
+      "book_result": "red",
+      "initial_fen": "6c2/4ak3/3a5/9/9/R8/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "6c2/4ak3/3a5/9/9/R8/9/9/9/4K4 w - - 0 1",
+          "move": "a4f4"
+        },
+        {
+          "fen": "6c2/4ak3/3a5/9/9/5R3/9/9/9/4K4 b - - 1 1",
+          "move": "e8f7"
+        },
+        {
+          "fen": "6c2/5k3/3a1a3/9/9/5R3/9/9/9/4K4 w - - 2 2",
+          "move": "e0f0"
+        },
+        {
+          "fen": "6c2/5k3/3a1a3/9/9/5R3/9/9/9/5K3 b - - 3 2",
+          "move": "g9f9"
+        },
+        {
+          "fen": "5c3/5k3/3a1a3/9/9/5R3/9/9/9/5K3 w - - 4 3",
+          "move": "f4e4"
+        },
+        {
+          "fen": "5c3/5k3/3a1a3/9/9/4R4/9/9/9/5K3 b - - 5 3",
+          "move": "f9a9"
+        },
+        {
+          "fen": "c8/5k3/3a1a3/9/9/4R4/9/9/9/5K3 w - - 6 4",
+          "move": "e4e9"
+        },
+        {
+          "fen": "c3R4/5k3/3a1a3/9/9/9/9/9/9/5K3 b - - 7 4",
+          "move": "a9a3"
+        },
+        {
+          "fen": "4R4/5k3/3a1a3/9/9/9/c8/9/9/5K3 w - - 8 5",
+          "move": "e9g9"
+        },
+        {
+          "fen": "6R2/5k3/3a1a3/9/9/9/c8/9/9/5K3 b - - 9 5",
+          "move": "a3f3"
+        },
+        {
+          "fen": "6R2/5k3/3a1a3/9/9/9/5c3/9/9/5K3 w - - 10 6",
+          "move": "g9g3"
+        }
+      ],
+      "mainline": [
+        "a4f4",
+        "e8f7",
+        "e0f0",
+        "g9f9",
+        "f4e4",
+        "f9a9",
+        "e4e9",
+        "a9a3",
+        "e9g9",
+        "a3f3",
+        "g9g3",
+        "f3f4",
+        "g3g4",
+        "f4f5",
+        "g4g5",
+        "f5f6",
+        "g5g6",
+        "f6f5",
+        "g6f6"
+      ],
+      "move_tree_nodes": 31
+    },
+    {
+      "number": 186,
+      "title": "第186局 一车巧胜炮双卒双士",
+      "file": "第186局 一车巧胜炮双卒双士.XQF",
+      "sha256": "ce611afd7892bb09dbe11fa7b566b7222db635aca1e8c7f433c37c518be639f7",
+      "book_result": "red",
+      "initial_fen": "3k1a3/4a4/9/2c6/p1p6/7R1/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "3k1a3/4a4/9/2c6/p1p6/7R1/9/9/9/4K4 w - - 0 1",
+          "move": "h4d4"
+        },
+        {
+          "fen": "3k1a3/4a4/9/2c6/p1p6/3R5/9/9/9/4K4 b - - 1 1",
+          "move": "d9e9"
+        },
+        {
+          "fen": "4ka3/4a4/9/2c6/p1p6/3R5/9/9/9/4K4 w - - 2 2",
+          "move": "d4d6"
+        }
+      ],
+      "mainline": [
+        "h4d4",
+        "d9e9",
+        "d4d6",
+        "c6c7",
+        "d6c6",
+        "c7d7",
+        "c6c9",
+        "d7d9",
+        "c9c5",
+        "a5a4",
+        "c5b5",
+        "d9d7",
+        "b5b9",
+        "d7d9",
+        "e0e1",
+        "a4a3",
+        "e1e0",
+        "a3a2",
+        "e0e1",
+        "a2a1",
+        "e1e0",
+        "a1a0",
+        "e0e1",
+        "a0b0",
+        "b9b0",
+        "d9d7",
+        "b0b9",
+        "d7d9",
+        "b9c9"
+      ],
+      "move_tree_nodes": 45
+    },
+    {
+      "number": 187,
+      "title": "第187局 一车难胜炮双卒（一）",
+      "file": "第187局 一车难胜炮双卒（一）.XQF",
+      "sha256": "5ff6b9c6c7169ea27ce7d5296e8c0dc6e1630bcc750767f28b0591f9dda469e0",
+      "book_result": "draw",
+      "initial_fen": "5k3/9/9/8R/9/4pp3/4c4/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "e0e1",
+        "f9e9",
+        "i6f6",
+        "e9e8",
+        "f6f9",
+        "f4g4",
+        "f9f6",
+        "g4f4"
+      ],
+      "move_tree_nodes": 15
+    },
+    {
+      "number": 188,
+      "title": "第188局 一车难胜炮双卒（二）",
+      "file": "第188局 一车难胜炮双卒（二）.XQF",
+      "sha256": "f3e78e04e067f6bc70bc97d5376ca26ae119054c9952784738eb0236bb81090a",
+      "book_result": "draw",
+      "initial_fen": "5k3/9/5c3/8R/9/9/4pp3/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "5k3/9/5c3/4R4/9/9/4pp3/9/9/4K4 w - - 2 5",
+          "move": "e0d0"
+        },
+        {
+          "fen": "5k3/9/5c3/4R4/9/9/4pp3/9/9/3K5 b - - 3 5",
+          "move": "f9f8"
+        },
+        {
+          "fen": "9/5k3/5c3/4R4/9/9/4pp3/9/9/3K5 w - - 4 6",
+          "move": "d0e0"
+        },
+        {
+          "fen": "9/5k3/5c3/4R4/9/9/4pp3/9/9/4K4 b - - 5 6",
+          "move": "f8f9"
+        }
+      ],
+      "mainline": [
+        "i6f6",
+        "f9f8",
+        "e0e1",
+        "f3g3",
+        "f6e6",
+        "g3f3",
+        "e1e0",
+        "f8f9"
+      ],
+      "move_tree_nodes": 17
+    },
+    {
+      "number": 189,
+      "title": "第189局 一车难胜炮双低卒（三）",
+      "file": "第189局 一车难胜炮双低卒（三）.XQF",
+      "sha256": "cc6d805eb214463f07223c9f378c55a05d2d733b48fe4c537afbae933c882493",
+      "book_result": "draw",
+      "initial_fen": "4c4/9/4k4/2R6/9/9/9/9/4p4/3K3p1 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "4c4/4k4/7R1/9/9/9/9/9/3K5/6p1p w - - 0 6",
+          "move": "d1d0"
+        },
+        {
+          "fen": "4c4/4k4/7R1/9/9/9/9/9/9/3K2p1p b - - 1 6",
+          "move": "e8f8"
+        },
+        {
+          "fen": "4c4/5k3/7R1/9/9/9/9/9/9/3K2p1p w - - 2 7",
+          "move": "d0d1"
+        },
+        {
+          "fen": "4c4/5k3/7R1/9/9/9/9/9/3K5/6p1p b - - 3 7",
+          "move": "f8e8"
+        }
+      ],
+      "mainline": [
+        "c6g6",
+        "e7e8",
+        "g6g9",
+        "e1e0",
+        "d0d1",
+        "e0f0",
+        "g9h9",
+        "f0g0",
+        "h9h7",
+        "h0i0"
+      ],
+      "move_tree_nodes": 10
+    },
+    {
+      "number": 190,
+      "title": "第190局 一车难胜炮双底卒（四）",
+      "file": "第190局 一车难胜炮双底卒（四）.XQF",
+      "sha256": "e00d5129f528a014a8da1eff57daca19294a4436c15ff009194261ab068964e3",
+      "book_result": "draw",
+      "initial_fen": "5c3/5k3/9/4R4/9/9/9/9/9/4K1pp1 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "5c3/5k3/9/4R4/9/9/9/9/9/4K1pp1 w - - 0 1",
+          "move": "e6h6"
+        },
+        {
+          "fen": "5c3/5k3/9/7R1/9/9/9/9/9/4K1pp1 b - - 1 1",
+          "move": "g0f0"
+        },
+        {
+          "fen": "5c3/5k3/9/7R1/9/9/9/9/9/4Kp1p1 w - - 0 2",
+          "move": "e0e1"
+        },
+        {
+          "fen": "5c3/5k3/9/7R1/9/9/9/9/4K4/5p1p1 b - - 1 2",
+          "move": "f0g0"
+        },
+        {
+          "fen": "5c3/5k3/9/7R1/9/9/9/9/4K4/6pp1 w - - 0 3",
+          "move": "h6h8"
+        },
+        {
+          "fen": "5c3/5k1R1/9/9/9/9/9/9/4K4/6pp1 b - - 1 3",
+          "move": "f8f7"
+        },
+        {
+          "fen": "5c3/7R1/5k3/9/9/9/9/9/4K4/6pp1 w - - 2 4",
+          "move": "h8h9"
+        },
+        {
+          "fen": "5c1R1/9/5k3/9/9/9/9/9/4K4/6pp1 b - - 3 4",
+          "move": "f7f8"
+        },
+        {
+          "fen": "5c1R1/5k3/9/9/9/9/9/9/4K4/6pp1 w - - 4 5",
+          "move": "e1e2"
+        },
+        {
+          "fen": "5c1R1/5k3/9/9/9/9/9/4K4/9/6pp1 b - - 5 5",
+          "move": "h0i0"
+        },
+        {
+          "fen": "5c1R1/5k3/9/9/9/9/9/4K4/9/6p1p w - - 0 6",
+          "move": "h9i9"
+        },
+        {
+          "fen": "5c2R/5k3/9/9/9/9/9/4K4/9/6p1p b - - 1 6",
+          "move": "i0h0"
+        },
+        {
+          "fen": "5c2R/5k3/9/9/9/9/9/4K4/9/6pp1 w - - 0 7",
+          "move": "i9g9"
+        },
+        {
+          "fen": "5cR2/5k3/9/9/9/9/9/4K4/9/6pp1 b - - 1 7",
+          "move": "g0f0"
+        },
+        {
+          "fen": "5cR2/5k3/9/9/9/9/9/4K4/9/5p1p1 w - - 0 8",
+          "move": "g9g7"
+        },
+        {
+          "fen": "5c3/5k3/6R2/9/9/9/9/4K4/9/5p1p1 b - - 1 8",
+          "move": "f0g0"
+        },
+        {
+          "fen": "5c3/5k3/6R2/9/9/9/9/4K4/9/6pp1 w - - 0 9",
+          "move": "g7a7"
+        },
+        {
+          "fen": "5c3/5k3/R8/9/9/9/9/4K4/9/6pp1 b - - 1 9",
+          "move": "f9g9"
+        },
+        {
+          "fen": "6c2/5k3/R8/9/9/9/9/4K4/9/6pp1 w - - 2 10",
+          "move": "a7a6"
+        },
+        {
+          "fen": "6c2/5k3/9/R8/9/9/9/4K4/9/6pp1 b - - 3 10",
+          "move": "g9f9"
+        },
+        {
+          "fen": "5c3/5k3/9/R8/9/9/9/4K4/9/6pp1 w - - 4 11",
+          "move": "a6a7"
+        }
+      ],
+      "mainline": [
+        "e6h6",
+        "g0f0",
+        "e0e1",
+        "f0g0",
+        "h6h8",
+        "f8f7",
+        "h8h9",
+        "f7f8",
+        "e1e2",
+        "h0i0",
+        "h9i9",
+        "i0h0",
+        "i9g9",
+        "g0f0",
+        "g9g7",
+        "f0g0"
+      ],
+      "move_tree_nodes": 20
+    },
+    {
+      "number": 191,
+      "title": "第191局 一车难胜双马",
+      "file": "第191局 一车难胜双马.XQF",
+      "sha256": "ddac73c8832f70c87a31a2b4d03b5bb567995c7c9e4796a93419fe67df148137",
+      "book_result": "draw",
+      "initial_fen": "5k3/9/4n4/9/3nR4/9/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "9/5k3/4n4/9/3nR4/9/9/9/9/4K4 w - - 18 10",
+          "move": "e0d0"
+        },
+        {
+          "fen": "9/5k3/4n4/9/3nR4/9/9/9/9/3K5 b - - 19 10",
+          "move": "f8f7"
+        },
+        {
+          "fen": "9/9/4nk3/9/3nR4/9/9/9/9/3K5 w - - 20 11",
+          "move": "d0e0"
+        },
+        {
+          "fen": "9/9/4nk3/9/3nR4/9/9/9/9/4K4 b - - 21 11",
+          "move": "f7f8"
+        }
+      ],
+      "mainline": [
+        "e5h5",
+        "f9f8",
+        "h5h8",
+        "f8f9",
+        "h8e8",
+        "e7g6",
+        "e8e2",
+        "g6e7",
+        "e2f2",
+        "f9e9",
+        "f2f5",
+        "e9d9",
+        "f5e5",
+        "d9d8",
+        "e5e6",
+        "d8e8",
+        "e6e5",
+        "e8f8"
+      ],
+      "move_tree_nodes": 18
+    },
+    {
+      "number": 192,
+      "title": "第192局 一车巧胜双马（一）",
+      "file": "第192局 一车巧胜双马（一）.XQF",
+      "sha256": "c97ad6c0d18257c7a24b1eb326b5687cacfb5631b0aab0b2167694d770c5d6fa",
+      "book_result": "red",
+      "initial_fen": "5k3/4n4/9/3n5/4R4/9/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "selected_moves": [
+        {
+          "fen": "5k3/4n4/9/3n5/4R4/9/9/9/9/4K4 w - - 0 1",
+          "move": "e5e6"
+        },
+        {
+          "fen": "5k3/4n4/9/3nR4/9/9/9/9/9/4K4 b - - 1 1",
+          "move": "f9f8"
+        },
+        {
+          "fen": "9/4nk3/9/3nR4/9/9/9/9/9/4K4 w - - 2 2",
+          "move": "e6e2"
+        },
+        {
+          "fen": "9/4nk3/9/3n5/9/9/9/4R4/9/4K4 b - - 3 2",
+          "move": "f8f9"
+        },
+        {
+          "fen": "5k3/4n4/9/3n5/9/9/9/4R4/9/4K4 w - - 4 3",
+          "move": "e2f2"
+        }
+      ],
+      "mainline": [
+        "e5e6",
+        "f9f8",
+        "e6e2",
+        "f8f9",
+        "e2f2",
+        "f9e9",
+        "f2f6",
+        "d6b7",
+        "f6e6",
+        "b7c9",
+        "e6h6",
+        "e9f9",
+        "h6h9",
+        "f9f8",
+        "h9e9"
+      ],
+      "move_tree_nodes": 25
+    },
+    {
+      "number": 193,
+      "title": "第193局 一车巧胜双马（二）",
+      "file": "第193局 一车巧胜双马（二）.XQF",
+      "sha256": "b52207fa9d54ecb0abb6fa6d098ef8835ca71fb756eedb65e277e6bc59589143",
+      "book_result": "red",
+      "initial_fen": "4k4/9/9/8R/9/6n2/9/5n3/9/5K3 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "i6e6",
+        "e9f9",
+        "e6e4",
+        "g4i3",
+        "f0f1",
+        "i3h1",
+        "e4e3",
+        "f9f8",
+        "f1e1",
+        "f2g0",
+        "e1e0",
+        "h1f2",
+        "e0f0",
+        "f8f9",
+        "e3g3",
+        "f9e9",
+        "f0f1"
+      ],
+      "move_tree_nodes": 49
+    },
+    {
+      "number": 194,
+      "title": "第194局 一车难胜马炮",
+      "file": "第194局 一车难胜马炮.XQF",
+      "sha256": "a7c0da62dd4b8a79ccb63b87424d4eefa4bf8c6beee0fc2b576584f2cfa90a48",
+      "book_result": "draw",
+      "initial_fen": "9/3k5/3c5/9/5n3/1R7/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "b4e4",
+        "f5d6",
+        "e4e8",
+        "d8d9",
+        "e8e6",
+        "d6c4",
+        "e0d0",
+        "d9d8",
+        "e6c6",
+        "c4d6",
+        "d0e0",
+        "d6e4",
+        "e0d0",
+        "e4d6",
+        "d0e0",
+        "d6e4"
+      ],
+      "move_tree_nodes": 48
+    },
+    {
+      "number": 195,
+      "title": "第195局 一车巧胜马炮",
+      "file": "第195局 一车巧胜马炮.XQF",
+      "sha256": "273e9be8bec9475f7471c0ec83f3f0579c541909e3be9131e60931e47dae91c8",
+      "book_result": "red",
+      "initial_fen": "5c3/9/5k3/9/7n1/9/R8/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "a3h3",
+        "h5f6",
+        "h3h9",
+        "f9f8",
+        "h9g9",
+        "f8e8",
+        "g9f9",
+        "e8f8",
+        "e0f0",
+        "f7e7",
+        "f9f8"
+      ],
+      "move_tree_nodes": 19
+    },
+    {
+      "number": 196,
+      "title": "第196局 一车难胜双炮",
+      "file": "第196局 一车难胜双炮.XQF",
+      "sha256": "a8566c287ed5c8c7ba0751250b908116740c3df5e8f57caa6795819900bd0fd3",
+      "book_result": "draw",
+      "initial_fen": "3c5/4R4/3k5/9/7c1/9/9/9/9/4K4 w - - 0 1",
+      "selected_moves": [
+        {
+          "fen": "3c5/4R4/3k5/9/7c1/9/9/9/9/4K4 w - - 0 1",
+          "move": "e0f0"
+        },
+        {
+          "fen": "3c5/4R4/3k5/9/7c1/9/9/9/9/5K3 b - - 1 1",
+          "move": "h5h4"
+        },
+        {
+          "fen": "3c5/4R4/3k5/9/9/7c1/9/9/9/5K3 w - - 2 2",
+          "move": "f0e0"
+        },
+        {
+          "fen": "3c5/4R4/3k5/9/9/7c1/9/9/9/4K4 b - - 3 2",
+          "move": "h4h5"
+        }
+      ],
+      "mainline": [
+        "e8e9",
+        "d7d8",
+        "e9e8",
+        "d8d7",
+        "e8e5",
+        "h5h3"
+      ],
+      "move_tree_nodes": 9
+    },
+    {
+      "number": 197,
+      "title": "第197局 一车巧胜双炮（一）",
+      "file": "第197局 一车巧胜双炮（一）.XQF",
+      "sha256": "25f34af99a976ab8c1ff8d90fc254db1f77b27bca750c82b28957ade3cf63f58",
+      "book_result": "red",
+      "initial_fen": "4k4/9/4c4/5R3/3c5/9/9/9/9/4K4 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "f6f7",
+        "e7e8",
+        "f7d7",
+        "d5f5",
+        "d7c7",
+        "e9d9",
+        "c7f7",
+        "f5c5",
+        "f7d7",
+        "d9e9",
+        "d7c7",
+        "c5d5",
+        "c7c9",
+        "d5d9",
+        "c9c8",
+        "e8e6",
+        "c8c6",
+        "e6e7",
+        "c6c7",
+        "e7e8",
+        "c7d7",
+        "d9c9",
+        "e0d0"
+      ],
+      "move_tree_nodes": 43
+    },
+    {
+      "number": 198,
+      "title": "第198局 一车巧胜双炮（二）",
+      "file": "第198局 一车巧胜双炮（二）.XQF",
+      "sha256": "d25b60c571c2319bc5e6ff890fda9dcce56c43a77a753ed52dbc3ba21b4efa81",
+      "book_result": "red",
+      "initial_fen": "9/3k5/9/3c5/9/4R4/9/9/4K2c1/9 w - - 0 1",
+      "guide_mainline": true,
+      "mainline": [
+        "e4e8",
+        "d8d9",
+        "e8e6",
+        "d6d7",
+        "e6e7",
+        "d9d8",
+        "e1d1",
+        "d7d6",
+        "e7h7",
+        "h1i1",
+        "h7h8",
+        "d8d9",
+        "h8h6",
+        "d6d7",
+        "h6h7"
+      ],
+      "move_tree_nodes": 15
+    }
+  ]
+}
