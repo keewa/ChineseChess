@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import IO, List, Optional, Sequence, Tuple
 
 from chinese_chess.core.evaluation import BASELINE_EVALUATOR, Evaluator
+from chinese_chess.endgame import strategy_cards
 from ..nnue import NNUEEvaluator, load_model
 from chinese_chess.core.position import Move, Position, START_FEN
 from chinese_chess.search.root_perturbation import (
@@ -29,11 +30,35 @@ from ..search import (
     DEEP_TRANSPOSITION_SIZE_LOG,
     MATE_POLICIES,
     MATE_POLICY_SHORTEST,
+    RESOLUTION_STRATEGY,
+    STRATEGY_WIN_SCORE,
     IterationInfo,
     SearchResult,
     Searcher,
     TranspositionSizePolicy,
 )
+
+
+def _strategy_resolution(
+    position: Position,
+    variation: Sequence[Move],
+    score: int,
+) -> Optional[str]:
+    if abs(score) == STRATEGY_WIN_SCORE:
+        return RESOLUTION_STRATEGY
+    if score != 0 or not variation:
+        return None
+    board = Position.from_fen(position.fen())
+    for move in variation:
+        entry = strategy_cards.card(board)
+        if (
+            entry is not None
+            and entry[0].from_square == move.from_square
+            and entry[0].to_square == move.to_square
+        ):
+            return RESOLUTION_STRATEGY
+        board.push(move)
+    return None
 
 
 class UcciEngine:
@@ -287,32 +312,61 @@ class UcciEngine:
         self.search_started = time.perf_counter()
         reported_nodes = 0
 
-        def on_iteration(info: IterationInfo) -> None:
-            nonlocal reported_nodes
-            reported_nodes += info.nodes
+        def emit_info(
+            depth: int,
+            score: int,
+            nodes: int,
+            variation_moves: Sequence[Move],
+        ) -> None:
             elapsed_ms = int((time.perf_counter() - self.search_started) * 1000)
-            variation = " ".join(move.coordinate() for move in info.principal_variation)
+            resolution = _strategy_resolution(
+                snapshot,
+                variation_moves,
+                score,
+            )
             terminal = classify_terminal(
                 snapshot,
                 history_snapshot,
-                info.principal_variation,
-                info.score,
+                variation_moves,
+                score,
                 natural_limit_enabled=self.searcher.natural_limit_enabled,
+                allow_rule_draw=resolution is not None,
             )
+            if terminal is not None:
+                resolution = None
             terminal_part = (
                 ""
                 if terminal is None
                 else " terminal {}".format(terminal)
             )
+            resolution_part = (
+                ""
+                if resolution is None
+                else " resolution {}".format(resolution)
+            )
+            variation = " ".join(
+                move.coordinate() for move in variation_moves
+            )
             self.write(
-                "info depth {} score {} nodes {} time {}{} pv {}".format(
-                    info.depth,
-                    info.score,
-                    reported_nodes,
+                "info depth {} score {} nodes {} time {}{}{} pv {}".format(
+                    depth,
+                    score,
+                    nodes,
                     elapsed_ms,
                     terminal_part,
+                    resolution_part,
                     variation,
                 )
+            )
+
+        def on_iteration(info: IterationInfo) -> None:
+            nonlocal reported_nodes
+            reported_nodes += info.nodes
+            emit_info(
+                info.depth,
+                info.score,
+                reported_nodes,
+                info.principal_variation,
             )
 
         def worker() -> None:
@@ -330,6 +384,17 @@ class UcciEngine:
             self.last_best_move = result.best_move
             self.last_score = result.score
             self.last_depth = result.depth
+            if (
+                not result.iterations
+                and result.best_move is not None
+                and strategy_cards.card(snapshot) is not None
+            ):
+                emit_info(
+                    result.depth,
+                    result.score,
+                    reported_nodes + result.nodes,
+                    result.principal_variation,
+                )
             self.search_active = False
             self.write_bestmove(result)
 

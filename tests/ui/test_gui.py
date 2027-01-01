@@ -9,6 +9,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 from chinese_chess.match.engine_client import EngineEvent
 from chinese_chess.core.layout import BLACK, RED
 from chinese_chess.openings.play_book import PlayBook
+from chinese_chess.search import RESOLUTION_STRATEGY, STRATEGY_WIN_SCORE
 from chinese_chess.ui.play_window import ChessApp
 
 
@@ -71,6 +72,33 @@ class GuiBehaviourTests(unittest.TestCase):
         )
         app.process_engine_events()
         self.assertIn("moves e3e4 b7b0", app.diagnostic_report())
+
+    def test_strategy_result_stays_visible_to_the_shared_panel(self):
+        app, engine = self.create_app()
+        app.handle_square_click(3, 4)
+        app.handle_square_click(4, 4)
+        engine.events.append(
+            EngineEvent(
+                "info",
+                "info depth 8 score {} nodes 0 time 1 "
+                "resolution {} pv b7b0".format(
+                    STRATEGY_WIN_SCORE,
+                    RESOLUTION_STRATEGY,
+                ),
+                engine.search_calls,
+            )
+        )
+        app.process_engine_events()
+
+        self.assertEqual(app.side_scores[BLACK], STRATEGY_WIN_SCORE)
+        self.assertEqual(
+            app.side_resolutions[BLACK],
+            RESOLUTION_STRATEGY,
+        )
+        self.assertEqual(
+            app._info_panel_state().side_resolutions[BLACK],
+            RESOLUTION_STRATEGY,
+        )
 
     def test_cancelled_search_cannot_move_after_switching_to_human(self):
         app, engine = self.create_app()

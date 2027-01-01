@@ -26,6 +26,7 @@ class StudyEngineStatus:
     score: Optional[int]
     error: str
     terminal: Optional[str] = None
+    resolution: Optional[str] = None
 
 
 class StudyEngine:
@@ -48,6 +49,8 @@ class StudyEngine:
         self._score_by_key: Dict[str, int] = {}
         self._terminal: Optional[str] = None
         self._terminal_by_key: Dict[str, Optional[str]] = {}
+        self._resolution: Optional[str] = None
+        self._resolution_by_key: Dict[str, Optional[str]] = {}
         self._search_key = ""
         self._error = ""
         self._next_search_at: Optional[float] = None
@@ -62,6 +65,7 @@ class StudyEngine:
             score=self._score,
             error=self._error,
             terminal=self._terminal,
+            resolution=self._resolution,
         )
 
     def _ensure_engine(self) -> object:
@@ -84,6 +88,19 @@ class StudyEngine:
             if set_threads is not None:
                 set_threads(self._threads)
         return self._engine
+
+    def prepare(self) -> bool:
+        if self._closed:
+            return False
+        if self._engine is not None:
+            return True
+        try:
+            self._ensure_engine()
+        except Exception as exc:
+            self._error = str(exc) or "引擎不可用"
+            return False
+        self._error = ""
+        return True
 
     def _cancel_active(self) -> None:
         engine = self._engine
@@ -119,12 +136,15 @@ class StudyEngine:
         key = self._position_key(source)
         self._score = self._score_by_key.get(key)
         self._terminal = self._terminal_by_key.get(key)
+        self._resolution = self._resolution_by_key.get(key)
 
     def reset_scores(self) -> None:
         self._score_by_key.clear()
         self._terminal_by_key.clear()
+        self._resolution_by_key.clear()
         self._score = None
         self._terminal = None
+        self._resolution = None
 
     def _start_search(self, source: object) -> bool:
         if self._search_id is not None:
@@ -150,6 +170,7 @@ class StudyEngine:
         self._error = ""
         self._score = None
         self._terminal = None
+        self._resolution = None
         self._next_search_at = None
         return True
 
@@ -177,6 +198,7 @@ class StudyEngine:
         if clear_score:
             self._score = None
             self._terminal = None
+            self._resolution = None
         self._error = ""
 
     def change_depth(
@@ -279,14 +301,21 @@ class StudyEngine:
                         score if self._search_red_to_move else -score
                     )
                     terminal = None
+                    resolution = None
                     if "terminal" in parts:
                         terminal_index = parts.index("terminal")
                         if terminal_index + 1 < len(parts):
                             terminal = parts[terminal_index + 1]
+                    if "resolution" in parts:
+                        resolution_index = parts.index("resolution")
+                        if resolution_index + 1 < len(parts):
+                            resolution = parts[resolution_index + 1]
                     self._terminal = terminal
+                    self._resolution = resolution
                     if self._search_key:
                         self._score_by_key[self._search_key] = self._score
                         self._terminal_by_key[self._search_key] = terminal
+                        self._resolution_by_key[self._search_key] = resolution
 
     def close(self) -> None:
         if self._closed:

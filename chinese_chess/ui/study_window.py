@@ -403,6 +403,7 @@ class StudyApp:
 
     def run(self) -> None:
         try:
+            self.engine.prepare()
             self.shell.run(self.handle_event, self._frame)
         finally:
             self.engine.close()

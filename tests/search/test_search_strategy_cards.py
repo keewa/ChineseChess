@@ -8,6 +8,7 @@ from chinese_chess.core.rules import (
 from chinese_chess.endgame import strategy_cards
 from chinese_chess.endgame.suite import mirror_fen
 from chinese_chess.search import Searcher, search
+from chinese_chess.search import mate_distance
 from chinese_chess.search.native_backend import (
     _load_native_backend,
     _native_strategy_cards,
@@ -34,6 +35,12 @@ def expected_score(result):
 
 
 class SearchStrategyCardTests(unittest.TestCase):
+    def test_strategy_scores_stay_below_the_mate_range(self):
+        self.assertIsNone(mate_distance(STRATEGY_WIN_SCORE))
+        self.assertIsNone(mate_distance(STRATEGY_LOSS_SCORE))
+        self.assertGreater(STRATEGY_WIN_SCORE, 0)
+        self.assertLess(STRATEGY_LOSS_SCORE, 0)
+
     def test_root_card_returns_directly_for_all_thread_counts(self):
         position = Position.from_fen(TWO_PAWNS_WIN)
         entry = strategy_cards.card(position)

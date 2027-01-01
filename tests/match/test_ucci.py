@@ -9,9 +9,12 @@ from unittest.mock import patch
 
 from chinese_chess.core.position import Position, START_FEN
 from chinese_chess.core.rules import NATURAL_LIMIT_PLIES, RuleHistory
+from chinese_chess.endgame import strategy_cards
 from chinese_chess.search import (
     IterationInfo,
+    RESOLUTION_STRATEGY,
     SearchResult,
+    STRATEGY_WIN_SCORE,
     TranspositionSizePolicy,
 )
 from chinese_chess.match.ucci import UcciEngine
@@ -233,6 +236,52 @@ class UcciProcessTests(unittest.TestCase):
             with patch.object(engine.searcher, "clear"):
                 engine.handle("ucinewgame")
             warm_cards.assert_called_once_with()
+
+    def test_root_strategy_card_emits_a_final_result(self):
+        output = io.StringIO()
+        engine = UcciEngine(io.StringIO(), output)
+        fen = "4k4/2P1a4/4b4/3P5/6b2/9/9/9/9/4K4 w - - 0 1"
+        card_move, _ = strategy_cards.card(Position.from_fen(fen))
+        engine.handle("position fen {}".format(fen))
+        engine.handle("go depth 8")
+        engine.wait_for_search()
+
+        lines = output.getvalue().splitlines()
+        info = [
+            line
+            for line in lines
+            if line.startswith("info depth 8 ")
+        ]
+        self.assertEqual(len(info), 1)
+        self.assertIn("score {}".format(STRATEGY_WIN_SCORE), info[0])
+        self.assertIn("nodes 0", info[0])
+        self.assertIn("resolution {}".format(RESOLUTION_STRATEGY), info[0])
+        self.assertEqual(
+            lines[-1],
+            "bestmove {}".format(card_move.coordinate()),
+        )
+
+    def test_root_draw_card_is_identified_without_a_special_nonzero_score(self):
+        (board, side), _ = next(
+            item
+            for item in strategy_cards.cards().items()
+            if item[1].result == 0
+        )
+        fen = "{} {} - - 0 1".format(board, "w" if side == 0 else "b")
+        output = io.StringIO()
+        engine = UcciEngine(io.StringIO(), output)
+        engine.handle("position fen {}".format(fen))
+        engine.handle("go depth 8")
+        engine.wait_for_search()
+
+        info = [
+            line
+            for line in output.getvalue().splitlines()
+            if line.startswith("info depth 8 ")
+        ]
+        self.assertEqual(len(info), 1)
+        self.assertIn("score 0", info[0])
+        self.assertIn("resolution {}".format(RESOLUTION_STRATEGY), info[0])
 
     def test_handshake_ready_and_depth_search(self):
         engine = RunningEngine()

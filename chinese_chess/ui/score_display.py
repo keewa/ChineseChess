@@ -3,7 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
-from chinese_chess.search import mate_distance
+from chinese_chess.search import RESOLUTION_STRATEGY, mate_distance
+from chinese_chess.search.terminal import TERMINAL_RULE_DRAW
 
 from .drawing import Drawing, ScaledFont
 
@@ -41,11 +42,14 @@ class ScoreDisplay:
         mate_labels: Tuple[str, str] = ("胜", "负"),
         mate_join: str = " · ",
         terminal: Optional[str] = None,
+        resolution: Optional[str] = None,
         show_outcome: bool = True,
         compact_plies: bool = False,
     ) -> Optional[Tuple[str, Tuple[int, int, int], ScaledFont]]:
         if score is None:
             return None
+        if terminal == TERMINAL_RULE_DRAW:
+            return ("和棋", self.zero_text, self.mate_font)
         plies = mate_distance(score)
         if plies is not None:
             color = self.red_text if score > 0 else self.black_text
@@ -86,6 +90,12 @@ class ScoreDisplay:
                 color,
                 self.mate_font,
             )
+        if resolution == RESOLUTION_STRATEGY:
+            if score > 0:
+                return mate_labels[0], self.red_text, self.mate_font
+            if score < 0:
+                return mate_labels[1], self.black_text, self.mate_font
+            return ("和棋", self.zero_text, self.mate_font)
         if score > 0:
             return "+{}".format(score), self.red_text, self.number_font
         if score < 0:

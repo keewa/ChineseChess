@@ -6,7 +6,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import pygame
 
 from chinese_chess.core.layout import BLACK, RED
-from chinese_chess.search import mate_distance
+from chinese_chess.search import RESOLUTION_STRATEGY, mate_distance
 from chinese_chess.study import StudyEntry, StudyGame, StudyNode, StudyState
 from chinese_chess.study.engine import StudyEngineStatus
 
@@ -598,9 +598,14 @@ class StudyPanel:
 
         score_font = self.depth_number_font
         score_text: Optional[str] = None
+        strategy_result = engine.resolution == RESOLUTION_STRATEGY
         decisive = (
             engine.score is not None
-            and mate_distance(engine.score) is not None
+            and (
+                strategy_result
+                or engine.terminal == "rule_draw"
+                or mate_distance(engine.score) is not None
+            )
         )
         if engine.error:
             score_text = _fit_text(engine.error, self.small_font, 92)
@@ -613,6 +618,7 @@ class StudyPanel:
                     mate_labels=("红胜", "黑胜"),
                     mate_join="·",
                     terminal=engine.terminal,
+                    resolution=engine.resolution,
                     show_outcome=True,
                     compact_plies=True,
                 )
@@ -622,6 +628,7 @@ class StudyPanel:
                     mate_labels=("红胜", "黑胜"),
                     mate_join="",
                     terminal=engine.terminal,
+                    resolution=engine.resolution,
                     show_outcome=False,
                 )
             if presentation is not None:

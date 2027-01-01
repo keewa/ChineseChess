@@ -154,6 +154,10 @@ def _parse_info(line: str) -> Dict[str, object]:
                     pass
     if "pv" in parts:
         info["pv"] = parts[parts.index("pv") + 1 :]
+    if "resolution" in parts:
+        index = parts.index("resolution")
+        if index + 1 < len(parts):
+            info["resolution"] = parts[index + 1]
     return info
 
 
@@ -674,6 +678,7 @@ class ChessApp:
             side_is_computer=dict(self.side_is_computer),
             side_scores=dict(self.side_scores),
             side_terminals=dict(self.side_terminals),
+            side_resolutions=dict(self.side_resolutions),
             sound_style=self.sound_style,
             status=self.status,
             variation_enabled=self.variation_enabled,

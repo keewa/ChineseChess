@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import time
 import unittest
 
-from chinese_chess.core.position import START_FEN
+from chinese_chess.core.position import Position, START_FEN
 from chinese_chess.core.rules import RuleHistory
 from chinese_chess.match.engine_client import EngineEvent
+from chinese_chess.search import RESOLUTION_STRATEGY, STRATEGY_WIN_SCORE
 from chinese_chess.study.engine import NEXT_MOVE_DELAY, StudyEngine
 
 
@@ -38,6 +40,14 @@ class _FakeEngine:
 
 
 class StudyEngineTest(unittest.TestCase):
+    def test_prepare_starts_the_engine_without_searching(self):
+        fake = _FakeEngine()
+        engine = StudyEngine(engine_factory=lambda: fake)
+
+        self.assertTrue(engine.prepare())
+        self.assertEqual(fake.searches, [])
+        self.assertFalse(fake.closed)
+
     def test_single_move_uses_current_position_and_reports_red_score(self):
         fake = _FakeEngine()
         engine = StudyEngine(engine_factory=lambda: fake, depth=6)
@@ -67,6 +77,56 @@ class StudyEngineTest(unittest.TestCase):
         ]
         engine.poll(black_fen, 0.3)
         self.assertEqual(engine.status().score, -45)
+
+    def test_strategy_resolution_is_cached_and_converted_to_red_view(self):
+        fake = _FakeEngine()
+        engine = StudyEngine(engine_factory=lambda: fake, depth=8)
+        black_fen = "4k4/9/9/9/9/9/9/9/9/4K4 b - - 0 1"
+        history = RuleHistory(Position.from_fen(black_fen))
+
+        self.assertTrue(engine.request_move(history))
+        search_id = fake.searches[0][0]
+        fake.events = [
+            EngineEvent(
+                "info",
+                "info depth 8 score {} nodes 0 time 0 "
+                "resolution {} pv a0a1".format(
+                    STRATEGY_WIN_SCORE,
+                    RESOLUTION_STRATEGY,
+                ),
+                search_id,
+            ),
+            EngineEvent("bestmove", "bestmove a0a1", search_id),
+        ]
+        self.assertEqual(engine.poll(history, 0.1), "a0a1")
+        status = engine.status()
+        self.assertEqual(status.score, -STRATEGY_WIN_SCORE)
+        self.assertEqual(status.resolution, RESOLUTION_STRATEGY)
+
+        engine.interrupt(clear_score=False)
+        engine.restore_score(history)
+        self.assertEqual(engine.status().score, -STRATEGY_WIN_SCORE)
+        self.assertEqual(engine.status().resolution, RESOLUTION_STRATEGY)
+
+    def test_real_engine_reports_a_root_strategy_card_in_study(self):
+        fen = "4k4/2P1a4/4b4/3P5/6b2/9/9/9/9/4K4 w - - 0 1"
+        history = RuleHistory(Position.from_fen(fen))
+        engine = StudyEngine(depth=8, threads=2)
+        try:
+            self.assertTrue(engine.prepare())
+            self.assertTrue(engine.request_move(history))
+            deadline = time.perf_counter() + 5.0
+            move = None
+            while move is None and time.perf_counter() < deadline:
+                move = engine.poll(history, time.perf_counter())
+                if move is None:
+                    time.sleep(0.01)
+            self.assertIsNotNone(move)
+            status = engine.status()
+            self.assertEqual(status.score, STRATEGY_WIN_SCORE)
+            self.assertEqual(status.resolution, RESOLUTION_STRATEGY)
+        finally:
+            engine.close()
 
     def test_continuous_mode_moves_both_sides_until_stopped(self):
         fake = _FakeEngine()

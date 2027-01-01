@@ -6,11 +6,16 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
 import pygame
 
-from chinese_chess.core.position import Position
-from chinese_chess.core.rules import RuleHistory
-from chinese_chess.search import MATE_SCORE
+from chinese_chess.core.position import Position, START_FEN
+from chinese_chess.core.rules import NATURAL_LIMIT_PLIES, RuleHistory
+from chinese_chess.search import (
+    MATE_SCORE,
+    RESOLUTION_STRATEGY,
+    STRATEGY_WIN_SCORE,
+)
 from chinese_chess.search.terminal import (
     TERMINAL_CHECKMATE,
+    TERMINAL_RULE_DRAW,
     TERMINAL_STALEMATE,
     TERMINAL_VIOLATION,
     classify_terminal,
@@ -98,6 +103,34 @@ class TerminalClassificationTests(unittest.TestCase):
             )
         )
 
+    def test_rule_draw_is_reported_only_when_draw_classification_is_requested(self):
+        root = Position.from_fen(START_FEN)
+        history = RuleHistory(root)
+        history._capture_age = NATURAL_LIMIT_PLIES - 1
+        move = next(
+            move
+            for move in root.legal_moves()
+            if move.coordinate() == "h0g2"
+        )
+        self.assertIsNone(
+            classify_terminal(
+                root,
+                history,
+                (move,),
+                0,
+            )
+        )
+        self.assertEqual(
+            classify_terminal(
+                root,
+                history,
+                (move,),
+                0,
+                allow_rule_draw=True,
+            ),
+            TERMINAL_RULE_DRAW,
+        )
+
 
 class ScoreDisplayTerminalTests(unittest.TestCase):
     @classmethod
@@ -135,6 +168,33 @@ class ScoreDisplayTerminalTests(unittest.TestCase):
                 )
                 self.assertEqual(study_lost[0], "黑胜·{}3着".format(label))
                 self.assertEqual(study_lost[1], display.black_text)
+
+    def test_strategy_results_use_outcome_labels_instead_of_raw_scores(self):
+        display = ScoreDisplay.from_drawing(Drawing(scale=1.0))
+        cases = (
+            (STRATEGY_WIN_SCORE, "胜", "红胜"),
+            (-STRATEGY_WIN_SCORE, "负", "黑胜"),
+            (0, "和棋", "和棋"),
+        )
+        for score, play_label, study_label in cases:
+            with self.subTest(score=score):
+                play = display.presentation(
+                    score,
+                    resolution=RESOLUTION_STRATEGY,
+                )
+                self.assertEqual(play[0], play_label)
+                study = display.presentation(
+                    score,
+                    mate_labels=("红胜", "黑胜"),
+                    resolution=RESOLUTION_STRATEGY,
+                )
+                self.assertEqual(study[0], study_label)
+
+        rule_draw = display.presentation(
+            0,
+            terminal=TERMINAL_RULE_DRAW,
+        )
+        self.assertEqual(rule_draw[0], "和棋")
 
 
 if __name__ == "__main__":

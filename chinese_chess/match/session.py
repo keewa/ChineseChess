@@ -52,6 +52,7 @@ class _GameSnapshot(NamedTuple):
     engine_info: Dict[str, object]
     side_scores: Dict[int, Optional[int]]
     side_terminals: Dict[int, Optional[str]]
+    side_resolutions: Dict[int, Optional[str]]
     search_root_fen: str
     search_side: int
     search_traces: Tuple[SearchTrace, ...]
@@ -86,6 +87,10 @@ def _parse_info(line: str) -> Dict[str, object]:
         index = parts.index("terminal")
         if index + 1 < len(parts):
             info["terminal"] = parts[index + 1]
+    if "resolution" in parts:
+        index = parts.index("resolution")
+        if index + 1 < len(parts):
+            info["resolution"] = parts[index + 1]
     return info
 def _engine_info_from_search_line(
     line: str,
@@ -144,6 +149,10 @@ class MatchSession:
             RED: None,
             BLACK: None,
         }
+        self.side_resolutions: Dict[int, Optional[str]] = {
+            RED: None,
+            BLACK: None,
+        }
         self._engine_search_id: Optional[int] = None
         self._active_engine_side: Optional[int] = None
         self.board_flipped = False
@@ -194,6 +203,7 @@ class MatchSession:
         if side is not None:
             self.side_scores[side] = None
             self.side_terminals[side] = None
+            self.side_resolutions[side] = None
             engine = self.engines.get(side)
             if engine is not None:
                 engine.cancel_search()
@@ -339,6 +349,7 @@ class MatchSession:
         self.engine_info: Dict[str, object] = {}
         self.side_scores = {RED: None, BLACK: None}
         self.side_terminals = {RED: None, BLACK: None}
+        self.side_resolutions = {RED: None, BLACK: None}
         self.search_root_fen = START_FEN
         self.search_side = RED
         self.search_traces: List[SearchTrace] = []
@@ -430,6 +441,7 @@ class MatchSession:
         self.engine_info = {}
         self.side_scores = {RED: None, BLACK: None}
         self.side_terminals = {RED: None, BLACK: None}
+        self.side_resolutions = {RED: None, BLACK: None}
         self.search_root_fen = position.fen()
         self.search_side = position.side
         self.search_traces = []
@@ -462,6 +474,10 @@ class MatchSession:
             RED: None,
             BLACK: None,
         }
+        side_resolutions: Dict[int, Optional[str]] = {
+            RED: None,
+            BLACK: None,
+        }
         for side in (RED, BLACK):
             for trace in reversed(self.search_traces):
                 prefix = trace.history_prefix
@@ -483,11 +499,18 @@ class MatchSession:
                             if terminal is not None
                             else None
                         )
+                        resolution = info.get("resolution")
+                        side_resolutions[side] = (
+                            str(resolution)
+                            if resolution is not None
+                            else None
+                        )
                         break
                 if side_scores[side] is not None:
                     break
         self.side_scores = side_scores
         self.side_terminals = side_terminals
+        self.side_resolutions = side_resolutions
         selected: Optional[SearchTrace] = None
         for trace in reversed(self.search_traces):
             if trace.info_lines and trace.history_prefix == history_key:
@@ -619,6 +642,7 @@ class MatchSession:
             dict(self.engine_info),
             dict(self.side_scores),
             dict(self.side_terminals),
+            dict(self.side_resolutions),
             self.search_root_fen,
             self.search_side,
             tuple(self.search_traces),
@@ -680,6 +704,7 @@ class MatchSession:
         self.engine_info = dict(snapshot.engine_info)
         self.side_scores = dict(snapshot.side_scores)
         self.side_terminals = dict(snapshot.side_terminals)
+        self.side_resolutions = dict(snapshot.side_resolutions)
         self.search_traces = list(snapshot.search_traces)
         self.current_search_trace = None
         self.search_root_fen = snapshot.search_root_fen
@@ -968,6 +993,7 @@ class MatchSession:
         self.engine_info = {}
         self.side_scores[side] = None
         self.side_terminals[side] = None
+        self.side_resolutions[side] = None
         self.game_timer_started = True
         self._start_clock()
         self.search_root_fen = self.position.fen()
@@ -1055,6 +1081,7 @@ class MatchSession:
                             if side is not None:
                                 self.side_scores[side] = variation.anchor_score
                                 self.side_terminals[side] = None
+                                self.side_resolutions[side] = None
                     except (
                         OSError,
                         ValueError,
@@ -1090,6 +1117,10 @@ class MatchSession:
                     terminal = info.get("terminal")
                     self.side_terminals[self._active_engine_side] = (
                         str(terminal) if terminal is not None else None
+                    )
+                    resolution = info.get("resolution")
+                    self.side_resolutions[self._active_engine_side] = (
+                        str(resolution) if resolution is not None else None
                     )
             elif event.kind == "error":
                 self.status = event.line.replace("info string error: ", "")
@@ -1273,6 +1304,7 @@ class MatchSession:
         self.side_is_computer[side] = is_computer
         self.side_scores[side] = None
         self.side_terminals[side] = None
+        self.side_resolutions[side] = None
         if self.position.side == side:
             if is_computer:
                 self.turn_started_at = None
@@ -1321,6 +1353,7 @@ class MatchSession:
         self.nnue_model = model_path if mode == "nnue" else self.nnue_model
         self.side_scores[side] = None
         self.side_terminals[side] = None
+        self.side_resolutions[side] = None
         if restart_search:
             self._cancel_current_search()
             self._maybe_start_computer_search()
