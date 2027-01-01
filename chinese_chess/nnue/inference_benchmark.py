@@ -7,15 +7,15 @@ from typing import List, NamedTuple, Optional, Sequence
 
 import numpy as np
 
-from ..nnue import FEATURE_COUNT, FEATURE_VERSION, NNUEEvaluator, NNUEModel
-from ..nnue.features import (
+from . import FEATURE_COUNT, FEATURE_VERSION, NNUEEvaluator, NNUEModel
+from .features import (
     COMPACT_FEATURE_VERSION,
     COMPACT_SQUARES_BY_LOCAL_PIECE,
     RELATION_FEATURES_PER_PERSPECTIVE,
     conditioning_values,
     feature_count_for_version,
 )
-from ..nnue.model import FEATURE_WIDTH, PARAMETER_NAMES
+from .model import FEATURE_WIDTH, PARAMETER_NAMES
 from chinese_chess.core.position import Move, Position, START_FEN
 
 CAPTURE_POSITION_FEN = (

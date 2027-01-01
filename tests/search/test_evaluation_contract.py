@@ -1,6 +1,6 @@
 import unittest
 
-from chinese_chess.tools.benchmark import BENCHMARK_CASES
+from chinese_chess.search.benchmark import BENCHMARK_CASES
 from chinese_chess.core.evaluation import (
     BASELINE_EVALUATOR,
     evaluate_for_side,

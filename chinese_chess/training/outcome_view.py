@@ -31,8 +31,14 @@ def _task_ids_digest(task_ids: Iterable[int]) -> str:
     return digest.hexdigest()
 
 
-def _load_packets(job_dir: Path) -> tuple[list[dict], list[str]]:
-    packets: dict[int, dict] = {}
+def _stream_view_samples(
+    job_dir: Path,
+) -> tuple[list[int], list[TrainingSample], Counter[int], int, list[str]]:
+    seen_tasks: set[int] = set()
+    task_ids: list[int] = []
+    selected: list[tuple[int, TrainingSample]] = []
+    raw_outcomes: Counter[int] = Counter()
+    raw_samples = 0
     warnings: list[str] = []
     for path in sorted((job_dir / "shards").glob("*.shard")):
         contents = read_shard(path)
@@ -41,8 +47,34 @@ def _load_packets(job_dir: Path) -> tuple[list[dict], list[str]]:
             for warning in contents.warnings
         )
         for packet in contents.packets:
-            packets.setdefault(int(packet["task_id"]), packet)
-    return [packets[key] for key in sorted(packets)], warnings
+            task_id = int(packet["task_id"])
+            if task_id in seen_tasks:
+                continue
+            seen_tasks.add(task_id)
+            task_ids.append(task_id)
+            packet_labeled = bool(
+                packet.get("outcome_labeled", packet.get("winner") is not None)
+            )
+            for item in packet["samples"]:
+                raw_samples += 1
+                outcome = int(item["outcome"])
+                raw_outcomes[outcome] += 1
+                if packet_labeled and outcome in (-1, 1):
+                    selected.append(
+                        (
+                            task_id,
+                            sample_from_dict(item, outcome_labeled=True),
+                        )
+                    )
+    selected.sort(key=lambda entry: entry[0])
+    task_ids.sort()
+    return (
+        task_ids,
+        [sample for _, sample in selected],
+        raw_outcomes,
+        raw_samples,
+        warnings,
+    )
 
 
 def _compare_positions(
@@ -76,22 +108,9 @@ def build_outcome_view(
     if dataset_role not in DATASET_ROLES:
         raise ValueError("unsupported dataset role: {}".format(dataset_role))
     job = json.loads((job_dir / "job.json").read_text(encoding="utf-8"))
-    packets, warnings = _load_packets(job_dir)
-
-    task_ids = [int(packet["task_id"]) for packet in packets]
-    samples: list[TrainingSample] = []
-    raw_outcomes: Counter[int] = Counter()
-    raw_samples = 0
-    for packet in packets:
-        packet_labeled = bool(
-            packet.get("outcome_labeled", packet.get("winner") is not None)
-        )
-        for item in packet["samples"]:
-            raw_samples += 1
-            outcome = int(item["outcome"])
-            raw_outcomes[outcome] += 1
-            if packet_labeled and outcome in (-1, 1):
-                samples.append(sample_from_dict(item, outcome_labeled=True))
+    task_ids, samples, raw_outcomes, raw_samples, warnings = (
+        _stream_view_samples(job_dir)
+    )
 
     metadata = {
         "dataset_role": dataset_role,
@@ -104,9 +123,10 @@ def build_outcome_view(
         "source_search_profile": job.get("search_profile"),
         "source_nnue_model": job.get("nnue_model"),
         "source_nnue_model_sha256": job.get("nnue_model_sha256"),
+        "source_external_engine": job.get("external_engine"),
         "source_root_perturbation": job.get("root_perturbation"),
         "view": VIEW_NAME,
-        "snapshot_games": len(packets),
+        "snapshot_games": len(task_ids),
         "snapshot_task_ids_sha256": _task_ids_digest(task_ids),
         "raw_sample_occurrences": raw_samples,
         "raw_outcome_counts": {
@@ -128,12 +148,13 @@ def build_outcome_view(
         "sha256": sha256_file(output),
         "bytes": output.stat().st_size,
         "samples": count,
-        "snapshot_games": len(packets),
+        "snapshot_games": len(task_ids),
         "snapshot_complete": metadata["snapshot_complete"],
         "source_engines": metadata["source_engines"],
         "source_search_profile": metadata["source_search_profile"],
         "source_nnue_model": metadata["source_nnue_model"],
         "source_nnue_model_sha256": metadata["source_nnue_model_sha256"],
+        "source_external_engine": metadata["source_external_engine"],
         "raw_samples": raw_samples,
         "raw_outcome_counts": metadata["raw_outcome_counts"],
         "source_shard_read_warnings": len(warnings),

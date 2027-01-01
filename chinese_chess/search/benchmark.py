@@ -8,7 +8,7 @@ import time
 from typing import List, NamedTuple, Optional, Sequence
 
 from chinese_chess.core.position import Position, START_FEN
-from ..search import SearchResult, search
+from . import SearchResult, search
 
 
 TIME_LIMIT_MAX_DEPTH = 64

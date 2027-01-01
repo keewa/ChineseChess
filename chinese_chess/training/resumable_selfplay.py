@@ -18,6 +18,10 @@ from chinese_chess.search.root_perturbation import (
     RootPerturbationConfig,
 )
 from chinese_chess.core.rules import RULESET_SIMPLIFIED
+from chinese_chess.training.external_uci import (
+    ExternalEngineConfig,
+    ExternalUciPlayer,
+)
 from chinese_chess.training.selfplay import (
     EngineConfig,
     _ScheduledGame,
@@ -110,6 +114,30 @@ def _task_filename(task_id: int) -> str:
     return "task-{:06d}".format(task_id)
 
 
+def _external_engine_definition(config: ExternalEngineConfig) -> dict:
+    path = Path(config.path).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    working_directory = (
+        Path(config.working_directory).resolve()
+        if config.working_directory is not None
+        else path.parent
+    )
+    if not working_directory.is_dir():
+        raise FileNotFoundError(working_directory)
+    if config.hash_mb < 1 or config.threads < 1:
+        raise ValueError("hash_mb and threads must be positive")
+    name = config.name or path.stem
+    return {
+        "path": str(path),
+        "sha256": sha256_file(path),
+        "working_directory": str(working_directory),
+        "name": name,
+        "hash_mb": int(config.hash_mb),
+        "threads": int(config.threads),
+    }
+
+
 def initialize_job(
     job_dir: Path,
     openings_file: Path,
@@ -120,6 +148,7 @@ def initialize_job(
     workers: int,
     root_perturbation: Optional[RootPerturbationConfig] = None,
     nnue_model: Optional[Path] = None,
+    external_engine: Optional[ExternalEngineConfig] = None,
 ) -> dict:
     if depth < 1 or max_plies < 1 or workers < 0:
         raise ValueError("depth, max_plies and workers are out of range")
@@ -127,17 +156,26 @@ def initialize_job(
         raise ValueError("nodes_per_move must be positive")
     if dataset_role not in DATASET_ROLES:
         raise ValueError("unsupported dataset role")
+    if nnue_model is not None and external_engine is not None:
+        raise ValueError("choose either an NNUE model or an external engine")
     if root_perturbation is not None:
         root_perturbation.validate()
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
     job_path = job_dir / "job.json"
     requested_model = str(Path(nnue_model).resolve()) if nnue_model else None
+    requested_external = (
+        _external_engine_definition(external_engine)
+        if external_engine is not None
+        else None
+    )
     if job_path.exists():
         job = json.loads(job_path.read_text(encoding="utf-8"))
         if job.get("format") != JOB_FORMAT or job.get("version") != JOB_VERSION:
             raise ValueError("unsupported existing job")
         if job.get("nnue_model") != requested_model:
+            raise ValueError("existing job uses a different evaluator")
+        if job.get("external_engine") != requested_external:
             raise ValueError("existing job uses a different evaluator")
         if "workers" in _read_control(job_dir):
             set_worker_count(job_dir, workers)
@@ -150,11 +188,18 @@ def initialize_job(
         raise FileNotFoundError(model_path)
     openings = load_openings(Path(openings_file))
     selected = balanced_opening_order(openings)
-    engine = (
-        EngineConfig("nnue-" + model_path.stem, None, str(model_path))
-        if model_path is not None
-        else DEFAULT_ENGINE
-    )
+    if requested_external is not None:
+        engine = EngineConfig(str(requested_external["name"]), None, None)
+    elif model_path is not None:
+        engine = EngineConfig("nnue-" + model_path.stem, None, str(model_path))
+    else:
+        engine = DEFAULT_ENGINE
+    if requested_external is not None:
+        search_profile = "external_uci_v1"
+    elif model_path is not None:
+        search_profile = "nnue_search_v1"
+    else:
+        search_profile = "baseline_search_v1"
     config = {
         "openings_file_sha256": _input_digest(Path(openings_file)),
         "dataset_role": dataset_role,
@@ -166,9 +211,7 @@ def initialize_job(
             "red": engine.identifier,
             "black": engine.identifier,
         },
-        "search_profile": (
-            "nnue_search_v1" if model_path is not None else "baseline_search_v1"
-        ),
+        "search_profile": search_profile,
         "ruleset": RULESET_SIMPLIFIED,
         "max_attempts": 3,
     }
@@ -177,6 +220,8 @@ def initialize_job(
     if model_path is not None:
         config["nnue_model"] = str(model_path)
         config["nnue_model_sha256"] = sha256_file(model_path)
+    if requested_external is not None:
+        config["external_engine"] = requested_external
     fingerprint = _job_fingerprint(config)
     job = {
         "format": JOB_FORMAT,
@@ -413,15 +458,36 @@ def _worker_main(
     job = _load_job(job_dir)
     openings = [_opening_from_dict(value) for value in job["selected_openings"]]
     engine = DEFAULT_ENGINE
-    model_path = job.get("nnue_model")
-    if model_path:
-        model = Path(model_path)
-        if not model.is_file():
-            raise FileNotFoundError(model)
-        expected_sha256 = job.get("nnue_model_sha256")
-        if expected_sha256 and sha256_file(model) != expected_sha256:
-            raise RuntimeError("NNUE model changed after the job was created")
-        engine = EngineConfig("nnue-" + model.stem, None, str(model))
+    external_player: Optional[ExternalUciPlayer] = None
+    external = job.get("external_engine")
+    if external:
+        executable = Path(external["path"])
+        if not executable.is_file():
+            raise FileNotFoundError(executable)
+        expected_sha256 = external.get("sha256")
+        if expected_sha256 and sha256_file(executable) != expected_sha256:
+            raise RuntimeError(
+                "external engine changed after the job was created"
+            )
+        engine = EngineConfig(str(external["name"]), (str(executable),), None)
+        external_player = ExternalUciPlayer(
+            engine,
+            Path(external["working_directory"]),
+            int(external.get("hash_mb", 16)),
+            int(external.get("threads", 1)),
+        )
+    else:
+        model_path = job.get("nnue_model")
+        if model_path:
+            model = Path(model_path)
+            if not model.is_file():
+                raise FileNotFoundError(model)
+            expected_sha256 = job.get("nnue_model_sha256")
+            if expected_sha256 and sha256_file(model) != expected_sha256:
+                raise RuntimeError(
+                    "NNUE model changed after the job was created"
+                )
+            engine = EngineConfig("nnue-" + model.stem, None, str(model))
     root_perturbation = RootPerturbationConfig.from_dict(
         job.get("root_perturbation")
     )
@@ -434,60 +500,70 @@ def _worker_main(
         None,
         root_perturbation,
     )
-    _initialize_worker(settings)
+    if external_player is None:
+        _initialize_worker(settings)
     create_shard(Path(shard_text))
-    with Path(shard_text).open("ab", buffering=0) as stream:
-        while True:
-            if not _supervisor_alive(job_dir, supervisor_token):
-                return
-            desired = int(_read_control(job_dir)["workers"])
-            state = _counts(job_dir, len(openings))
-            if (
-                not state.get("pending", 0)
-                and not state.get("running", 0)
-            ):
-                return
-            if slot > desired:
-                time.sleep(0.5)
-                continue
-            claimed = _claim_next(job_dir, slot, len(openings))
-            if claimed is None:
-                time.sleep(0.25)
-                continue
-            task_id, _attempt = claimed
-            opening = openings[task_id]
-            position = opening_position(opening)
-            setup = GameSetup(
-                "durable-{:06d}-{}".format(task_id, opening.name),
-                opening.name,
-                opening.source,
-                opening.reference,
-                opening.family,
-                "standard",
-                opening.moves,
-            )
-            scheduled = _ScheduledGame(
-                setup,
-                Position.from_fen(position.fen()),
-                engine,
-                engine,
-            )
-            # Leave a failed task claimed. The supervisor inspects the dead
-            # worker's attempt count and either retries it or marks it failed.
-            player = _WORKER_PLAYERS[engine]
-            record = play_game(
-                settings.depth,
-                settings.max_plies,
-                scheduled.position,
-                scheduled.setup,
-                player,
-                player,
-                settings.node_limit,
-                root_perturbation=settings.root_perturbation,
-            )
-            packet = _packet_for_record(task_id, opening, record)
-            append_packet(stream, packet)
-            _finish_task(job_dir, task_id)
+    try:
+        with Path(shard_text).open("ab", buffering=0) as stream:
+            while True:
+                if not _supervisor_alive(job_dir, supervisor_token):
+                    return
+                desired = int(_read_control(job_dir)["workers"])
+                state = _counts(job_dir, len(openings))
+                if (
+                    not state.get("pending", 0)
+                    and not state.get("running", 0)
+                ):
+                    return
+                if slot > desired:
+                    time.sleep(0.5)
+                    continue
+                claimed = _claim_next(job_dir, slot, len(openings))
+                if claimed is None:
+                    time.sleep(0.25)
+                    continue
+                task_id, _attempt = claimed
+                opening = openings[task_id]
+                position = opening_position(opening)
+                setup = GameSetup(
+                    "durable-{:06d}-{}".format(task_id, opening.name),
+                    opening.name,
+                    opening.source,
+                    opening.reference,
+                    opening.family,
+                    "standard",
+                    opening.moves,
+                )
+                scheduled = _ScheduledGame(
+                    setup,
+                    Position.from_fen(position.fen()),
+                    engine,
+                    engine,
+                )
+                # Leave a failed task claimed. The supervisor inspects the
+                # dead worker's attempt count and either retries it or marks
+                # it failed.
+                player = (
+                    external_player
+                    if external_player is not None
+                    else _WORKER_PLAYERS[engine]
+                )
+                record = play_game(
+                    settings.depth,
+                    settings.max_plies,
+                    scheduled.position,
+                    scheduled.setup,
+                    player,
+                    player,
+                    settings.node_limit,
+                    root_perturbation=settings.root_perturbation,
+                )
+                packet = _packet_for_record(task_id, opening, record)
+                append_packet(stream, packet)
+                _finish_task(job_dir, task_id)
+    finally:
+        if external_player is not None:
+            external_player.close()
 
 
 def _next_generation(job_dir: Path, slot: int) -> int:
@@ -720,6 +796,30 @@ def _build_parser() -> argparse.ArgumentParser:
         help="use this NNUE model as the evaluator for both players",
     )
     start.add_argument(
+        "--external-engine",
+        type=Path,
+        help="use this external UCI engine for both players",
+    )
+    start.add_argument(
+        "--external-engine-dir",
+        type=Path,
+        help="working directory for the external engine",
+    )
+    start.add_argument(
+        "--external-engine-name",
+        help="name recorded for the external engine in job metadata",
+    )
+    start.add_argument(
+        "--external-hash-mb",
+        type=_positive_int,
+        help="hash size in MiB for each external engine process (default 16)",
+    )
+    start.add_argument(
+        "--external-threads",
+        type=_positive_int,
+        help="search threads for each external engine process (default 1)",
+    )
+    start.add_argument(
         "--root-perturbation",
         action="store_true",
         help="enable bounded root-move perturbation for generated games",
@@ -763,6 +863,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             candidate_limit=args.root_perturbation_candidates,
         )
         root_perturbation.validate()
+        external_engine = None
+        if args.external_engine is not None:
+            external_engine = ExternalEngineConfig(
+                args.external_engine,
+                args.external_engine_dir,
+                args.external_engine_name,
+                args.external_hash_mb or 16,
+                args.external_threads or 1,
+            )
+        elif any(
+            value is not None
+            for value in (
+                args.external_engine_dir,
+                args.external_engine_name,
+                args.external_hash_mb,
+                args.external_threads,
+            )
+        ):
+            raise ValueError(
+                "external engine options require --external-engine"
+            )
         initialize_job(
             args.job_dir,
             args.openings_file,
@@ -773,6 +894,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.workers,
             root_perturbation,
             args.nnue_model,
+            external_engine=external_engine,
         )
         result = run_job(args.job_dir)
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))

@@ -1,7 +1,7 @@
 import unittest
 from time import perf_counter
 
-from chinese_chess.tools.benchmark import BENCHMARK_CASES
+from chinese_chess.search.benchmark import BENCHMARK_CASES
 from chinese_chess.nnue import (
     NNUEModel,
     NNUEEvaluator,

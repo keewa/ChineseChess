@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from chinese_chess.tools.match_report import build_match_report
+from chinese_chess.training.match_report import build_match_report
 
 
 SETTINGS = {

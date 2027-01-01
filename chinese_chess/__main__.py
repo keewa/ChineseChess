@@ -40,14 +40,14 @@ _COMMANDS: Mapping[str, tuple[str, str]] = {
         "chinese_chess.openings.catalog:main",
         "整理 WXF 开局目录",
     ),
-    "perft": ("chinese_chess.tools.perft:main", "着法生成计数"),
-    "benchmark": ("chinese_chess.tools.benchmark:main", "搜索基准"),
+    "perft": ("chinese_chess.core.perft:main", "着法生成计数"),
+    "benchmark": ("chinese_chess.search.benchmark:main", "搜索基准"),
     "inference-benchmark": (
-        "chinese_chess.tools.inference_benchmark:main",
+        "chinese_chess.nnue.inference_benchmark:main",
         "推理与原生搜索基准",
     ),
     "match-report": (
-        "chinese_chess.tools.match_report:main",
+        "chinese_chess.training.match_report:main",
         "汇总对局报告",
     ),
     "endgame-suite": (
