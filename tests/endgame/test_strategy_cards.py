@@ -1,7 +1,9 @@
 import unittest
 
+from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
 from chinese_chess.endgame import strategy_cards
+from chinese_chess.endgame.corpus import load_all_corpora
 from chinese_chess.endgame.strategy_card_gen import (
     _supplementary_cards,
     encode_cards,
@@ -75,6 +77,30 @@ class StrategyCardTests(unittest.TestCase):
         for key, card in supplements.items():
             with self.subTest(key=key):
                 self.assertEqual(table.get(key), card)
+
+    def test_corpus_selected_moves_match_the_distributed_table(self):
+        for corpus in load_all_corpora():
+            for case in corpus.cases:
+                for selected in case.selected_moves:
+                    position = Position.from_fen(selected.fen)
+                    if case.book_result == "draw":
+                        expected_result = strategy_cards.DRAW
+                    elif (case.book_result == "red") == (
+                        position.side == RED
+                    ):
+                        expected_result = strategy_cards.WIN
+                    else:
+                        expected_result = strategy_cards.LOSS
+                    with self.subTest(
+                        corpus=corpus.identifier,
+                        case=case.number,
+                        fen=selected.fen,
+                    ):
+                        entry = strategy_cards.card(position)
+                        self.assertIsNotNone(entry)
+                        move, result = entry
+                        self.assertEqual(move.coordinate(), selected.move)
+                        self.assertEqual(result, expected_result)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 from chinese_chess.core import layout as L
 from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
-from chinese_chess.endgame.corpus import load_all_corpora, load_corpus
+from chinese_chess.endgame.corpus import load_all_corpora
 from chinese_chess.endgame.strategy_cards import (
     CARD_PATH,
     Card,
@@ -268,7 +268,10 @@ def _seed(name: str) -> Position:
 
 def _corpus_seed(number: int) -> Position:
     case = next(
-        case for case in load_corpus().cases if case.number == number
+        case
+        for corpus in load_all_corpora()
+        for case in corpus.cases
+        if case.number == number
     )
     if case.book_result != "red":
         raise ValueError("corpus seed {} is not recorded as a red win".format(number))
@@ -341,7 +344,7 @@ def build_cards(
             )
         except ValueError as exc:
             raise ValueError("{}: {}".format(name, exc)) from exc
-    for number in (2, 7, 15):
+    for number in (2, 7, 15, 80):
         try:
             strategies.append(
                 _strategy(oracle, _corpus_seed(number), RED, allow_draw=False)
@@ -353,11 +356,17 @@ def build_cards(
             for selected in case.selected_moves:
                 position = Position.from_fen(selected.fen)
                 move = _move_by_coordinate(position, selected.move)
+                if case.book_result == "draw":
+                    card_result = DRAW
+                elif (case.book_result == "red") == (position.side == RED):
+                    card_result = WIN
+                else:
+                    card_result = LOSS
                 strategies.append(
                     {
                         _key(position): Card(
                             (move.from_square, move.to_square),
-                            WIN,
+                            card_result,
                         )
                     }
                 )
