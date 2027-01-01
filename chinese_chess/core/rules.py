@@ -3,17 +3,24 @@ from __future__ import annotations
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from chinese_chess.core.layout import (
+    ADVISOR,
+    ADVISOR_TARGETS,
     BLACK,
-    BOARD_WIDTH,
     CANNON,
+    ELEPHANT,
+    ELEPHANT_TARGETS,
     HORSE,
     HORSE_TARGETS,
+    KING,
+    KING_TARGETS,
     PAWN,
+    PAWN_TARGETS,
     PIECES_PER_SIDE,
     RAYS,
     RED,
     ROOK,
     SQUARE_COUNT,
+    iter_bits,
 )
 from chinese_chess.core.position import Move, Position
 
@@ -22,7 +29,7 @@ GAME_REPETITION_LIMIT = 3
 SEARCH_REPETITION_LIMIT = GAME_REPETITION_LIMIT
 NATURAL_LIMIT_PLIES = 120
 RULE_CRITICAL_PLIES = NATURAL_LIMIT_PLIES - 20
-RULESET_SIMPLIFIED = "simplified_anti_repetition_v2"
+RULESET_SIMPLIFIED = "simplified_anti_repetition_v3"
 
 REPETITION_DRAW = "repetition_draw"
 MUTUAL_CHECK_DRAW = "mutual_check_draw"
@@ -75,7 +82,36 @@ def _attacked_squares(position: Position, move: Move) -> List[int]:
     moving_type = move.piece % PIECES_PER_SIDE
     source = move.to_square
     targets: List[int] = []
-    if moving_type == HORSE:
+    if moving_type == KING:
+        mask = KING_TARGETS[moving_color][source]
+        targets.extend(
+            target
+            for target in iter_bits(mask)
+            if (
+                (piece := position.piece_at(target)) is not None
+                and piece // PIECES_PER_SIDE != moving_color
+            )
+        )
+    elif moving_type == ADVISOR:
+        mask = ADVISOR_TARGETS[moving_color][source]
+        targets.extend(
+            target
+            for target in iter_bits(mask)
+            if (
+                (piece := position.piece_at(target)) is not None
+                and piece // PIECES_PER_SIDE != moving_color
+            )
+        )
+    elif moving_type == ELEPHANT:
+        for target, blocker in ELEPHANT_TARGETS[moving_color][source]:
+            piece = position.piece_at(target)
+            if (
+                position.piece_at(blocker) is None
+                and piece is not None
+                and piece // PIECES_PER_SIDE != moving_color
+            ):
+                targets.append(target)
+    elif moving_type == HORSE:
         for target in HORSE_TARGETS[moving_color][source]:
             if (
                 position.piece_at(target.blocker) is None
@@ -83,6 +119,16 @@ def _attacked_squares(position: Position, move: Move) -> List[int]:
                 and piece // PIECES_PER_SIDE != moving_color
             ):
                 targets.append(target.target)
+    elif moving_type == PAWN:
+        mask = PAWN_TARGETS[moving_color][source]
+        targets.extend(
+            target
+            for target in iter_bits(mask)
+            if (
+                (piece := position.piece_at(target)) is not None
+                and piece // PIECES_PER_SIDE != moving_color
+            )
+        )
     elif moving_type in (ROOK, CANNON):
         for ray in RAYS[source]:
             screen_found = moving_type == ROOK
@@ -96,43 +142,6 @@ def _attacked_squares(position: Position, move: Move) -> List[int]:
                     break
                 screen_found = True
     return targets
-
-
-def _can_chase(position: Position, move: Move, target: int) -> bool:
-    """Apply the published static computer-competition chase definition."""
-    captured = position.piece_at(target)
-    if captured is None:
-        return False
-    attacker_type = move.piece % PIECES_PER_SIDE
-    target_type = captured % PIECES_PER_SIDE
-    target_color = captured // PIECES_PER_SIDE
-    row = target // BOARD_WIDTH
-    crossed = row >= 5 if target_color == RED else row <= 4
-    protected = position._is_attacked(target, target_color)
-
-    if attacker_type == HORSE:
-        if target_type == ROOK:
-            return True
-        return (
-            target_type in (CANNON, PAWN)
-            and (target_type != PAWN or crossed)
-            and protected
-        )
-    if attacker_type == CANNON:
-        if target_type == ROOK:
-            return True
-        return (
-            target_type in (HORSE, PAWN)
-            and (target_type != PAWN or crossed)
-            and protected
-        )
-    if attacker_type == ROOK:
-        return (
-            target_type in (HORSE, CANNON, PAWN)
-            and (target_type != PAWN or crossed)
-            and protected
-        )
-    return False
 
 
 def _cycle_actions(
@@ -161,8 +170,7 @@ def _cycle_actions(
         chased = tuple(
             identities[target]
             for target in _attacked_squares(position, move)
-            if _can_chase(position, move, target)
-            and identities[target] >= 0
+            if identities[target] >= 0
         )
         actions[entry.mover].append((False, chased))
 

@@ -27,7 +27,7 @@ class DiagnosticReportTests(unittest.TestCase):
             black_search_depth=3,
             time_limit=1.5,
             traces=[trace],
-            rule_set="simplified_anti_repetition_v2",
+            rule_set="simplified_anti_repetition_v3",
             rule_reason="long_check_loss",
             rule_loser=0,
         )
@@ -45,7 +45,7 @@ class DiagnosticReportTests(unittest.TestCase):
             report,
         )
         self.assertIn("    bestmove: b7b0", report)
-        self.assertIn("  set: simplified_anti_repetition_v2", report)
+        self.assertIn("  set: simplified_anti_repetition_v3", report)
         self.assertIn("  loser: red", report)
 
     def test_report_marks_an_active_search_and_an_empty_history(self):

@@ -38,14 +38,25 @@ class SearchRuleIntegrationTests(unittest.TestCase):
         self.assertEqual(mutual, (0, ()))
         self.assertEqual(simplified, (0, ()))
 
-    def test_same_piece_chase_loses_but_equal_exchange_is_a_draw(self):
+    def test_same_piece_attack_ignores_exchange_value(self):
         chase = self._decision("synthetic_single_long_chase_same_piece")
-        exchange = self._decision(
-            "synthetic_equal_rook_exchange_is_draw"
+        rook_attack = self._decision(
+            "synthetic_equal_rook_attack_is_long_chase"
         )
 
         self.assertEqual(chase, (-MATE_SCORE + 8, ()))
-        self.assertEqual(exchange, (0, ()))
+        self.assertEqual(rook_attack, (-MATE_SCORE + 8, ()))
+
+    def test_same_piece_attack_ignores_target_protection(self):
+        unprotected = self._decision(
+            "reported_unprotected_cannon_same_piece_long_chase"
+        )
+        protected = self._decision(
+            "protected_cannon_same_piece_long_chase"
+        )
+
+        self.assertEqual(unprotected, (MATE_SCORE - 8, ()))
+        self.assertEqual(protected, (MATE_SCORE - 8, ()))
 
     def test_search_does_not_modify_the_callers_game_history(self):
         case = case_by_name(

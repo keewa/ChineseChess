@@ -276,7 +276,7 @@ class ShardDataTests(unittest.TestCase):
             "nodes_per_move": None,
             "engines": {"red": "builtin", "black": "builtin"},
             "search_profile": "baseline_search_v1",
-            "ruleset": "simplified_anti_repetition_v2",
+            "ruleset": "simplified_anti_repetition_v3",
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -101,8 +101,10 @@ class NativeSearchParityTests(unittest.TestCase):
             "unclassified_chase_is_simplified_repetition_draw",
             "synthetic_neutral_repetition",
             "synthetic_single_long_chase_same_piece",
-            "synthetic_equal_rook_exchange_is_draw",
+            "synthetic_equal_rook_attack_is_long_chase",
             "synthetic_rook_chases_protected_horse",
+            "reported_unprotected_cannon_same_piece_long_chase",
+            "protected_cannon_same_piece_long_chase",
             "synthetic_cannon_chases_rook",
             "synthetic_natural_limit",
         )

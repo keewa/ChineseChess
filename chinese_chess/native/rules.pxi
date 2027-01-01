@@ -325,6 +325,7 @@ cdef bint moved_piece_attacks(
     int source,
     int target,
 ) noexcept nogil:
+    cdef int piece_color = piece // PIECES_PER_SIDE
     cdef int piece_type = piece % PIECES_PER_SIDE
     cdef int source_row = source // BOARD_WIDTH
     cdef int source_col = source % BOARD_WIDTH
@@ -332,12 +333,39 @@ cdef bint moved_piece_attacks(
     cdef int target_col = target % BOARD_WIDTH
     cdef int row_delta = target_row - source_row
     cdef int col_delta = target_col - source_col
+    cdef int target_word = target >> 6
+    cdef uint64_t target_bit = <uint64_t>1 << (target & 63)
+    cdef int count
+    cdef int entry
     cdef int leg_row
     cdef int leg_col
     cdef int direction
     cdef int index
     cdef int square_index
     cdef int blockers = 0
+    if piece_type == KING:
+        return (
+            KING_TARGETS[piece_color][source][target_word] & target_bit
+        ) != 0
+    if piece_type == ADVISOR:
+        return (
+            ADVISOR_TARGETS[piece_color][source][target_word] & target_bit
+        ) != 0
+    if piece_type == PAWN:
+        return (
+            PAWN_TARGETS[piece_color][source][target_word] & target_bit
+        ) != 0
+    if piece_type == ELEPHANT:
+        count = ELEPHANT_COUNT[piece_color][source]
+        for entry in range(count):
+            if ELEPHANT_TARGET[piece_color][source][entry] == target:
+                return (
+                    board.square_piece[
+                        ELEPHANT_BLOCKER[piece_color][source][entry]
+                    ]
+                    < 0
+                )
+        return False
     if piece_type == HORSE:
         if not (
             (abs(row_delta) == 2 and abs(col_delta) == 1)
@@ -374,13 +402,7 @@ cdef bint is_simplified_chase(
     int attacker_square,
     int target_square,
 ) noexcept nogil:
-    cdef int attacker_type = attacker_piece % PIECES_PER_SIDE
     cdef int captured = board.square_piece[target_square]
-    cdef int target_type
-    cdef int target_color
-    cdef int target_row
-    cdef bint crossed
-    cdef bint protected
     if captured < 0:
         return False
     if captured // PIECES_PER_SIDE == attacker_piece // PIECES_PER_SIDE:
@@ -392,40 +414,7 @@ cdef bint is_simplified_chase(
         target_square,
     ):
         return False
-    target_type = captured % PIECES_PER_SIDE
-    target_color = captured // PIECES_PER_SIDE
-    target_row = target_square // BOARD_WIDTH
-    crossed = (
-        target_row >= 5 if target_color == RED else target_row <= 4
-    )
-    protected = is_attacked(board, target_square, target_color) != 0
-    if attacker_type == HORSE:
-        if target_type == ROOK:
-            return True
-        return (
-            (target_type == CANNON or target_type == PAWN)
-            and (target_type != PAWN or crossed)
-            and protected
-        )
-    if attacker_type == CANNON:
-        if target_type == ROOK:
-            return True
-        return (
-            (target_type == HORSE or target_type == PAWN)
-            and (target_type != PAWN or crossed)
-            and protected
-        )
-    if attacker_type == ROOK:
-        return (
-            (
-                target_type == HORSE
-                or target_type == CANNON
-                or target_type == PAWN
-            )
-            and (target_type != PAWN or crossed)
-            and protected
-        )
-    return False
+    return True
 
 
 cdef int cycle_action(
