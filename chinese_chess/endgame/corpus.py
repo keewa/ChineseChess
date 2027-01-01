@@ -10,7 +10,7 @@ from typing import List, Optional, Sequence, Tuple
 
 from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
-from chinese_chess.endgame.xqf import parse_xqf, validate_game
+from chinese_chess.endgame.xqf import XqfGame, parse_xqf, validate_game
 from chinese_chess.paths import ENDGAME_CORPUS_DIR
 
 
@@ -129,6 +129,16 @@ def _case_number(filename: str) -> int:
     return int(match.group(1))
 
 
+def _source_result(game: XqfGame) -> Optional[str]:
+    if game.result is not None:
+        return game.result
+    if any(marker in game.title for marker in ("和", "负", "难胜", "黑胜")):
+        return None
+    if "胜" in game.title:
+        return "red"
+    return None
+
+
 def build_corpus(
     source_directory: Path,
     *,
@@ -164,7 +174,8 @@ def build_corpus(
             raise ValueError(
                 "{}：{}".format(path.name, "；".join(errors))
             )
-        if game.result not in ("red", "black", "draw"):
+        book_result = _source_result(game)
+        if book_result not in ("red", "black", "draw"):
             raise ValueError("{} 缺少有效谱载结果".format(path.name))
         cases.append(
             CorpusCase(
@@ -172,7 +183,7 @@ def build_corpus(
                 title=game.title,
                 file=path.name,
                 sha256=hashlib.sha256(raw).hexdigest(),
-                book_result=game.result,
+                book_result=book_result,
                 initial_fen=game.initial_fen,
                 mainline=game.mainline,
                 move_tree_nodes=game.node_count,
@@ -319,7 +330,7 @@ def compare_sources(corpus: Corpus, source_directory: Path) -> Tuple[str, ...]:
             continue
         if game.title != case.title:
             errors.append("title mismatch: {}".format(case.file))
-        if game.result != case.book_result:
+        if _source_result(game) != case.book_result:
             errors.append("result mismatch: {}".format(case.file))
         if game.initial_fen != case.initial_fen:
             errors.append("initial position mismatch: {}".format(case.file))

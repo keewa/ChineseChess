@@ -5,6 +5,7 @@ from pathlib import Path
 
 from chinese_chess.endgame.corpus import (
     build_corpus,
+    compare_sources,
     load_all_corpora,
     load_corpus,
     validate_corpus,
@@ -13,14 +14,14 @@ from chinese_chess.endgame.corpus import (
 from chinese_chess.paths import ENDGAME_CORPUS_DIR
 
 
-def _minimal_xqf() -> bytes:
+def _minimal_xqf(title: str = "第1局 测试", result: int = 1) -> bytes:
     raw = bytearray(0x408)
     raw[0:2] = b"XQ"
     raw[2] = 0x10
-    raw[0x33] = 1
-    title = "第1局 测试".encode("gb18030")
-    raw[0x50] = len(title)
-    raw[0x51 : 0x51 + len(title)] = title
+    raw[0x33] = result
+    encoded_title = title.encode("gb18030")
+    raw[0x50] = len(encoded_title)
+    raw[0x51 : 0x51 + len(encoded_title)] = encoded_title
     positions = [0xFF] * 32
     positions[4] = 40
     positions[11] = 46
@@ -75,6 +76,41 @@ class AllCorpusTests(unittest.TestCase):
         for corpus in corpora:
             with self.subTest(corpus=corpus.identifier):
                 self.assertEqual(validate_corpus(corpus), ())
+
+    def test_missing_result_byte_uses_positive_title_as_red_win(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary)
+            (source / "第1局 测试胜.XQF").write_bytes(
+                _minimal_xqf(title="第1局 测试胜", result=0)
+            )
+            corpus = build_corpus(
+                source,
+                identifier="title-result",
+                work="测试书",
+                edition="第二集",
+                chapter="测试类",
+                repository="https://example.invalid/corpus",
+                commit="abc123",
+            )
+            self.assertEqual(corpus.cases[0].book_result, "red")
+            self.assertEqual(compare_sources(corpus, source), ())
+
+    def test_missing_result_byte_rejects_ambiguous_title(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary)
+            (source / "第1局 测试难胜.XQF").write_bytes(
+                _minimal_xqf(title="第1局 测试难胜", result=0)
+            )
+            with self.assertRaisesRegex(ValueError, "缺少有效谱载结果"):
+                build_corpus(
+                    source,
+                    identifier="ambiguous-result",
+                    work="测试书",
+                    edition="第二集",
+                    chapter="测试类",
+                    repository="https://example.invalid/corpus",
+                    commit="abc123",
+                )
 
 
 if __name__ == "__main__":
