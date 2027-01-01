@@ -1317,7 +1317,6 @@
       "sha256": "610e442b9efbf96e54572710a054dd10d2c01f8412ee2c2e75417422d8c8467b",
       "book_result": "draw",
       "initial_fen": "2bc5/3k5/9/9/2b6/7R1/9/9/9/4K4 w - - 0 1",
-      "guide_mainline": true,
       "mainline": [
         "h4h8",
         "d8d7",
