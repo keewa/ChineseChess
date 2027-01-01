@@ -82,7 +82,11 @@ def _native_strategy_cards():
         return None
     from ..endgame import strategy_cards
 
-    return native.NativeStrategyCards(strategy_cards.native_entries())
+    return native.NativeStrategyCards(
+        strategy_cards.native_entries(),
+        strategy_cards.native_max_pieces(),
+        strategy_cards.native_max_major(),
+    )
 
 
 def _search_native_legacy(

@@ -21,6 +21,7 @@ from chinese_chess.search.root_perturbation import (
     choose_root_candidate,
     score_root_moves,
 )
+from chinese_chess.search.native_backend import _native_strategy_cards
 from chinese_chess.core.rules import RuleHistory
 from ..search.terminal import classify_terminal
 from ..search import (
@@ -61,6 +62,7 @@ class UcciEngine:
             transposition_size_log=transposition_size_log,
             threads=threads,
         )
+        _native_strategy_cards()
         self.position = Position.from_fen(START_FEN)
         self.rule_history = RuleHistory(self.position)
         self.use_milliseconds = True

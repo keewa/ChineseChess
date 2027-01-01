@@ -5,7 +5,11 @@ from functools import lru_cache
 from typing import Dict, NamedTuple, Optional, Tuple
 
 from chinese_chess.core import layout as L
-from chinese_chess.core.position import Position
+from chinese_chess.core.position import (
+    Position,
+    ZOBRIST_PIECE_KEYS,
+    ZOBRIST_SIDE_KEY,
+)
 from chinese_chess.paths import ENDGAME_DIR
 
 
@@ -127,10 +131,34 @@ def card_move(position: Position):
     return None if entry is None else entry[0]
 
 
+def _native_board_hash(board: str, side: int) -> Tuple[int, int, int]:
+    hash_value = ZOBRIST_SIDE_KEY if side else 0
+    piece_count = 0
+    major_count = 0
+    for fen_row, row_text in enumerate(board.split("/")):
+        row = L.BOARD_HEIGHT - 1 - fen_row
+        column = 0
+        for character in row_text:
+            if character.isdigit():
+                column += int(character)
+            else:
+                piece = L.CHAR_TO_PIECE[character]
+                hash_value ^= ZOBRIST_PIECE_KEYS[piece][
+                    row * L.BOARD_WIDTH + column
+                ]
+                piece_count += 1
+                if piece % L.PIECES_PER_SIDE in (L.HORSE, L.ROOK, L.CANNON):
+                    major_count += 1
+                column += 1
+    return hash_value, piece_count, major_count
+
+
 @lru_cache(maxsize=1)
-def native_entries():
+def _native_table_data():
     table = cards()
     entries: Dict[int, Tuple[int, int, int]] = {}
+    max_pieces = 0
+    max_major = 0
     for (board, side), entry in table.items():
         source, target = entry.move
         for target_board, target_side, source_square, target_square in (
@@ -142,19 +170,31 @@ def native_entries():
                 (9 - target // 9) * 9 + target % 9,
             ),
         ):
-            position = Position.from_fen(
-                "{} {} - - 0 1".format(
-                    target_board,
-                    "w" if target_side == 0 else "b",
-                )
+            key, pieces, major = _native_board_hash(
+                target_board,
+                target_side,
             )
-            key = position.zobrist_hash
+            max_pieces = max(max_pieces, pieces)
+            max_major = max(max_major, major)
             value = (source_square, target_square, entry.result)
             previous = entries.get(key)
             if previous is not None and previous != value:
                 raise ValueError("strategy card position hash collision")
             entries[key] = value
-    return tuple(
+    ordered = tuple(
         (key, value[0], value[1], value[2])
         for key, value in sorted(entries.items())
     )
+    return ordered, max_pieces, max_major
+
+
+def native_entries():
+    return _native_table_data()[0]
+
+
+def native_max_pieces() -> int:
+    return _native_table_data()[1]
+
+
+def native_max_major() -> int:
+    return _native_table_data()[2]

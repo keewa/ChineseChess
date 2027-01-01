@@ -224,6 +224,16 @@ class UcciProcessTests(unittest.TestCase):
         clear.assert_called_once_with()
         self.assertEqual(engine.position.fen(), START_FEN)
 
+    def test_engine_start_warms_cards_once_across_new_games(self):
+        with patch(
+            "chinese_chess.match.ucci._native_strategy_cards"
+        ) as warm_cards:
+            engine = UcciEngine(io.StringIO(), io.StringIO())
+            warm_cards.assert_called_once_with()
+            with patch.object(engine.searcher, "clear"):
+                engine.handle("ucinewgame")
+            warm_cards.assert_called_once_with()
+
     def test_handshake_ready_and_depth_search(self):
         engine = RunningEngine()
         try:

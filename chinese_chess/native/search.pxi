@@ -330,6 +330,99 @@ cdef int32_t quiescence(
     return best_score
 
 
+cdef int32_t strategy_card_score(
+    Search* search,
+    int ply,
+) noexcept nogil:
+    cdef bint has_card = False
+    cdef int card_low
+    cdef int card_high
+    cdef int card_mid
+    cdef StrategyCardEntry card_entry
+    cdef int card_gives_check
+    cdef int total_pieces
+    cdef int moving_color
+    cdef int enemy_king_square
+    cdef int32_t move
+    cdef int32_t rule_score
+    cdef Undo undo
+
+    if ply + 1 >= MAX_PLY:
+        return INFINITY + 1
+    if search.board.phase_pieces > search.strategy_card_max_major:
+        return INFINITY + 1
+    total_pieces = (
+        2
+        + search.board.phase_pieces
+        + search.board.pawn_count[0]
+        + search.board.pawn_count[1]
+        + search.board.advisor_count[0]
+        + search.board.advisor_count[1]
+        + search.board.elephant_count[0]
+        + search.board.elephant_count[1]
+    )
+    if total_pieces > search.strategy_card_max_pieces:
+        return INFINITY + 1
+    card_low = 0
+    card_high = <int>search.strategy_card_count - 1
+    while card_low <= card_high:
+        card_mid = (card_low + card_high) >> 1
+        card_entry = search.strategy_cards[card_mid]
+        if card_entry.key == search.board.hash:
+            has_card = True
+            break
+        if card_entry.key < search.board.hash:
+            card_low = card_mid + 1
+        else:
+            card_high = card_mid - 1
+    if (
+        not has_card
+        or search.board.square_piece[card_entry.source] < 0
+    ):
+        return INFINITY + 1
+    move = encode_move(
+        search.board.square_piece[card_entry.source],
+        card_entry.source,
+        card_entry.target,
+    )
+    moving_color = search.board.side
+    enemy_king_square = king_square(&search.board, moving_color ^ 1)
+    make_move(&search.board, move, &undo)
+    if (
+        move_to(move) == enemy_king_square
+        or is_in_check(&search.board, moving_color)
+    ):
+        unmake_move(&search.board, &undo)
+        return INFINITY + 1
+    card_gives_check = (
+        1 if is_in_check(&search.board, search.board.side) else 0
+    )
+    history_record_move(
+        search,
+        move,
+        moving_color,
+        undo.captured,
+        card_gives_check,
+    )
+    clear_pv(search, ply + 1)
+    rule_score = rule_result(search, ply + 1)
+    history_pop(search)
+    unmake_move(&search.board, &undo)
+    clear_pv(search, ply)
+    search.pv[ply][0] = move
+    search.pv_len[ply] = 1
+    if rule_score != INFINITY + 1:
+        search.rule_involved = 1
+        search.last_tainted = 1
+        return -rule_score
+    search.last_tainted = 0
+    if card_entry.result > 0:
+        return STRATEGY_WIN_SCORE
+    if card_entry.result < 0:
+        return STRATEGY_LOSS_SCORE
+    return 0
+
+
 cdef int32_t negamax(
     Search* search,
     int depth,
@@ -373,12 +466,6 @@ cdef int32_t negamax(
     cdef bint node_rule_critical
     cdef bint node_tainted
     cdef bint child_tainted
-    cdef bint has_card = False
-    cdef int card_low
-    cdef int card_high
-    cdef int card_mid
-    cdef StrategyCardEntry card_entry
-    cdef int card_gives_check
 
     if ply >= MAX_PLY:
         search.overflow = 1
@@ -395,60 +482,10 @@ cdef int32_t negamax(
         search.rule_involved = 1
         search.last_tainted = 1
         return rule_score
-    if search.strategy_card_count and ply + 1 < MAX_PLY:
-        card_low = 0
-        card_high = <int>search.strategy_card_count - 1
-        while card_low <= card_high:
-            card_mid = (card_low + card_high) >> 1
-            card_entry = search.strategy_cards[card_mid]
-            if card_entry.key == search.board.hash:
-                has_card = True
-                break
-            if card_entry.key < search.board.hash:
-                card_low = card_mid + 1
-            else:
-                card_high = card_mid - 1
-    if has_card and search.board.square_piece[card_entry.source] >= 0:
-        move = encode_move(
-            search.board.square_piece[card_entry.source],
-            card_entry.source,
-            card_entry.target,
-        )
-        moving_color = search.board.side
-        enemy_king_square = king_square(&search.board, moving_color ^ 1)
-        make_move(&search.board, move, &undo)
-        if (
-            move_to(move) != enemy_king_square
-            and not is_in_check(&search.board, moving_color)
-        ):
-            card_gives_check = (
-                1 if is_in_check(&search.board, search.board.side) else 0
-            )
-            history_record_move(
-                search,
-                move,
-                moving_color,
-                undo.captured,
-                card_gives_check,
-            )
-            clear_pv(search, ply + 1)
-            rule_score = rule_result(search, ply + 1)
-            history_pop(search)
-            unmake_move(&search.board, &undo)
-            clear_pv(search, ply)
-            search.pv[ply][0] = move
-            search.pv_len[ply] = 1
-            if rule_score != INFINITY + 1:
-                search.rule_involved = 1
-                search.last_tainted = 1
-                return -rule_score
-            search.last_tainted = 0
-            if card_entry.result > 0:
-                return STRATEGY_WIN_SCORE
-            if card_entry.result < 0:
-                return STRATEGY_LOSS_SCORE
-            return 0
-        unmake_move(&search.board, &undo)
+    if search.strategy_cards_enabled:
+        score = strategy_card_score(search, ply)
+        if score != INFINITY + 1:
+            return score
     if depth == 0:
         score = quiescence(search, alpha, beta, ply, 0, 0)
         if node_tainted:
@@ -840,6 +877,8 @@ def search_native(
     search.tt_generation = table.current_generation
     search.strategy_cards = NULL
     search.strategy_card_count = 0
+    search.strategy_card_max_pieces = 0
+    search.strategy_card_max_major = 0
     if strategy_cards is not None:
         if not isinstance(strategy_cards, NativeStrategyCards):
             raise TypeError(
@@ -848,6 +887,8 @@ def search_native(
         card_table = <NativeStrategyCards>strategy_cards
         search.strategy_cards = card_table.entries
         search.strategy_card_count = card_table.entry_count
+        search.strategy_card_max_pieces = card_table.piece_limit
+        search.strategy_card_max_major = card_table.major_limit
     search.tt_concurrent = concurrent_table
     search.natural_limit_enabled = 1 if natural_limit_enabled else 0
     search.stop_signal = NULL
@@ -859,6 +900,11 @@ def search_native(
 
     try:
         initialize_board(&search.board, position)
+        search.strategy_cards_enabled = (
+            search.strategy_card_count > 0
+            and search.board.phase_pieces
+            <= search.strategy_card_max_major + max_depth
+        )
         if nnue_model is not None:
             nnue_configure(&search.nnue, nnue_model)
             search.board.nnue = &search.nnue

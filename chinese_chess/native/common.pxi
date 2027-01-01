@@ -621,6 +621,9 @@ ctypedef struct Search:
     uint64_t* tt_counters
     StrategyCardEntry* strategy_cards
     size_t strategy_card_count
+    int32_t strategy_card_max_pieces
+    int32_t strategy_card_max_major
+    bint strategy_cards_enabled
     uint32_t tt_mask
     uint16_t tt_generation
     bint tt_concurrent
@@ -636,15 +639,25 @@ ctypedef struct Search:
 cdef class NativeStrategyCards:
     cdef StrategyCardEntry* entries
     cdef size_t entry_count
+    cdef int32_t piece_limit
+    cdef int32_t major_limit
 
     def __cinit__(self):
         self.entries = NULL
         self.entry_count = 0
+        self.piece_limit = 0
+        self.major_limit = 0
 
-    def __init__(self, entries):
+    def __init__(self, entries, int max_pieces=0, int max_major=0):
         cdef size_t index
         cdef uint64_t previous = 0
         cdef StrategyCardEntry* entry
+        if max_pieces < 0:
+            raise ValueError("strategy card piece limit cannot be negative")
+        if max_major < 0:
+            raise ValueError("strategy card major limit cannot be negative")
+        self.piece_limit = max_pieces
+        self.major_limit = max_major
         self.entry_count = len(entries)
         if self.entry_count == 0:
             return
@@ -680,6 +693,14 @@ cdef class NativeStrategyCards:
     @property
     def count(self):
         return int(self.entry_count)
+
+    @property
+    def max_pieces(self):
+        return int(self.piece_limit)
+
+    @property
+    def max_major(self):
+        return int(self.major_limit)
 
 
 
