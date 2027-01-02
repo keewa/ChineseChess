@@ -368,5 +368,15 @@
     "fen": "6b2/9/5k3/9/2R6/2B6/2p6/5A2B/9/3AK4 w - - 3 13",
     "move": "c5f5",
     "result": 1
+  },
+  {
+    "fen": "3a5/4ak3/4R4/3rc4/9/2P6/9/3AB4/4AC3/2B2K3 w - - 7 19",
+    "move": "c4c5",
+    "result": 1
+  },
+  {
+    "fen": "3a5/4ak3/4R4/rc7/9/2P6/9/3AB4/4AC3/2B2K3 w - - 7 19",
+    "move": "c4c5",
+    "result": 1
   }
 ]

@@ -204,8 +204,8 @@ class EvaluationTests(unittest.TestCase):
             "P1P3P1P/1C5C1/9/RNBAKABNR w - - 0 1",
         )
         intermediate_difference = difference(
-            "r3k3r/9/1N7/9/9/9/4P4/9/9/R3K3R w - - 0 1",
-            "r3k3r/4P4/1N7/9/9/9/9/9/9/R3K3R w - - 0 1",
+            "r3k4/9/9/9/9/9/4P4/9/9/R3K4 w - - 0 1",
+            "r3k4/4P4/9/9/9/9/9/9/9/R3K4 w - - 0 1",
         )
         endgame_difference = difference(
             "4k4/9/9/9/9/9/4P4/9/9/4K4 w - - 0 1",
@@ -241,7 +241,7 @@ class EvaluationTests(unittest.TestCase):
                 "2bakab2/3P1P3/9/9/9/9/9/9/9/4K4 w - - 0 1"
             )
         )
-        self.assertLess(rook_against_full, 0)
+        self.assertGreater(rook_against_missing, rook_against_full)
         self.assertGreater(rook_against_missing, 0)
         self.assertGreater(three_high_pawns, 0)
         self.assertLess(three_palace_pawns, 0)

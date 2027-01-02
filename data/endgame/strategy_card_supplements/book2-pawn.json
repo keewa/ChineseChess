@@ -125,5 +125,6 @@
   {"fen":"4c4/4a4/3k5/5P3/9/9/9/4BA3/4A4/2B1K4 w - - 5 28","move":"e1d0","result":0},
   {"fen":"4c4/4a4/3k5/5P3/9/9/9/4BA3/9/2BAK4 b - - 6 28","move":"e8f7","result":0},
   {"fen":"4c4/9/3k1a3/5P3/9/9/9/4BA3/9/2BAK4 w - - 7 29","move":"d0e1","result":0},
-  {"fen":"4c4/9/3k1a3/5P3/9/9/9/4BA3/4A4/2B1K4 b - - 8 29","move":"f7e8","result":0}
+  {"fen":"4c4/9/3k1a3/5P3/9/9/9/4BA3/4A4/2B1K4 b - - 8 29","move":"f7e8","result":0},
+  {"fen":"4k4/3c1P3/4P4/9/9/9/9/9/4pp3/3K5 b - - 0 2","move":"e9d9","result":0}
 ]

@@ -119,5 +119,6 @@
   {"fen": "5k3/1c2P4/9/9/6N2/9/9/4B4/4A4/3K5 b - - 4 41", "move": "b8b7", "result": -1},
   {"fen": "5k3/4P4/1c7/9/6N2/9/9/4B4/4A4/3K5 w - - 5 42", "move": "g5i6", "result": 1},
   {"fen": "5k3/4P4/1c7/8N/9/9/9/4B4/4A4/3K5 b - - 6 42", "move": "b7b0", "result": -1},
-  {"fen": "5k3/4P4/9/8N/9/9/9/4B4/4A4/1c1K5 w - - 7 43", "move": "i6g7", "result": 1}
+  {"fen": "5k3/4P4/9/8N/9/9/9/4B4/4A4/1c1K5 w - - 7 43", "move": "i6g7", "result": 1},
+  {"fen": "3k1a2R/2c1a4/7rb/6P2/9/6N2/9/4BA3/9/2BAK4 b - - 13 7", "move": "c8c6", "result": 0}
 ]
