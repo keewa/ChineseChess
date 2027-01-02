@@ -169,7 +169,11 @@ def _initial_fen(raw: bytes, version: int) -> str:
         if empty:
             output.append(str(empty))
         ranks.append("".join(output))
-    return "/".join(ranks) + " w - - 0 1"
+    side_flag = raw[0x32]
+    if side_flag not in (0, 1):
+        raise XqfError("invalid side-to-move flag: {}".format(side_flag))
+    side = "w" if side_flag == 0 else "b"
+    return "/".join(ranks) + " {} - - 0 1".format(side)
 
 
 def _move_buffer(

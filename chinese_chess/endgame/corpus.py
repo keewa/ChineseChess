@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
-from chinese_chess.core.layout import RED
 from chinese_chess.core.position import Position
 from chinese_chess.endgame.xqf import XqfGame, parse_xqf, validate_game
 from chinese_chess.paths import ENDGAME_CORPUS_DIR
@@ -47,6 +46,7 @@ class Corpus:
     commit: str
     source_directory: str
     cases: Tuple[CorpusCase, ...]
+    partial_source: bool = False
 
 
 def _text(mapping: dict, key: str) -> str:
@@ -103,6 +103,9 @@ def load_corpus(path: Path = DEFAULT_MANIFEST) -> Corpus:
                 guide_mainline=guide_mainline,
             )
         )
+    partial_source = payload.get("partial_source", False)
+    if not isinstance(partial_source, bool):
+        raise ValueError("corpus partial_source must be true or false")
     return Corpus(
         identifier=_text(payload, "id"),
         work=_text(payload, "work"),
@@ -112,6 +115,7 @@ def load_corpus(path: Path = DEFAULT_MANIFEST) -> Corpus:
         commit=_text(payload, "commit"),
         source_directory=_text(payload, "source_directory"),
         cases=tuple(cases),
+        partial_source=partial_source,
     )
 
 
@@ -129,13 +133,28 @@ def _case_number(filename: str) -> int:
     return int(match.group(1))
 
 
+def _natural_filename_key(filename: str) -> Tuple[str, ...]:
+    parts = re.split(r"(\d+)", filename)
+    return tuple(
+        "{:08d}".format(int(part)) if part.isdigit() else part
+        for part in parts
+    )
+
+
+def _source_side(game: XqfGame) -> str:
+    side = game.initial_fen.split()[1]
+    if side not in ("w", "b"):
+        raise ValueError("原谱初始行棋方无效：{}".format(side))
+    return side
+
+
 def _source_result(game: XqfGame) -> Optional[str]:
     if game.result is not None:
         return game.result
     if any(marker in game.title for marker in ("和", "负", "难胜", "黑胜")):
         return None
     if "胜" in game.title:
-        return "red"
+        return "red" if _source_side(game) == "w" else "black"
     return None
 
 
@@ -149,21 +168,44 @@ def build_corpus(
     repository: str,
     commit: str,
     source_path: Optional[str] = None,
+    numbering: str = "filename",
+    limit: Optional[int] = None,
+    exclude: Sequence[str] = (),
 ) -> Corpus:
-    files = sorted(
-        (
-            path
-            for path in source_directory.glob("*.XQF")
-            if path.is_file()
-        ),
-        key=lambda path: _case_number(path.name),
-    )
-    if not files:
+    if numbering not in ("filename", "order"):
+        raise ValueError("不支持的编号方式：{}".format(numbering))
+    if limit is not None and limit < 1:
+        raise ValueError("截取局数必须为正整数")
+    all_files = [
+        path
+        for path in source_directory.glob("*.XQF")
+        if path.is_file()
+    ]
+    if not all_files:
         raise ValueError("原谱目录中没有 XQF 文件：{}".format(source_directory))
+    excluded = set(exclude)
+    missing_excluded = sorted(excluded - {path.name for path in all_files})
+    if missing_excluded:
+        raise ValueError(
+            "要排除的原谱文件不存在：{}".format("、".join(missing_excluded))
+        )
+    if excluded:
+        all_files = [path for path in all_files if path.name not in excluded]
+    if numbering == "filename":
+        files = sorted(all_files, key=lambda path: _case_number(path.name))
+    else:
+        files = sorted(
+            all_files,
+            key=lambda path: _natural_filename_key(path.name),
+        )
+    partial_source = bool(excluded)
+    if limit is not None and limit < len(files):
+        files = files[:limit]
+        partial_source = True
     cases = []
     numbers = set()
-    for path in files:
-        number = _case_number(path.name)
+    for index, path in enumerate(files, 1):
+        number = _case_number(path.name) if numbering == "filename" else index
         if number in numbers:
             raise ValueError("原谱目录中存在重复局号：{}".format(number))
         numbers.add(number)
@@ -198,6 +240,7 @@ def build_corpus(
         commit=commit,
         source_directory=source_path or source_directory.as_posix(),
         cases=tuple(cases),
+        partial_source=partial_source,
     )
     errors = validate_corpus(corpus)
     if errors:
@@ -236,6 +279,8 @@ def write_corpus(corpus: Corpus, path: Path) -> None:
         "source_directory": corpus.source_directory,
         "cases": cases,
     }
+    if corpus.partial_source:
+        payload["partial_source"] = True
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
@@ -266,8 +311,6 @@ def validate_corpus(corpus: Corpus) -> Tuple[str, ...]:
         except ValueError as exc:
             errors.append("{} has invalid initial FEN: {}".format(label, exc))
             continue
-        if position.side != RED:
-            errors.append("{} does not start with red to move".format(label))
         for selected in case.selected_moves:
             try:
                 selected_position = Position.from_fen(selected.fen)
@@ -311,8 +354,9 @@ def compare_sources(corpus: Corpus, source_directory: Path) -> Tuple[str, ...]:
     manifest_files = {case.file for case in corpus.cases}
     for name in sorted(manifest_files - source_files.keys()):
         errors.append("missing source file: {}".format(name))
-    for name in sorted(source_files.keys() - manifest_files):
-        errors.append("unlisted source file: {}".format(name))
+    if not corpus.partial_source:
+        for name in sorted(source_files.keys() - manifest_files):
+            errors.append("unlisted source file: {}".format(name))
 
     for case in corpus.cases:
         path = source_files.get(case.file)
@@ -371,6 +415,23 @@ def _build_parser() -> argparse.ArgumentParser:
         "--source-path",
         help="写入清单的来源目录标识，默认使用 --source-dir",
     )
+    parser.add_argument(
+        "--numbering",
+        choices=("filename", "order"),
+        default="filename",
+        help="局号来源：filename 从文件名解析，order 按文件名排序后连续编号",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        help="只收录排序后的前 N 局，用于书内选定章节或实战部分",
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        help="排除指定原谱文件名，可重复指定；用于重复录入或校验失败的个别文件",
+    )
     return parser
 
 
@@ -402,6 +463,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 repository=args.repository,
                 commit=args.commit,
                 source_path=args.source_path,
+                numbering=args.numbering,
+                limit=args.limit,
+                exclude=args.exclude,
             )
         except (OSError, ValueError) as exc:
             print("错误：{}".format(exc))
