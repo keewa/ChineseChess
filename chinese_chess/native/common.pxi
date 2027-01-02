@@ -480,8 +480,7 @@ cdef int32_t PAWN_GROUP_BONUS[6]
 cdef int32_t ADVISOR_PAIR_BONUS = 0
 cdef int32_t ELEPHANT_PAIR_BONUS = 0
 cdef int32_t FULL_DEFENSE_BONUS = 0
-cdef int32_t PHASE_MIDGAME_SCORE = 0
-cdef int32_t PHASE_ENDGAME_SCORE = 0
+cdef int32_t PHASE_FULL_MAJOR_SCORE = 0
 cdef int32_t PHASE_MAX_WEIGHT = 0
 cdef uint64_t ZOBRIST_PIECE[PIECE_TYPE_COUNT][SQUARE_COUNT]
 cdef int16_t NNUE_COMPACT_INDEX[PIECE_TYPE_COUNT][SQUARE_COUNT]
@@ -729,8 +728,7 @@ cdef inline int move_index(int32_t move) noexcept nogil:
 
 def _initialize_tables():
     global ZOBRIST_SIDE
-    global PHASE_MIDGAME_SCORE
-    global PHASE_ENDGAME_SCORE
+    global PHASE_FULL_MAJOR_SCORE
     global PHASE_MAX_WEIGHT
     global ADVISOR_PAIR_BONUS
     global ELEPHANT_PAIR_BONUS
@@ -903,8 +901,7 @@ def _initialize_tables():
     ADVISOR_PAIR_BONUS = evaluation_module.ADVISOR_PAIR_BONUS
     ELEPHANT_PAIR_BONUS = evaluation_module.ELEPHANT_PAIR_BONUS
     FULL_DEFENSE_BONUS = evaluation_module.FULL_DEFENSE_BONUS
-    PHASE_MIDGAME_SCORE = evaluation_module.PHASE_MIDGAME_THRESHOLD
-    PHASE_ENDGAME_SCORE = evaluation_module.PHASE_ENDGAME_THRESHOLD
+    PHASE_FULL_MAJOR_SCORE = evaluation_module.PHASE_FULL_MAJOR_SCORE
     PHASE_MAX_WEIGHT = evaluation_module.PHASE_MAX_WEIGHT
     ZOBRIST_SIDE = <uint64_t>(
         position_module.ZOBRIST_SIDE_KEY & 0xFFFFFFFFFFFFFFFF

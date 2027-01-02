@@ -41,9 +41,7 @@ MAJOR_PHASE_VALUES = tuple(
     for piece_type in range(PIECES_PER_SIDE)
 )
 PHASE_FULL_MAJOR_SCORE = 700
-PHASE_MIDGAME_THRESHOLD = 560
-PHASE_ENDGAME_THRESHOLD = 280
-PHASE_MAX_WEIGHT = 16
+PHASE_MAX_WEIGHT = PHASE_FULL_MAJOR_SCORE
 
 PAWN_GROUP_BONUS = (0, 0, 90, 180, 270, 360)
 ADVISOR_PAIR_BONUS = 40
@@ -180,14 +178,11 @@ PAWN_PHASE_DELTA_VALUES = tuple(
 
 
 def phase_weight(major_score: int) -> int:
-    if major_score >= PHASE_MIDGAME_THRESHOLD:
+    if major_score >= PHASE_FULL_MAJOR_SCORE:
         return 0
-    if major_score <= PHASE_ENDGAME_THRESHOLD:
+    if major_score <= 0:
         return PHASE_MAX_WEIGHT
-    return (
-        (PHASE_MIDGAME_THRESHOLD - major_score) * PHASE_MAX_WEIGHT
-        // (PHASE_MIDGAME_THRESHOLD - PHASE_ENDGAME_THRESHOLD)
-    )
+    return PHASE_FULL_MAJOR_SCORE - major_score
 
 
 def _unblocked_horse_legs(position: Position, color: int) -> int:

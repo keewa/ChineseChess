@@ -694,14 +694,11 @@ cdef inline int _rook_open_directions(Board* board, int color) noexcept nogil:
 
 
 cdef inline int32_t phase_weight(int32_t major_score) noexcept nogil:
-    if major_score >= PHASE_MIDGAME_SCORE:
+    if major_score >= PHASE_FULL_MAJOR_SCORE:
         return 0
-    if major_score <= PHASE_ENDGAME_SCORE:
+    if major_score <= 0:
         return PHASE_MAX_WEIGHT
-    return (
-        (PHASE_MIDGAME_SCORE - major_score) * PHASE_MAX_WEIGHT
-        // (PHASE_MIDGAME_SCORE - PHASE_ENDGAME_SCORE)
-    )
+    return PHASE_FULL_MAJOR_SCORE - major_score
 
 
 cdef inline int32_t side_group_bonus(Board* board, int color) noexcept nogil:
