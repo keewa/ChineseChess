@@ -263,14 +263,14 @@ def _side_group_bonus(position: Position, color: int) -> int:
     pawns = position.pieces[base + PAWN].bit_count()
     advisors = position.pieces[base + ADVISOR].bit_count()
     elephants = position.pieces[base + ELEPHANT].bit_count()
-    bonus = PAWN_GROUP_BONUS[pawns]
+    defense = 0
     if advisors == 2:
-        bonus += ADVISOR_PAIR_BONUS
+        defense += ADVISOR_PAIR_BONUS
     if elephants == 2:
-        bonus += ELEPHANT_PAIR_BONUS
+        defense += ELEPHANT_PAIR_BONUS
     if advisors == 2 and elephants == 2:
-        bonus += FULL_DEFENSE_BONUS
-    return bonus
+        defense += FULL_DEFENSE_BONUS
+    return max(PAWN_GROUP_BONUS[pawns], defense)
 
 
 def _group_phase_delta(position: Position) -> int:

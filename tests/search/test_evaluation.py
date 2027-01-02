@@ -266,6 +266,38 @@ class EvaluationTests(unittest.TestCase):
         )
         self.assertGreater(endgame_loss, midgame_loss)
 
+    def test_pawn_group_and_defense_bonuses_do_not_stack(self):
+        from chinese_chess.core.evaluation import (
+            ADVISOR_PAIR_BONUS,
+            ELEPHANT_PAIR_BONUS,
+            FULL_DEFENSE_BONUS,
+            PAWN_GROUP_BONUS,
+            _side_group_bonus,
+        )
+
+        both = Position.from_fen(
+            "4k4/9/9/9/P3P1P1P/9/9/9/9/2BAKAB2 w - - 0 1"
+        )
+        defense_only = Position.from_fen(
+            "4k4/9/9/9/9/9/9/9/9/2BAKAB2 w - - 0 1"
+        )
+        defense_bonus = (
+            ADVISOR_PAIR_BONUS
+            + ELEPHANT_PAIR_BONUS
+            + FULL_DEFENSE_BONUS
+        )
+        pawn_bonus = PAWN_GROUP_BONUS[both.pieces[PAWN].bit_count()]
+        self.assertGreater(pawn_bonus, defense_bonus)
+        self.assertEqual(_side_group_bonus(both, RED), pawn_bonus)
+        self.assertEqual(
+            _side_group_bonus(defense_only, RED),
+            defense_bonus,
+        )
+        self.assertLess(
+            _side_group_bonus(both, RED),
+            pawn_bonus + defense_bonus,
+        )
+
     def test_evaluation_is_mirror_symmetric(self):
         positions = (
             START_FEN,

@@ -705,16 +705,19 @@ cdef inline int32_t phase_weight(int32_t major_score) noexcept nogil:
 
 
 cdef inline int32_t side_group_bonus(Board* board, int color) noexcept nogil:
-    cdef int32_t bonus = PAWN_GROUP_BONUS[board.pawn_count[color]]
+    cdef int32_t pawn_bonus = PAWN_GROUP_BONUS[board.pawn_count[color]]
+    cdef int32_t defense_bonus = 0
     cdef int advisors = board.advisor_count[color]
     cdef int elephants = board.elephant_count[color]
     if advisors == 2:
-        bonus += ADVISOR_PAIR_BONUS
+        defense_bonus += ADVISOR_PAIR_BONUS
     if elephants == 2:
-        bonus += ELEPHANT_PAIR_BONUS
+        defense_bonus += ELEPHANT_PAIR_BONUS
     if advisors == 2 and elephants == 2:
-        bonus += FULL_DEFENSE_BONUS
-    return bonus
+        defense_bonus += FULL_DEFENSE_BONUS
+    if defense_bonus > pawn_bonus:
+        return defense_bonus
+    return pawn_bonus
 
 
 cdef inline int32_t phase_delta_score(Board* board) noexcept nogil:
