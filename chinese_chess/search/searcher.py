@@ -11,6 +11,7 @@ from chinese_chess.core.position import Position
 from chinese_chess.core.rules import (
     SEARCH_REPETITION_LIMIT,
     RuleHistory,
+    has_closed_long_check_cycle,
     judge_simplified_rules,
 )
 from .native_backend import (
@@ -105,6 +106,7 @@ class Searcher:
         natural_limit_enabled: bool = True,
         threads: int = 1,
         active_transposition_size_log: Optional[int] = None,
+        avoid_repetition: bool = False,
     ) -> None:
         if threads < 1:
             raise ValueError("threads must be at least 1")
@@ -120,6 +122,7 @@ class Searcher:
         self.natural_limit_enabled = natural_limit_enabled
         self.backend = backend
         self.threads = threads
+        self.avoid_repetition = avoid_repetition
         self.active_transposition_size_log_override = (
             active_transposition_size_log
         )
@@ -127,6 +130,7 @@ class Searcher:
         self._native_backend = None
         self._native_table = None
         self._active_transposition_size: Optional[int] = None
+        self._strict_check_repetitions = False
         self._capacity_size_log = transposition_size_log
         selected = _resolve_search_backend(backend)
         native = _load_native_backend()
@@ -169,6 +173,7 @@ class Searcher:
     def clear(self) -> None:
         if self._native_table is not None:
             self._native_table.clear()
+        self._strict_check_repetitions = False
 
     def set_evaluator(self, evaluator: Evaluator) -> None:
         identity = _evaluator_identity(evaluator)
@@ -189,6 +194,7 @@ class Searcher:
         active_size_log: int,
         stop_requested: Optional[Callable[[], bool]],
         on_iteration: Optional[Callable[[IterationInfo], None]],
+        strict_check_repetitions: bool = False,
     ) -> SearchResult:
         native = self._native_backend
         if native is None:
@@ -296,6 +302,7 @@ class Searcher:
                     ),
                     strategy_cards=_native_strategy_cards(),
                     concurrent_table=True,
+                    strict_check_repetitions=strict_check_repetitions,
                 )
                 results[index] = raw
                 if index == 0:
@@ -368,18 +375,29 @@ class Searcher:
         )
         if card_result is not None:
             return card_result
+        strict_check_repetitions = (
+            self.avoid_repetition
+            and rule_history is not None
+            and has_closed_long_check_cycle(rule_history)
+        )
+        if strict_check_repetitions != self._strict_check_repetitions:
+            if self._native_table is not None:
+                self._native_table.clear()
+            self._strict_check_repetitions = strict_check_repetitions
+
         if self.threads > 1 and deadline is None and node_limit is None:
-            if self._native_backend is not None:
-                return self._search_parallel(
-                    position,
-                    _endgame_effective_depth(position, max_depth),
-                    rule_history,
-                    mate_policy,
-                    active_size_log,
-                    stop_requested,
-                    on_iteration,
-                )
-            raise RuntimeError("native parallel search is unavailable")
+            if self._native_backend is None:
+                raise RuntimeError("native parallel search is unavailable")
+            return self._search_parallel(
+                position,
+                _endgame_effective_depth(position, max_depth),
+                rule_history,
+                mate_policy,
+                active_size_log,
+                stop_requested,
+                on_iteration,
+                strict_check_repetitions=strict_check_repetitions,
+            )
         self._active_transposition_size = (
             None
             if self._native_table is None
@@ -399,6 +417,7 @@ class Searcher:
             transposition_table=self._native_table,
             transposition_size_log=active_size_log,
             natural_limit_enabled=self.natural_limit_enabled,
+            avoid_repetition=strict_check_repetitions,
         )
 
 def _search_impl(
@@ -418,6 +437,7 @@ def _search_impl(
     threads: int = 1,
     active_transposition_size_log: Optional[int] = None,
     use_strategy_cards: bool = True,
+    avoid_repetition: bool = False,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -456,6 +476,7 @@ def _search_impl(
             natural_limit_enabled=natural_limit_enabled,
             threads=threads,
             active_transposition_size_log=active_transposition_size_log,
+            avoid_repetition=avoid_repetition,
         ).search(
             position,
             max_depth,
@@ -481,6 +502,7 @@ def _search_impl(
             mate_policy,
             natural_limit_enabled,
             use_strategy_cards,
+            strict_check_repetitions=avoid_repetition,
         )
 
     native = _load_native_backend()
@@ -511,6 +533,7 @@ def _search_impl(
             mate_policy,
             natural_limit_enabled,
             use_strategy_cards,
+            strict_check_repetitions=avoid_repetition,
         )
 
     if not supports_mate_policy:
@@ -527,6 +550,7 @@ def _search_impl(
             mate_policy,
             natural_limit_enabled,
             use_strategy_cards,
+            strict_check_repetitions=avoid_repetition,
         )
 
     native_callback = None
@@ -552,6 +576,11 @@ def _search_impl(
         natural_limit_enabled=natural_limit_enabled,
         strategy_cards=(
             _native_strategy_cards() if use_strategy_cards else None
+        ),
+        **(
+            {"strict_check_repetitions": True}
+            if avoid_repetition
+            else {}
         ),
     )
     iterations = tuple(
@@ -585,8 +614,14 @@ def search(
     threads: int = 1,
     active_transposition_size_log: Optional[int] = None,
     use_strategy_cards: bool = True,
+    avoid_repetition: bool = False,
 ) -> SearchResult:
-    result = _search_impl(
+    strict_check_repetitions = (
+        avoid_repetition
+        and rule_history is not None
+        and has_closed_long_check_cycle(rule_history)
+    )
+    return _search_impl(
         position,
         max_depth,
         deadline,
@@ -603,5 +638,5 @@ def search(
         threads,
         active_transposition_size_log,
         use_strategy_cards,
+        avoid_repetition=strict_check_repetitions,
     )
-    return result

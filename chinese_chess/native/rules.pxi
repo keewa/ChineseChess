@@ -609,6 +609,7 @@ cdef int previous_occurrence_ply(Search* search) noexcept nogil:
 cdef int32_t rule_result(Search* search, int ply) noexcept nogil:
     cdef bint repeated
     cdef bint natural_limit
+    cdef bint strict_check
     cdef int previous_ply
     cdef int red_action
     cdef int black_action
@@ -624,7 +625,11 @@ cdef int32_t rule_result(Search* search, int ply) noexcept nogil:
         search.natural_limit_enabled
         and search.rule.capture_age >= NATURAL_LIMIT_PLIES
     )
-    if not repeated and not natural_limit:
+    strict_check = (
+        search.strict_check_repetitions
+        and occurrences >= 2
+    )
+    if not repeated and not natural_limit and not strict_check:
         return INFINITY + 1
     if not has_any_legal_move(search):
         return -MATE_SCORE + ply
@@ -653,4 +658,29 @@ cdef int32_t rule_result(Search* search, int ply) noexcept nogil:
         if loser == search.board.side:
             return -MATE_SCORE + ply
         return MATE_SCORE - ply
-    return 0
+    if strict_check:
+        previous_ply = previous_occurrence_ply(search)
+        if previous_ply >= 0:
+            red_action = cycle_action(
+                &search.rule,
+                previous_ply,
+                RED,
+            )
+            black_action = cycle_action(
+                &search.rule,
+                previous_ply,
+                BLACK,
+            )
+            if red_action == 1 and black_action == 0:
+                loser = RED
+            elif black_action == 1 and red_action == 0:
+                loser = BLACK
+            else:
+                loser = -1
+            if loser >= 0:
+                if loser == search.board.side:
+                    return -MATE_SCORE + ply
+                return MATE_SCORE - ply
+    if natural_limit:
+        return 0
+    return INFINITY + 1

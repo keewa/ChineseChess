@@ -196,6 +196,57 @@ def _cycle_actions(
     return tuple(result)
 
 
+def _closed_long_check_loser(
+    entries: Sequence[HistoryEntry],
+    root_key: PositionKey,
+    previous_ply: int,
+    current_ply: int,
+) -> Optional[int]:
+    start_key = root_key if previous_ply == 0 else entries[previous_ply - 1].key
+    actions = _cycle_actions(entries[previous_ply:current_ply], start_key)
+    if len(actions) != 2:
+        return None
+    if actions[RED] == LONG_CHECK_LOSS and actions[BLACK] is None:
+        return RED
+    if actions[BLACK] == LONG_CHECK_LOSS and actions[RED] is None:
+        return BLACK
+    return None
+
+
+def latest_closed_long_check_loser(
+    history: RuleHistory,
+) -> Optional[int]:
+    occurrences = history.occurrences()
+    if len(occurrences) < 2:
+        return None
+    entries = history.resolved_entries()
+    return _closed_long_check_loser(
+        entries,
+        history.root_key,
+        occurrences[-2],
+        occurrences[-1],
+    )
+
+
+def has_closed_long_check_cycle(history: RuleHistory) -> bool:
+    entries = history.resolved_entries()
+    occurrences_by_key: Dict[PositionKey, List[int]] = {
+        history.root_key: [0],
+    }
+    for index, entry in enumerate(entries, 1):
+        occurrences_by_key.setdefault(entry.key, []).append(index)
+    for plies in occurrences_by_key.values():
+        for previous_ply, current_ply in zip(plies, plies[1:]):
+            if _closed_long_check_loser(
+                entries,
+                history.root_key,
+                previous_ply,
+                current_ply,
+            ) is not None:
+                return True
+    return False
+
+
 class RuleHistory:
     def __init__(self, root_position: Position) -> None:
         self.root_fen = root_position.fen()

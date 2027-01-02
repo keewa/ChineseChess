@@ -13,6 +13,7 @@ from chinese_chess.core.rules import (
     PositionKey,
     RuleHistory,
     judge_simplified_rules,
+    latest_closed_long_check_loser,
 )
 from .results import *
 
@@ -30,6 +31,7 @@ class _TranspositionEntry(NamedTuple):
     best_move: Optional[Move]
     extensions_left: int = MAX_EXTENSIONS_PER_LINE
     recapture_square: Optional[int] = None
+    rule_dependent: bool = False
 
 class _Search:
     def __init__(
@@ -42,6 +44,7 @@ class _Search:
         position: Optional[Position] = None,
         natural_limit_enabled: bool = True,
         strategy_cards_enabled: bool = True,
+        strict_check_repetitions: bool = False,
     ) -> None:
         self.nodes = 0
         self.deadline = deadline
@@ -51,6 +54,7 @@ class _Search:
         self.evaluator = evaluator
         self.natural_limit_enabled = natural_limit_enabled
         self.strategy_cards_enabled = strategy_cards_enabled
+        self.strict_check_repetitions = strict_check_repetitions
         self.updates_evaluation = evaluator.stateful
         self.evaluation: Optional[EvaluationContext] = (
             evaluator.new_context(position) if position is not None else None
@@ -62,6 +66,8 @@ class _Search:
         self.transposition_table: List[Optional[_TranspositionEntry]] = [
             None
         ] * TRANSPOSITION_TABLE_SIZE
+        self.last_tainted = False
+        self.rule_involved = False
 
     def _prepare_evaluation(self, position: Position) -> None:
         if self.evaluation is None:
@@ -168,6 +174,7 @@ class _Search:
         ply: int,
         extensions_left: int = MAX_EXTENSIONS_PER_LINE,
         recapture_square: Optional[int] = None,
+        rule_dependent: bool = False,
     ) -> None:
         if self._rule_critical():
             return
@@ -205,6 +212,7 @@ class _Search:
             best_move,
             extensions_left,
             recapture_square,
+            rule_dependent,
         )
 
     def _score_to_table(self, score: int, ply: int) -> int:
@@ -260,19 +268,26 @@ class _Search:
             SEARCH_REPETITION_LIMIT,
             natural_limit_enabled=self.natural_limit_enabled,
         )
-        if decision is None:
-            return None
-        if decision.loser is None:
-            return 0, ()
-        if decision.loser == position.side:
-            return -MATE_SCORE + ply, ()
-        return MATE_SCORE - ply, ()
+        if decision is not None:
+            if decision.loser is None:
+                return 0, ()
+            if decision.loser == position.side:
+                return -MATE_SCORE + ply, ()
+            return MATE_SCORE - ply, ()
+        if self.strict_check_repetitions:
+            loser = latest_closed_long_check_loser(self.rule_history)
+            if loser is not None:
+                if loser == position.side:
+                    return -MATE_SCORE + ply, ()
+                return MATE_SCORE - ply, ()
+        return None
 
     def _strategy_card_result(
         self,
         position: Position,
         ply: int,
     ) -> Optional[Tuple[int, Tuple[Move, ...]]]:
+        self.last_tainted = False
         if not self.strategy_cards_enabled:
             return None
         entry = strategy_cards.card(position)
@@ -299,6 +314,8 @@ class _Search:
                 natural_limit_enabled=self.natural_limit_enabled,
             )
             if decision is not None:
+                self.last_tainted = True
+                self.rule_involved = True
                 if decision.loser is None:
                     score = 0
                 elif decision.loser == position.side:
@@ -445,14 +462,31 @@ class _Search:
         self.nodes += 1
         self.check_stop()
         self._prepare_evaluation(position)
+        self.last_tainted = False
         rule_result = self._rule_result(position, ply)
         if rule_result is not None:
+            self.last_tainted = True
+            self.rule_involved = True
             return rule_result
         card_result = self._strategy_card_result(position, ply)
         if card_result is not None:
             return card_result
+        path_repeated = (
+            ply > 0
+            and self.rule_history is not None
+            and self.rule_history.occurrence_count() >= 2
+        )
+        node_tainted = self.rule_involved and path_repeated
         if depth == 0:
-            return self.quiescence(position, alpha, beta, ply)
+            score, variation = self.quiescence(
+                position,
+                alpha,
+                beta,
+                ply,
+            )
+            if node_tainted:
+                self.last_tainted = True
+            return score, variation
 
         original_alpha = alpha
         zero_window = beta - alpha == 1
@@ -464,6 +498,8 @@ class _Search:
             and entry.extensions_left == extensions_left
             and entry.recapture_square == recapture_square
             and zero_window
+            and not node_tainted
+            and not entry.rule_dependent
         ):
             score = self._score_from_table(entry.score, ply)
             if entry.bound == TT_EXACT:
@@ -475,6 +511,7 @@ class _Search:
 
         moves = position.pseudo_legal_moves()
         if not moves:
+            self.last_tainted = node_tainted
             return -MATE_SCORE + ply, ()
 
         if self.can_null_move(
@@ -484,6 +521,7 @@ class _Search:
             previous_was_null,
         ):
             if not self.has_legal_move(position, moves):
+                self.last_tainted = node_tainted
                 return -MATE_SCORE + ply, ()
             null_mover = position.side
             undo_null = position.push_null()
@@ -505,6 +543,8 @@ class _Search:
                 if self.rule_history is not None:
                     self.rule_history.pop()
                 position.pop_null(undo_null)
+            if self.last_tainted:
+                node_tainted = True
             score = -child_score
             if score >= beta:
                 self.store(
@@ -516,7 +556,9 @@ class _Search:
                     ply,
                     extensions_left,
                     recapture_square=None,
+                    rule_dependent=node_tainted,
                 )
+                self.last_tainted = node_tainted
                 return score, ()
 
         if in_check is None:
@@ -611,6 +653,8 @@ class _Search:
                         recapture_square=child_recapture,
                         previous_was_null=False,
                     )
+                    if self.last_tainted:
+                        node_tainted = True
                     score = -child_score
                     if score > alpha:
                         child_score, child_variation = self.negamax(
@@ -624,6 +668,8 @@ class _Search:
                             recapture_square=child_recapture,
                             previous_was_null=False,
                         )
+                        if self.last_tainted:
+                            node_tainted = True
                         score = -child_score
                 elif first_legal_move:
                     child_score, child_variation = self.negamax(
@@ -637,6 +683,8 @@ class _Search:
                         recapture_square=child_recapture,
                         previous_was_null=False,
                     )
+                    if self.last_tainted:
+                        node_tainted = True
                     score = -child_score
                 else:
                     child_score, child_variation = self.negamax(
@@ -650,6 +698,8 @@ class _Search:
                         recapture_square=child_recapture,
                         previous_was_null=False,
                     )
+                    if self.last_tainted:
+                        node_tainted = True
                     score = -child_score
                     if alpha < score < beta:
                         child_score, child_variation = self.negamax(
@@ -663,6 +713,8 @@ class _Search:
                             recapture_square=child_recapture,
                             previous_was_null=False,
                         )
+                        if self.last_tainted:
+                            node_tainted = True
                         score = -child_score
             finally:
                 if self.rule_history is not None:
@@ -691,6 +743,7 @@ class _Search:
                 break
 
         if not legal_move_found:
+            self.last_tainted = node_tainted
             return -MATE_SCORE + ply, ()
 
         if best_score >= beta:
@@ -709,7 +762,9 @@ class _Search:
             ply,
             extensions_left,
             recapture_square,
+            rule_dependent=node_tainted,
         )
+        self.last_tainted = node_tainted
         return best_score, best_variation
 
 def _search_python(
@@ -724,6 +779,7 @@ def _search_python(
     mate_policy: str = MATE_POLICY_SHORTEST,
     natural_limit_enabled: bool = True,
     strategy_cards_enabled: bool = True,
+    strict_check_repetitions: bool = False,
 ) -> SearchResult:
     if max_depth < 1:
         raise ValueError("max depth must be at least 1")
@@ -732,7 +788,7 @@ def _search_python(
     if mate_policy not in MATE_POLICIES:
         raise ValueError("unknown mate policy: {}".format(mate_policy))
 
-    root_moves = position.legal_moves()
+    root_moves = list(position.legal_moves())
     if not root_moves:
         return SearchResult(None, -MATE_SCORE, 0, 0, (), ())
 
@@ -751,6 +807,7 @@ def _search_python(
         position,
         natural_limit_enabled=natural_limit_enabled,
         strategy_cards_enabled=strategy_cards_enabled,
+        strict_check_repetitions=strict_check_repetitions,
     )
     iterations: List[IterationInfo] = []
     previous_best: Optional[Move] = None

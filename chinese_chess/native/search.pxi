@@ -814,6 +814,7 @@ def search_native(
     object transposition_table=None,
     object transposition_size_log=None,
     object natural_limit_enabled=True,
+    object strict_check_repetitions=False,
     object strategy_cards=None,
     object advance_tt_generation=True,
     int iteration_skip_mod=0,
@@ -891,6 +892,9 @@ def search_native(
         search.strategy_card_max_major = card_table.major_limit
     search.tt_concurrent = concurrent_table
     search.natural_limit_enabled = 1 if natural_limit_enabled else 0
+    search.strict_check_repetitions = (
+        1 if strict_check_repetitions else 0
+    )
     search.stop_signal = NULL
     if stop_signal is not None:
         if not isinstance(stop_signal, NativeStopSignal):

@@ -102,6 +102,7 @@ def _search_native_legacy(
     mate_policy: str,
     natural_limit_enabled: bool = True,
     use_strategy_cards: bool = True,
+    strict_check_repetitions: bool = False,
 ) -> SearchResult:
     iterations: List[IterationInfo] = []
     shortest_win: Optional[int] = None
@@ -133,9 +134,14 @@ def _search_native_legacy(
     native_kwargs = {"nnue_model": _native_nnue_arguments(evaluator)}
     if "natural_limit_enabled" in inspect.signature(native.search_native).parameters:
         native_kwargs["natural_limit_enabled"] = natural_limit_enabled
+    if (
+        strict_check_repetitions
+        and "strict_check_repetitions"
+        in inspect.signature(native.search_native).parameters
+    ):
+        native_kwargs["strict_check_repetitions"] = True
     if use_strategy_cards and _native_supports_strategy_cards(native):
         native_kwargs["strategy_cards"] = _native_strategy_cards()
-
     try:
         raw = native.search_native(
             position,

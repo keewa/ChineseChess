@@ -2,7 +2,12 @@ import time
 import unittest
 
 from chinese_chess.core.position import Position, START_FEN
-from chinese_chess.core.rules import NATURAL_LIMIT_PLIES, RuleHistory
+from chinese_chess.core.rules import (
+    NATURAL_LIMIT_PLIES,
+    RuleHistory,
+    has_closed_long_check_cycle,
+    latest_closed_long_check_loser,
+)
 from chinese_chess.search import MATE_SCORE, search
 from chinese_chess.search.python_backend import _Search
 from tests.rule_cases import RULE_CASES
@@ -165,6 +170,113 @@ class SearchRuleIntegrationTests(unittest.TestCase):
 
             self.assertEqual(enabled.score, 0)
             self.assertGreater(disabled.score, 0)
+
+    def test_repetition_history_does_not_change_raw_search_score(self):
+        fen = "4k4/5a3/3R5/9/9/9/9/9/9/5K3 w - - 0 1"
+        cycle = ("d7a7", "e9d9", "a7d7")
+        repeat_history = RuleHistory.from_fen(fen, cycle)
+        position = repeat_history.rebuild_position()
+        control_history = RuleHistory.from_fen(position.fen())
+        for backend in ("native", "python"):
+            control = search(
+                position,
+                1,
+                backend=backend,
+                rule_history=control_history,
+                use_strategy_cards=False,
+            )
+            repeated = search(
+                position,
+                1,
+                backend=backend,
+                rule_history=repeat_history,
+                use_strategy_cards=False,
+            )
+
+            self.assertEqual(control.best_move.coordinate(), "d9e9")
+            self.assertEqual(repeated.best_move.coordinate(), "d9e9")
+            self.assertEqual(repeated.score, control.score)
+
+    def test_real_draws_still_score_zero(self):
+        fen = "4k4/5a3/3R5/9/9/9/9/9/9/5K3 w - - 0 1"
+        cycle = ("d7a7", "e9d9", "a7d7")
+        third_history = RuleHistory.from_fen(
+            fen,
+            cycle + ("d9e9",) + cycle,
+        )
+        natural_history = RuleHistory.from_fen(fen, cycle)
+        natural_history._capture_age = NATURAL_LIMIT_PLIES - 2
+        for backend in ("native", "python"):
+            third = search(
+                third_history.rebuild_position(),
+                1,
+                backend=backend,
+                rule_history=third_history,
+                use_strategy_cards=False,
+            )
+            natural = search(
+                natural_history.rebuild_position(),
+                2,
+                backend=backend,
+                rule_history=natural_history,
+                use_strategy_cards=False,
+            )
+
+            self.assertEqual(third.score, 0)
+            self.assertEqual(natural.score, 0)
+
+    def test_closed_long_check_cycle_identifies_the_checking_side(self):
+        fen = "c2a1k3/2c1a2R1/b6P1/8p/9/9/9/9/4K4/9 w - - 0 1"
+        cycle = ("h8h9", "f9f8", "h9h8", "f8f9")
+        history = RuleHistory.from_fen(fen, cycle)
+        self.assertEqual(latest_closed_long_check_loser(history), 0)
+
+    def test_closed_quiet_cycle_is_not_treated_as_long_check(self):
+        history = RuleHistory.from_fen(
+            START_FEN,
+            ("h0g2", "h9g7", "g2h0", "g7h9"),
+        )
+        self.assertIsNone(latest_closed_long_check_loser(history))
+
+    def test_unclosed_future_check_cycle_keeps_raw_search_choice(self):
+        position = Position.from_fen(
+            "c2a1k3/2c1a2R1/b6P1/8p/9/9/9/9/4K4/9 w - - 0 1"
+        )
+        history = RuleHistory(position)
+        self.assertFalse(has_closed_long_check_cycle(history))
+        for backend in ("native", "python"):
+            raw = search(
+                position,
+                4,
+                backend=backend,
+                rule_history=history,
+                use_strategy_cards=False,
+            )
+            guarded = search(
+                position,
+                4,
+                backend=backend,
+                rule_history=history,
+                use_strategy_cards=False,
+                avoid_repetition=True,
+            )
+            self.assertEqual(guarded.best_move, raw.best_move)
+            self.assertEqual(guarded.score, raw.score)
+
+    def test_strict_check_repetition_ends_subsequent_closed_cycles(self):
+        fen = "c2a1k3/2c1a2R1/b6P1/8p/9/9/9/9/4K4/9 w - - 0 1"
+        check_cycle = ("h8h9", "f9f8", "h9h8", "f8f9")
+        history = RuleHistory.from_fen(fen, check_cycle)
+        self.assertTrue(has_closed_long_check_cycle(history))
+        position = history.rebuild_position()
+        searcher = _Search(
+            rule_history=history.copy(),
+            strict_check_repetitions=True,
+        )
+        self.assertEqual(
+            searcher._rule_result(position, len(history)),
+            (-MATE_SCORE + len(history), ()),
+        )
 
 
 if __name__ == "__main__":

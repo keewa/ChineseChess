@@ -609,6 +609,7 @@ ctypedef struct Search:
     PyObject* perf_counter_func
     bint has_deadline
     bint natural_limit_enabled
+    bint strict_check_repetitions
     int32_t callback_error
     int32_t stopped
     int32_t overflow

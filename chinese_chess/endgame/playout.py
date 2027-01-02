@@ -59,6 +59,7 @@ def play_case(
             evaluator=evaluator,
             backend=backend,
             threads=threads,
+            avoid_repetition=True,
         )
         if session
         else None
@@ -89,6 +90,7 @@ def play_case(
                 rule_history=history,
                 evaluator=evaluator,
                 threads=threads,
+                avoid_repetition=True,
             )
         move = result.best_move
         if move is None:

@@ -86,6 +86,7 @@ class UcciEngine:
             evaluator=evaluator,
             transposition_size_log=transposition_size_log,
             threads=threads,
+            avoid_repetition=True,
         )
         _native_strategy_cards()
         self.position = Position.from_fen(START_FEN)
