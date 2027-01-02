@@ -118,6 +118,27 @@ class EvaluationContractTests(unittest.TestCase):
                 )
                 self.assertEqual(native_result, python_result)
 
+    def test_native_search_agrees_with_reference_on_palace_blockers(self):
+        if not native_search_available():
+            self.skipTest("native search extension is not built")
+        positions = (
+            "4k4/9/9/9/9/9/9/9/4N4/4K4 w - - 0 1",
+            "3rkc3/4n3p/9/9/9/9/9/9/9/4K4 b - - 0 1",
+        )
+        for fen in positions:
+            with self.subTest(fen=fen):
+                python_result = search(
+                    Position.from_fen(fen),
+                    2,
+                    backend="python",
+                )
+                native_result = search(
+                    Position.from_fen(fen),
+                    2,
+                    backend="native",
+                )
+                self.assertEqual(native_result, python_result)
+
     def test_native_search_agrees_with_reference_on_cannon_phase_adjustment(self):
         if not native_search_available():
             self.skipTest("native search extension is not built")

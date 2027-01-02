@@ -737,6 +737,33 @@ cdef inline int32_t phase_delta_score(Board* board) noexcept nogil:
     return -((-product) // PHASE_MAX_WEIGHT)
 
 
+cdef inline int32_t palace_blocker_penalty(Board* board, int color) noexcept nogil:
+    cdef int king = king_square(board, color)
+    cdef int base = color * PIECES_PER_SIDE
+    cdef int32_t count
+    cdef int32_t scale
+    cdef uint64_t blockers_low = (
+        board.pieces[base + ROOK][0]
+        | board.pieces[base + HORSE][0]
+        | board.pieces[base + CANNON][0]
+    )
+    cdef uint64_t blockers_high = (
+        board.pieces[base + ROOK][1]
+        | board.pieces[base + HORSE][1]
+        | board.pieces[base + CANNON][1]
+    )
+    count = (
+        cc_popcount64(blockers_low & KING_TARGETS[color][king][0])
+        + cc_popcount64(blockers_high & KING_TARGETS[color][king][1])
+    )
+    if count == 0 or board.major_score <= 0:
+        return 0
+    scale = board.major_score
+    if scale > PHASE_FULL_MAJOR_SCORE:
+        scale = PHASE_FULL_MAJOR_SCORE
+    return count * PALACE_BLOCKER_PENALTY * scale // PHASE_FULL_MAJOR_SCORE
+
+
 cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
     cdef int32_t reduction
     cdef int32_t total
@@ -758,6 +785,10 @@ cdef inline int32_t evaluate_board(Board* board) noexcept nogil:
     total += 8 * (
         _rook_open_directions(board, RED)
         - _rook_open_directions(board, BLACK)
+    )
+    total += (
+        palace_blocker_penalty(board, BLACK)
+        - palace_blocker_penalty(board, RED)
     )
     if board.cannon_balance:
         reduction = (50 * (12 - board.phase_pieces) + 6) // 12

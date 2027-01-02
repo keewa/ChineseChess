@@ -482,6 +482,7 @@ cdef int32_t ELEPHANT_PAIR_BONUS = 0
 cdef int32_t FULL_DEFENSE_BONUS = 0
 cdef int32_t PHASE_FULL_MAJOR_SCORE = 0
 cdef int32_t PHASE_MAX_WEIGHT = 0
+cdef int32_t PALACE_BLOCKER_PENALTY = 0
 cdef uint64_t ZOBRIST_PIECE[PIECE_TYPE_COUNT][SQUARE_COUNT]
 cdef int16_t NNUE_COMPACT_INDEX[PIECE_TYPE_COUNT][SQUARE_COUNT]
 cdef uint64_t ZOBRIST_SIDE = 0
@@ -730,6 +731,7 @@ def _initialize_tables():
     global ZOBRIST_SIDE
     global PHASE_FULL_MAJOR_SCORE
     global PHASE_MAX_WEIGHT
+    global PALACE_BLOCKER_PENALTY
     global ADVISOR_PAIR_BONUS
     global ELEPHANT_PAIR_BONUS
     global FULL_DEFENSE_BONUS
@@ -903,6 +905,7 @@ def _initialize_tables():
     FULL_DEFENSE_BONUS = evaluation_module.FULL_DEFENSE_BONUS
     PHASE_FULL_MAJOR_SCORE = evaluation_module.PHASE_FULL_MAJOR_SCORE
     PHASE_MAX_WEIGHT = evaluation_module.PHASE_MAX_WEIGHT
+    PALACE_BLOCKER_PENALTY = evaluation_module.PALACE_BLOCKER_PENALTY
     ZOBRIST_SIDE = <uint64_t>(
         position_module.ZOBRIST_SIDE_KEY & 0xFFFFFFFFFFFFFFFF
     )

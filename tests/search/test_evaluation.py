@@ -4,9 +4,13 @@ from chinese_chess.core.evaluation import (
     MAJOR_PHASE_VALUES,
     PAWN_ENDGAME_TABLE,
     PAWN_MIDGAME_TABLE,
+    PALACE_BLOCKER_PENALTY,
     PHASE_MAX_WEIGHT,
     PIECE_VALUES,
     _cannon_phase_adjustment,
+    _palace_blocker_adjustment,
+    _palace_blocker_count,
+    _remaining_major_score,
     _rook_open_directions,
     _unblocked_horse_legs,
     evaluate,
@@ -100,6 +104,36 @@ class EvaluationTests(unittest.TestCase):
             _rook_open_directions(Position.from_fen(START_FEN), RED),
             2,
         )
+
+    def test_palace_blockers_count_orthogonal_attackers_only(self):
+        blockers = Position.from_fen(
+            "4k4/9/9/9/9/9/9/9/4N4/3RKC3 w - - 0 1"
+        )
+        self.assertEqual(_palace_blocker_count(blockers, RED), 3)
+        self.assertEqual(_palace_blocker_count(blockers, BLACK), 0)
+        self.assertEqual(PALACE_BLOCKER_PENALTY, 30)
+
+        advisors = Position.from_fen(
+            "4k4/9/9/9/9/9/9/9/9/3AKA3 w - - 0 1"
+        )
+        self.assertEqual(_palace_blocker_count(advisors, RED), 0)
+
+        diagonal = Position.from_fen(
+            "4k4/9/9/9/9/9/9/9/3N5/4K4 w - - 0 1"
+        )
+        self.assertEqual(_palace_blocker_count(diagonal, RED), 0)
+
+    def test_palace_blocker_penalty_fades_only_in_endgame(self):
+        full = Position.from_fen(
+            "r3k4/9/9/9/9/9/9/9/4N4/3RKC3 w - - 0 1"
+        )
+        partial = Position.from_fen(
+            "4k4/9/9/9/9/9/9/9/4N4/3RKC3 w - - 0 1"
+        )
+        self.assertEqual(_remaining_major_score(full), 265)
+        self.assertEqual(_remaining_major_score(partial), 175)
+        self.assertEqual(_palace_blocker_adjustment(full, 265), -90)
+        self.assertEqual(_palace_blocker_adjustment(partial, 175), -65)
 
     def test_cannon_phase_adjustment_tracks_remaining_major_pieces(self):
         self.assertEqual(

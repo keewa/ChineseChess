@@ -12,6 +12,7 @@ from chinese_chess.core.layout import (
     HORSE,
     HORSE_TARGETS,
     KING,
+    KING_TARGETS,
     PAWN,
     PIECES_PER_SIDE,
     RAYS,
@@ -32,6 +33,7 @@ PIECE_VALUES = (
 
 HORSE_LEG_BONUS = 10
 ROOK_OPEN_DIRECTION_BONUS = 8
+PALACE_BLOCKER_PENALTY = 30
 
 MAJOR_PIECE_TYPES = (HORSE, ROOK, CANNON)
 MAJOR_PHASE_VALUES = tuple(
@@ -219,6 +221,17 @@ def _rook_open_directions(position: Position, color: int) -> int:
     return count
 
 
+def _palace_blocker_count(position: Position, color: int) -> int:
+    base = color * PIECES_PER_SIDE
+    king_square = position.pieces[base + KING].bit_length() - 1
+    blockers = (
+        position.pieces[base + ROOK]
+        | position.pieces[base + HORSE]
+        | position.pieces[base + CANNON]
+    )
+    return (blockers & KING_TARGETS[color][king_square]).bit_count()
+
+
 def _cannon_phase_adjustment(position: Position) -> int:
     phase_pieces = sum(
         position.pieces[color * PIECES_PER_SIDE + piece_type].bit_count()
@@ -239,6 +252,22 @@ def _remaining_major_score(position: Position) -> int:
         * position.pieces[color * PIECES_PER_SIDE + piece_type].bit_count()
         for color in (RED, BLACK)
         for piece_type in MAJOR_PIECE_TYPES
+    )
+
+
+def _palace_blocker_adjustment(position: Position, major_score: int) -> int:
+    if major_score <= 0:
+        return 0
+    blocker_balance = _palace_blocker_count(
+        position,
+        BLACK,
+    ) - _palace_blocker_count(position, RED)
+    if blocker_balance == 0:
+        return 0
+    scale = min(major_score, PHASE_FULL_MAJOR_SCORE)
+    return _divide_toward_zero(
+        blocker_balance * PALACE_BLOCKER_PENALTY * scale,
+        PHASE_FULL_MAJOR_SCORE,
     )
 
 
@@ -298,7 +327,9 @@ def evaluate(position: Position) -> int:
         - _rook_open_directions(position, BLACK)
     )
     total += _cannon_phase_adjustment(position)
-    weight = phase_weight(_remaining_major_score(position))
+    major_score = _remaining_major_score(position)
+    total += _palace_blocker_adjustment(position, major_score)
+    weight = phase_weight(major_score)
     if weight:
         phase_delta = _pawn_phase_delta(position) + _group_phase_delta(
             position,
