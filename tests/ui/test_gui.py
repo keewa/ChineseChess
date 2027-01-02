@@ -126,6 +126,28 @@ class GuiBehaviourTests(unittest.TestCase):
         app.handle_square_click(4, 4)
         self.assertIn("e3e4", app.diagnostic_report())
 
+    def test_pause_discards_partial_search_and_resumes_fresh(self):
+        app, engine = self.create_app()
+        app.handle_square_click(3, 4)
+        app.handle_square_click(4, 4)
+        old_search_id = engine.search_calls
+
+        app.toggle_pause()
+        self.assertEqual(engine.cancelled, 1)
+        engine.events.append(
+            EngineEvent("bestmove", "bestmove b7b0", old_search_id)
+        )
+        app.process_engine_events()
+        self.assertNotIn("b7b0", app.diagnostic_report())
+
+        app.toggle_pause()
+        self.assertEqual(engine.search_calls, old_search_id + 1)
+        engine.events.append(
+            EngineEvent("bestmove", "bestmove b7b0", engine.search_calls)
+        )
+        app.process_engine_events()
+        self.assertIn("b7b0", app.diagnostic_report())
+
     def test_opening_book_move_does_not_start_engine_search(self):
         book = PlayBook.from_entries({"": {"e3e4": 1}})
         app, engine = self.create_app(opening_book=book)

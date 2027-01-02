@@ -219,11 +219,6 @@ class MatchSession:
         self.current_search_trace = None
         self.engine_info = {}
 
-    def _stop_current_search(self) -> None:
-        side = self._active_engine_side
-        if side is not None:
-            self.engines[side].stop_search()
-
     def _start_clock(self) -> None:
         if (
             self.turn_started_at is None
@@ -284,8 +279,8 @@ class MatchSession:
             return
         self.paused = True
         self._freeze_turn_timer()
-        if self.awaiting_engine:
-            self._stop_current_search()
+        if self.awaiting_engine or self._pending_variation_side is not None:
+            self._cancel_current_search()
 
     def _decision_is_checkmate(self, decision: RuleDecision) -> bool:
         return (
