@@ -1,0 +1,4112 @@
+{
+  "id": "chema-zhuanji",
+  "work": "车马专集",
+  "edition": "通行本",
+  "chapter": "车马专集实战篇（第1～86局，缺045）",
+  "repository": "https://github.com/zhengguozi/qp-corpus",
+  "commit": "2d9e6d3b8a1f2537c682ca4ccb2e54268f28219b",
+  "source_directory": "XQF-象棋谱大全/残局/车马专集",
+  "cases": [
+    {
+      "number": 1,
+      "title": "车马对车兵",
+      "file": "001车马对车兵.XQF",
+      "sha256": "1766b8969da57f392b3a96bbb74181a9d926e223158733e9a7cbb45decf7ef2c",
+      "book_result": "red",
+      "initial_fen": "9/3k5/7N1/5R3/9/9/9/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "h7g9",
+        "d8d7",
+        "g9e8",
+        "d7d8",
+        "e8g7",
+        "d8d9",
+        "g7e6",
+        "d9e9",
+        "e6c7"
+      ],
+      "move_tree_nodes": 9,
+      "guide_mainline": true
+    },
+    {
+      "number": 2,
+      "title": "车马对车兵",
+      "file": "002车马对车兵.XQF",
+      "sha256": "d9ef9aaf255dfc5e4283d1d0f0978e2b5dec9204c7e928ac8ea81ecb0d93dbda",
+      "book_result": "red",
+      "initial_fen": "9/2N2R3/3k5/9/9/9/9/9/2rp5/5K3 w - - 0 1",
+      "mainline": [
+        "c8b6",
+        "d7e7",
+        "b6d5",
+        "e7d7",
+        "f8e8",
+        "c1c0",
+        "f0f1",
+        "c0c6",
+        "e8e2",
+        "c6d6",
+        "e2d2"
+      ],
+      "move_tree_nodes": 11,
+      "guide_mainline": true
+    },
+    {
+      "number": 3,
+      "title": "车马对车兵",
+      "file": "003车马对车兵.XQF",
+      "sha256": "c0a93dd70683f9afb83b72e8158a10f26c2e3f2656ff9bf1b169b196fc79ebc3",
+      "book_result": "draw",
+      "initial_fen": "3k5/9/2r6/3N1R3/9/9/9/9/3K1p3/9 w - - 0 1",
+      "mainline": [
+        "f6f9",
+        "d9d8",
+        "f9f4",
+        "c7c1",
+        "d1d2",
+        "c1c0",
+        "d2d1",
+        "c0e0",
+        "f4f6",
+        "e0e2",
+        "f6f1",
+        "e2e6",
+        "f1f2",
+        "e6d6",
+        "d1e1"
+      ],
+      "move_tree_nodes": 15,
+      "guide_mainline": true
+    },
+    {
+      "number": 4,
+      "title": "车马对车兵",
+      "file": "004车马对车兵.XQF",
+      "sha256": "aef121185efbbcf4f559882b3cdfed09c64e12f0fd11767b79a85d6d2dbed1ed",
+      "book_result": "draw",
+      "initial_fen": "8r/9/4k4/9/1N7/5R3/9/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "f4f7",
+        "e7e8",
+        "b5c7",
+        "e8d8",
+        "f7f6",
+        "d8d7",
+        "c7d5",
+        "d7d8",
+        "d5b4",
+        "d8e8",
+        "f6f8",
+        "e8e9",
+        "b4d3",
+        "e9d9",
+        "f8e8",
+        "i9f9",
+        "d3f2"
+      ],
+      "move_tree_nodes": 17,
+      "guide_mainline": true
+    },
+    {
+      "number": 5,
+      "title": "车马对车兵",
+      "file": "005车马对车兵.XQF",
+      "sha256": "cf9972c605401a1bcf8bdcbd9d4565c75b6fb007207f0ffc2af8fd3975c337d0",
+      "book_result": "red",
+      "initial_fen": "3R5/4k4/9/9/9/4N4/9/9/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "e4d6",
+        "e8e7",
+        "d6f5",
+        "e7e8",
+        "f5g7",
+        "e8e7",
+        "d9e9",
+        "e7d7",
+        "g7e6",
+        "e1g1",
+        "e9b9",
+        "d7e7",
+        "b9b7",
+        "e7e8",
+        "e6g7",
+        "e8d8",
+        "g7f9",
+        "d8e8",
+        "b7e7"
+      ],
+      "move_tree_nodes": 19,
+      "guide_mainline": true
+    },
+    {
+      "number": 6,
+      "title": "车马对车兵",
+      "file": "006车马对车兵.XQF",
+      "sha256": "da66010b73500d8a58a91944c5f499288ae86f33d45e60127b66b8c5fd44e2b0",
+      "book_result": "red",
+      "initial_fen": "3k5/8r/9/6N2/9/9/4R4/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "e3b3",
+        "i8i1",
+        "f1f2",
+        "i1e1",
+        "g6f8",
+        "d9e9",
+        "f8d7",
+        "e9d9",
+        "b3d3",
+        "d1c1",
+        "d7f6",
+        "d9e9",
+        "d3b3",
+        "e9d9",
+        "f6d5",
+        "e1d1",
+        "b3b9",
+        "d9d8",
+        "b9b8",
+        "d8d7",
+        "d5f6",
+        "d7e7",
+        "b8b7"
+      ],
+      "move_tree_nodes": 23,
+      "guide_mainline": true
+    },
+    {
+      "number": 7,
+      "title": "车马对车兵",
+      "file": "007车马对车兵.XQF",
+      "sha256": "fe2ff473152910fbd16e48bfd69ac74a93fcbd2e9beea8695ea23878f9e39307",
+      "book_result": "red",
+      "initial_fen": "3k5/9/9/2R6/9/4N4/9/9/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "e4g5",
+        "d9e9",
+        "g5f7",
+        "e9f9",
+        "c6f6"
+      ],
+      "move_tree_nodes": 12,
+      "guide_mainline": true
+    },
+    {
+      "number": 8,
+      "title": "车马对车兵",
+      "file": "008车马对车兵.XQF",
+      "sha256": "80727cad5e9fe475a607ec6c3c535372c78341946b1fa15cc53eb42e0f0809cb",
+      "book_result": "red",
+      "initial_fen": "3k5/9/9/2R2N3/4r4/9/9/5K3/3p5/9 w - - 0 1",
+      "mainline": [
+        "c6c9",
+        "d9d8",
+        "c9c4",
+        "d8d9",
+        "c4d4",
+        "d9e9",
+        "f6d7"
+      ],
+      "move_tree_nodes": 9,
+      "guide_mainline": true
+    },
+    {
+      "number": 9,
+      "title": "车马对车兵",
+      "file": "009车马对车兵.XQF",
+      "sha256": "dd525a7379ee4fe37df97d7c9ff0c71b17361bc05df0beeb7dac8a0ad1857322",
+      "book_result": "red",
+      "initial_fen": "9/1R4N2/3k5/3r5/9/9/9/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "g8e9",
+        "d7e7",
+        "e9c8",
+        "d6d8",
+        "f1f0",
+        "d1e1",
+        "b8a8",
+        "e1d1",
+        "a8a7",
+        "e7e8",
+        "a7f7"
+      ],
+      "move_tree_nodes": 17,
+      "guide_mainline": true
+    },
+    {
+      "number": 10,
+      "title": "车马对车兵",
+      "file": "010车马对车兵.XQF",
+      "sha256": "d5da4e4d75adddb1ec9b913a58fddc6080a300aa2fcc04c71ee53e6b37765a65",
+      "book_result": "red",
+      "initial_fen": "3k5/9/9/2R6/7N1/9/9/9/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "h5g7",
+        "e1g1",
+        "g7f9",
+        "d9e9",
+        "c6e6",
+        "e9d9",
+        "f9e7",
+        "d9d8",
+        "e7c6",
+        "d8d9",
+        "e6e8"
+      ],
+      "move_tree_nodes": 19,
+      "guide_mainline": true
+    },
+    {
+      "number": 11,
+      "title": "车马对车兵",
+      "file": "011车马对车兵.XQF",
+      "sha256": "e7dd413f8c8d6407d1759c2b2a61e9ef4292e8ebcce4a2c65b7967f66c570478",
+      "book_result": "red",
+      "initial_fen": "9/3k5/7N1/9/9/5R3/9/9/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "h7g9",
+        "d8d7",
+        "f4b4",
+        "d1c1",
+        "g9e8",
+        "e1d1",
+        "b4b7",
+        "d7d8",
+        "b7b8",
+        "d8d9",
+        "e8c7",
+        "d9e9",
+        "b8e8"
+      ],
+      "move_tree_nodes": 19,
+      "guide_mainline": true
+    },
+    {
+      "number": 12,
+      "title": "车马对车兵",
+      "file": "012车马对车兵.XQF",
+      "sha256": "df18555e7f1c56988a7824f1518259e367f1a5650f50447ff8fef8681d37bcd6",
+      "book_result": "red",
+      "initial_fen": "9/5k3/5N3/9/9/9/4R4/9/3r5/2p1K4 w - - 0 1",
+      "mainline": [
+        "e0f0",
+        "c0d0",
+        "e3e6",
+        "d1d7",
+        "e6f6",
+        "d7e7",
+        "f7h8",
+        "f8e8",
+        "h8f9",
+        "e7e1",
+        "f9g7",
+        "e8e7",
+        "f6f7",
+        "e7e8",
+        "f7f1"
+      ],
+      "move_tree_nodes": 25,
+      "guide_mainline": true
+    },
+    {
+      "number": 13,
+      "title": "车马对车兵",
+      "file": "013车马对车兵.XQF",
+      "sha256": "181bfce9a309d36bd4db218a429c76c6650cd6598d09e6b871eabca6f0240563",
+      "book_result": "red",
+      "initial_fen": "9/4k4/7N1/5R3/9/9/9/9/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "h7g9",
+        "e8e9",
+        "f6f9",
+        "e9e8",
+        "f9f4",
+        "e8e9",
+        "g9f7",
+        "e9e8",
+        "f7d6",
+        "e8d8",
+        "f4d4",
+        "d1c1",
+        "d6f7",
+        "d8e8",
+        "d4d8",
+        "e8e7",
+        "f7h8"
+      ],
+      "move_tree_nodes": 21,
+      "guide_mainline": true
+    },
+    {
+      "number": 14,
+      "title": "车马对车兵",
+      "file": "014车马对车兵.XQF",
+      "sha256": "17f342f583fcce4d89cdfc13c682b125596fee3e5d94a108d781df2561dbc768",
+      "book_result": "red",
+      "initial_fen": "9/9/3k5/9/9/4NR3/9/4r4/4p4/5K3 w - - 0 1",
+      "mainline": [
+        "e4f6",
+        "e2e6",
+        "f4f3",
+        "e1d1",
+        "f0f1",
+        "d1e1",
+        "f1f2",
+        "e1d1",
+        "f6e8",
+        "d7d8",
+        "e8g7",
+        "e6d6",
+        "g7f9",
+        "d8d9",
+        "f9e7",
+        "d9d8",
+        "f3f8",
+        "d8d7",
+        "e7f9"
+      ],
+      "move_tree_nodes": 29,
+      "guide_mainline": true
+    },
+    {
+      "number": 15,
+      "title": "车马对车兵",
+      "file": "015车马对车兵.XQF",
+      "sha256": "d2e027e237a9723bafdfd949b088f50838a3c4b299ca146079af49ecc51164dd",
+      "book_result": "red",
+      "initial_fen": "3k5/9/9/2R3N2/9/9/9/9/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "g6f8",
+        "d9e9",
+        "f8e6",
+        "e1g1",
+        "c6c9",
+        "e9e8",
+        "e6c7",
+        "e8e7",
+        "c9e9",
+        "e7d7",
+        "c7d5",
+        "d7d8",
+        "d5e7",
+        "g1g0",
+        "f0f1",
+        "g0c0",
+        "e7f9",
+        "c0c1",
+        "f1f2"
+      ],
+      "move_tree_nodes": 35,
+      "guide_mainline": true
+    },
+    {
+      "number": 16,
+      "title": "车马对车兵",
+      "file": "016车马对车兵.XQF",
+      "sha256": "d07e735089630f28f8d0e75ad3beedb3c6dd35d6b043e9ece12c4da1a45cc5ea",
+      "book_result": "red",
+      "initial_fen": "9/3k3N1/9/9/9/5R3/9/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "h8f9",
+        "d8d9",
+        "f4b4",
+        "d9e9",
+        "b4b9",
+        "e9e8",
+        "f9g7",
+        "e8d8",
+        "b9b6",
+        "d8d9",
+        "b6d6",
+        "d9e9",
+        "d6f6",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e9d9",
+        "g7e6",
+        "d9e9",
+        "e6c7"
+      ],
+      "move_tree_nodes": 21,
+      "guide_mainline": true
+    },
+    {
+      "number": 17,
+      "title": "车马对车兵",
+      "file": "017车马对车兵.XQF",
+      "sha256": "e0dffe6be28e44c8801584a2b48fda59c674b445fee6fd7abaec664bf56072cb",
+      "book_result": "red",
+      "initial_fen": "4k4/9/9/2r1N4/9/5R3/9/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "f4f9",
+        "e9e8",
+        "e6g7",
+        "e8d8",
+        "f9f7",
+        "d8d9",
+        "g7f9",
+        "c6c1",
+        "f7d7",
+        "d9e9",
+        "d7e7",
+        "e9d9",
+        "f9h8",
+        "c1c3",
+        "f1f0",
+        "c3c0",
+        "f0f1",
+        "c0c1",
+        "h8f7",
+        "d9d8",
+        "f1f0"
+      ],
+      "move_tree_nodes": 34,
+      "guide_mainline": true
+    },
+    {
+      "number": 18,
+      "title": "车马对车兵",
+      "file": "018车马对车兵.XQF",
+      "sha256": "f9fdd3814ce99db9feca1256481437920eacc0a49ed77fe803ecc4a76868c7f2",
+      "book_result": "red",
+      "initial_fen": "3k5/9/9/6N2/9/2R6/9/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "g6h8",
+        "d9e9",
+        "h8f7",
+        "e9f9",
+        "c4f4"
+      ],
+      "move_tree_nodes": 11,
+      "guide_mainline": true
+    },
+    {
+      "number": 19,
+      "title": "车马对车兵",
+      "file": "019车马对车兵.XQF",
+      "sha256": "6791d3be9f9b3c56a3398adbdd4710640bd5639c7d30ed4219787cef7f796d18",
+      "book_result": "red",
+      "initial_fen": "9/3k5/9/9/7N1/1R7/9/9/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "h5g7",
+        "d8d9",
+        "b4a4",
+        "e1g1",
+        "g7f9",
+        "d9e9",
+        "a4e4",
+        "e9d9",
+        "f9e7",
+        "d9d8",
+        "e7c6",
+        "d8d9",
+        "e4e8"
+      ],
+      "move_tree_nodes": 25,
+      "guide_mainline": true
+    },
+    {
+      "number": 20,
+      "title": "车马对车兵",
+      "file": "020车马对车兵.XQF",
+      "sha256": "f3c9e62381797f373297ff025cd7cb6ecd4945575970a44957a107b1facd9ee2",
+      "book_result": "red",
+      "initial_fen": "9/9/5kN2/9/9/3R5/9/3K5/4rp3/9 w - - 0 1",
+      "mainline": [
+        "d4d3",
+        "e1e4",
+        "d3f3",
+        "f7e7",
+        "g7f5",
+        "e7e8",
+        "f5d6",
+        "e8d8",
+        "f3d3",
+        "e4e1",
+        "d6f7",
+        "d8e8",
+        "f7g9"
+      ],
+      "move_tree_nodes": 29,
+      "guide_mainline": true
+    },
+    {
+      "number": 21,
+      "title": "车马对车兵",
+      "file": "021车马对车兵.XQF",
+      "sha256": "a97cc8024152625fa1e008a511ededf762cbd93f83be42d76e9055e9689cc020",
+      "book_result": "red",
+      "initial_fen": "9/3k5/9/2R6/9/4N4/9/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "e4f6",
+        "d8d9",
+        "f6d5",
+        "d9e9",
+        "c6f6",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e2d2",
+        "f6f9",
+        "e9e8",
+        "d5c7",
+        "d2d7",
+        "f9f7"
+      ],
+      "move_tree_nodes": 27,
+      "guide_mainline": true
+    },
+    {
+      "number": 22,
+      "title": "车马对车兵",
+      "file": "022车马对车兵.XQF",
+      "sha256": "aa7f4ffc0ee53365071e5e422a851fb3f0cd38108cbe3bd740f236a69a6f4e00",
+      "book_result": "red",
+      "initial_fen": "3k5/9/9/9/7N1/2R6/9/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "h5g7",
+        "e1e3",
+        "c4c9",
+        "d9d8",
+        "c9c6",
+        "d8d9",
+        "c6d6",
+        "d9e9",
+        "d6f6",
+        "e3e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e9d9",
+        "g7e6",
+        "d9e9",
+        "e6c7"
+      ],
+      "move_tree_nodes": 29,
+      "guide_mainline": true
+    },
+    {
+      "number": 23,
+      "title": "车马对车兵",
+      "file": "023车马对车兵.XQF",
+      "sha256": "1dcb780e14a58a16f43209606c6a8c2dfe2c72c87f1ab0c9165f38007a7d4ecf",
+      "book_result": "red",
+      "initial_fen": "3k5/9/6N2/9/9/5R3/9/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "f4b4",
+        "e1e0",
+        "b4b9",
+        "d9d8",
+        "b9b6",
+        "d8d9",
+        "g7e6",
+        "e0f0",
+        "f2e2",
+        "d9e9",
+        "e2d2",
+        "d1c1",
+        "b6b9",
+        "e9e8",
+        "e6g7",
+        "f0f7",
+        "b9b7"
+      ],
+      "move_tree_nodes": 43,
+      "guide_mainline": true
+    },
+    {
+      "number": 24,
+      "title": "车马对车兵",
+      "file": "024车马对车兵.XQF",
+      "sha256": "d22467f16d8028ff71d44d4730a7da9aab6398a3c23cab1cb908cca19c1098b0",
+      "book_result": "red",
+      "initial_fen": "9/3k5/7N1/9/9/5R3/9/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "h7f6",
+        "d8d9",
+        "f6d5",
+        "d9d8",
+        "d5c7",
+        "d8d7",
+        "f4f3",
+        "e1g1",
+        "c7d9",
+        "d7d8",
+        "d9b8",
+        "d8e8",
+        "f3e3",
+        "e8d8",
+        "b8c6",
+        "d8d9",
+        "e3e8"
+      ],
+      "move_tree_nodes": 29,
+      "guide_mainline": true
+    },
+    {
+      "number": 25,
+      "title": "车马对车兵",
+      "file": "025车马对车兵.XQF",
+      "sha256": "1c1da7221f65287bb916af3d49c55bc2702fa2a064f89dfbb73a01c9bf55cd08",
+      "book_result": "red",
+      "initial_fen": "9/3k5/9/2R6/9/4N4/9/9/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "e4f6",
+        "d8d9",
+        "c6b6",
+        "e1i1",
+        "b6b9",
+        "d9d8",
+        "b9b7",
+        "d8d9",
+        "f6d5",
+        "i1e1",
+        "b7b9",
+        "d9d8",
+        "b9b8",
+        "d8d7",
+        "d5f6",
+        "e1e6",
+        "b8b6"
+      ],
+      "move_tree_nodes": 41,
+      "guide_mainline": true
+    },
+    {
+      "number": 26,
+      "title": "车马对车兵",
+      "file": "026车马对车兵.XQF",
+      "sha256": "f28e0b826281c72ce4254a91622fcfbc73c7e38f4eb046d3c62202beba1d43f1",
+      "book_result": "red",
+      "initial_fen": "6N2/9/3k5/R8/9/9/4r4/5K3/3p5/9 w - - 0 1",
+      "mainline": [
+        "a6a7",
+        "d7d8",
+        "g9f7",
+        "d8e8",
+        "f7d6",
+        "e8d8",
+        "a7a4",
+        "e3e7",
+        "a4d4",
+        "d1c1",
+        "d4d3",
+        "c1b1",
+        "d3d1",
+        "e7i7",
+        "d6b7",
+        "d8e8",
+        "d1e1",
+        "i7e7",
+        "b7c9"
+      ],
+      "move_tree_nodes": 37,
+      "guide_mainline": true
+    },
+    {
+      "number": 27,
+      "title": "车马对车兵",
+      "file": "027车马对车兵.XQF",
+      "sha256": "e7bad2664c34d66a1b39c7d5c81e9a2cd34d2f19ecf309e045b356ad0e2a20d5",
+      "book_result": "red",
+      "initial_fen": "9/3k3N1/9/5R3/9/9/9/9/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "h8f9",
+        "d8d9",
+        "f6b6",
+        "d9e9",
+        "b6b9",
+        "e9e8",
+        "f9g7",
+        "e8d8",
+        "b9b6",
+        "d8d9",
+        "b6a6",
+        "e1g1",
+        "g7f9",
+        "d9e9",
+        "a6e6",
+        "e9d9",
+        "f9e7",
+        "d9d8",
+        "e7c6",
+        "d8d9",
+        "e6e8"
+      ],
+      "move_tree_nodes": 47,
+      "guide_mainline": true
+    },
+    {
+      "number": 28,
+      "title": "车马对车兵",
+      "file": "028车马对车兵.XQF",
+      "sha256": "822a05d69714cab3303af57d4e51d7d2398b25280e82e225ac0ceeff18f79e80",
+      "book_result": "red",
+      "initial_fen": "9/9/3k4r/9/1N7/5R3/9/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "b5d6",
+        "i7i9",
+        "d6b7",
+        "d7e7",
+        "f4e4",
+        "e7d7",
+        "b7c5",
+        "d7d8",
+        "c5e6",
+        "d8d7",
+        "e6f8",
+        "d7d8",
+        "e4c4",
+        "i9i1",
+        "f1f2",
+        "d8e8",
+        "c4c8",
+        "e8e9",
+        "f8d7",
+        "e9d9",
+        "c8e8"
+      ],
+      "move_tree_nodes": 47,
+      "guide_mainline": true
+    },
+    {
+      "number": 29,
+      "title": "车马对车兵",
+      "file": "029车马对车兵.XQF",
+      "sha256": "38c9683aacb7abe6e410dc1b5685447abb66a3b40806fe4a7f6f1b5fbba8f44e",
+      "book_result": "red",
+      "initial_fen": "9/5R3/3k5/7r1/9/4N4/9/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "e4f6",
+        "d7e7",
+        "f6d5",
+        "e7d7",
+        "f8f4",
+        "d7d8",
+        "d5f6",
+        "h6h1",
+        "f1f0",
+        "d8d9",
+        "f6d7",
+        "h1e1",
+        "f4d4",
+        "d1c1",
+        "d7f6",
+        "d9e9",
+        "f6d5",
+        "e9d9",
+        "d4d3",
+        "d9d8",
+        "d3d2"
+      ],
+      "move_tree_nodes": 33,
+      "selected_moves": [
+        {
+          "fen": "9/5R3/3k5/7r1/9/4N4/9/9/3p1K3/9 w - - 0 1",
+          "move": "e4f6"
+        },
+        {
+          "fen": "9/5R3/3k5/5N1r1/9/9/9/9/3p1K3/9 b - - 1 1",
+          "move": "d7e7"
+        },
+        {
+          "fen": "9/5R3/4k4/5N1r1/9/9/9/9/3p1K3/9 w - - 2 2",
+          "move": "f6d5"
+        },
+        {
+          "fen": "9/5R3/4k4/7r1/3N5/9/9/9/3p1K3/9 b - - 3 2",
+          "move": "e7d7"
+        },
+        {
+          "fen": "9/5R3/3k5/7r1/3N5/9/9/9/3p1K3/9 w - - 4 3",
+          "move": "f8f9"
+        },
+        {
+          "fen": "5R3/9/3k5/7r1/3N5/9/9/9/3p1K3/9 b - - 5 3",
+          "move": "h6h1"
+        },
+        {
+          "fen": "5R3/9/3k5/9/3N5/9/9/9/3p1K1r1/9 w - - 6 4",
+          "move": "f1f2"
+        },
+        {
+          "fen": "5R3/9/3k5/9/3N5/9/9/5K3/3p3r1/9 b - - 7 4",
+          "move": "h1h2"
+        },
+        {
+          "fen": "5R3/9/3k5/9/3N5/9/9/5K1r1/3p5/9 w - - 8 5",
+          "move": "f2f1"
+        },
+        {
+          "fen": "5R3/9/3k5/9/3N5/9/9/7r1/3p1K3/9 b - - 9 5",
+          "move": "h2h1"
+        },
+        {
+          "fen": "5R3/9/3k5/9/3N5/9/9/9/3p1K1r1/9 w - - 10 6",
+          "move": "f1f2"
+        },
+        {
+          "fen": "5R3/9/3k5/9/3N5/9/9/5K3/3p3r1/9 b - - 11 6",
+          "move": "h1h2"
+        },
+        {
+          "fen": "5R3/9/3k5/9/3N5/9/9/5K1r1/3p5/9 w - - 12 7",
+          "move": "f2f1"
+        },
+        {
+          "fen": "5R3/9/3k5/9/3N5/9/9/7r1/3p1K3/9 b - - 13 7",
+          "move": "h2h1"
+        }
+      ]
+    },
+    {
+      "number": 30,
+      "title": "车马对车兵",
+      "file": "030车马对车兵.XQF",
+      "sha256": "e787ab79b4f1a02f5afd90c732ac0a743a077db41e15ec70b2cf14b245fea144",
+      "book_result": "red",
+      "initial_fen": "9/2Nk5/9/9/5R3/9/9/9/2rp5/5K3 w - - 0 1",
+      "mainline": [
+        "f5f8",
+        "d8d7",
+        "f8f6",
+        "d7d8",
+        "c8a7",
+        "d8d9",
+        "a7c6",
+        "d9e9",
+        "f6e6",
+        "e9d9",
+        "c6e7",
+        "d9d8",
+        "e7f9",
+        "d8d9",
+        "e6b6",
+        "d9e9",
+        "b6b9",
+        "e9e8",
+        "f9g7",
+        "e8d8",
+        "b9b7",
+        "c1c0",
+        "f0f1",
+        "c0e0",
+        "b7b6",
+        "e0e1",
+        "f1f2",
+        "d8d9",
+        "b6d6",
+        "d9e9",
+        "d6f6",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e9d9",
+        "g7e6",
+        "d9e9",
+        "e6c7"
+      ],
+      "move_tree_nodes": 81,
+      "selected_moves": [
+        {
+          "fen": "9/2Nk5/9/9/5R3/9/9/9/2rp5/5K3 w - - 0 1",
+          "move": "f5f8"
+        },
+        {
+          "fen": "9/2Nk1R3/9/9/9/9/9/9/2rp5/5K3 b - - 1 1",
+          "move": "d8d7"
+        },
+        {
+          "fen": "9/9/3k5/3r5/3N5/9/9/3R5/3p1K3/9 b - - 13 7",
+          "move": "d7d8"
+        },
+        {
+          "fen": "9/3k5/9/3r5/3N5/9/9/3R5/3p1K3/9 w - - 14 8",
+          "move": "d2d1"
+        },
+        {
+          "fen": "9/3k5/9/3r5/3N5/9/9/9/3R1K3/9 b - - 0 8",
+          "move": "d8e8"
+        },
+        {
+          "fen": "9/4k4/9/3r5/3N5/9/9/9/3R1K3/9 w - - 1 9",
+          "move": "d1e1"
+        },
+        {
+          "fen": "9/4k4/9/3r5/3N5/9/9/9/4RK3/9 b - - 2 9",
+          "move": "e8d8"
+        },
+        {
+          "fen": "9/3k5/9/3r5/3N5/9/9/9/4RK3/9 w - - 3 10",
+          "move": "e1e5"
+        },
+        {
+          "fen": "9/3k5/9/3r5/3NR4/9/9/9/5K3/9 b - - 4 10",
+          "move": "d6c6"
+        },
+        {
+          "fen": "9/3k5/9/2r6/3NR4/9/9/9/5K3/9 w - - 5 11",
+          "move": "d5b4"
+        },
+        {
+          "fen": "9/3k5/9/2r6/4R4/1N7/9/9/5K3/9 b - - 6 11",
+          "move": "c6c1"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/9/2r2K3/9 w - - 7 12",
+          "move": "f1f0"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/9/2r6/5K3 b - - 8 12",
+          "move": "c1c0"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/9/9/2r2K3 w - - 9 13",
+          "move": "f0f1"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/9/5K3/2r6 b - - 10 13",
+          "move": "c0b0"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/9/5K3/1r7 w - - 11 14",
+          "move": "f1e1"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/9/4K4/1r7 b - - 12 14",
+          "move": "b0b1"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/9/1r2K4/9 w - - 13 15",
+          "move": "e1e2"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/4K4/1r7/9 b - - 14 15",
+          "move": "b1b2"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/1r2K4/9/9 w - - 15 16",
+          "move": "e2e1"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/1r7/4K4/9 b - - 16 16",
+          "move": "b2d2"
+        },
+        {
+          "fen": "9/3k5/9/9/4R4/1N7/9/3r5/4K4/9 w - - 17 17",
+          "move": "b4c6"
+        },
+        {
+          "fen": "9/3k5/9/2N6/4R4/9/9/3r5/4K4/9 b - - 18 17",
+          "move": "d8d7"
+        },
+        {
+          "fen": "9/9/3k5/2N6/4R4/9/9/3r5/4K4/9 w - - 19 18",
+          "move": "e5e7"
+        }
+      ]
+    },
+    {
+      "number": 31,
+      "title": "车马对车兵",
+      "file": "031车马对车兵.XQF",
+      "sha256": "5ee53da0488de859a7cbbbdc9a5f52d5a5210bc4e44aaa4b48863b940326a88a",
+      "book_result": "red",
+      "initial_fen": "9/3k5/7N1/9/9/9/5R3/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "h7f6",
+        "d8d9",
+        "f6d5",
+        "d9d8",
+        "d5c7",
+        "d8d7",
+        "f3f4",
+        "e1h1",
+        "c7d9",
+        "d7d8",
+        "d9b8",
+        "d8e8",
+        "f4e4",
+        "e8d8",
+        "b8c6",
+        "d8d9",
+        "e4e8"
+      ],
+      "move_tree_nodes": 37,
+      "guide_mainline": true
+    },
+    {
+      "number": 32,
+      "title": "车马对车兵",
+      "file": "032车马对车兵.XQF",
+      "sha256": "86528368a91a6267ddb728016ccd9db7d476056727b157c94cbe0bb640ce5a0c",
+      "book_result": "red",
+      "initial_fen": "4k4/9/9/3R5/4N4/4r4/9/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "e5f7",
+        "e9e8",
+        "d6f6",
+        "e4e1",
+        "f1f2",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e8e7",
+        "f7h8",
+        "e7e8",
+        "h8f9",
+        "e8e9",
+        "f9g7",
+        "e9d9",
+        "g7e6",
+        "d9e9",
+        "e6c7"
+      ],
+      "move_tree_nodes": 51,
+      "guide_mainline": true
+    },
+    {
+      "number": 33,
+      "title": "车马对车兵",
+      "file": "033车马对车兵.XQF",
+      "sha256": "14b82c6b6d4a02e94a4afedce56f8f2b99da9e77900dec76e8a20a5d2e4bcfe9",
+      "book_result": "red",
+      "initial_fen": "9/4k4/9/9/9/5N3/9/5R3/2rp5/5K3 w - - 0 1",
+      "mainline": [
+        "f4e6",
+        "e8e9",
+        "f2e2",
+        "e9d9",
+        "e2b2",
+        "d9e9",
+        "b2b9",
+        "e9e8",
+        "e6g7",
+        "e8d8",
+        "b9b7",
+        "c1c0",
+        "f0f1",
+        "c0e0",
+        "b7b6",
+        "e0e1",
+        "f1f2",
+        "d8d9",
+        "b6d6",
+        "d9e9",
+        "d6f6",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e9d9",
+        "g7e6",
+        "d9e9",
+        "e6c7"
+      ],
+      "move_tree_nodes": 75,
+      "guide_mainline": true
+    },
+    {
+      "number": 34,
+      "title": "车马对车兵",
+      "file": "034车马对车兵.XQF",
+      "sha256": "0ddfd8d6e0f3ec69238aae7a3d3835f9b50794a6a7c340577b0ec955b90535e4",
+      "book_result": "red",
+      "initial_fen": "9/5k3/9/9/5N3/9/3R5/9/5pr2/3K5 w - - 0 1",
+      "mainline": [
+        "d3d8",
+        "f8f7",
+        "d8d6",
+        "f7f8",
+        "f5h4",
+        "f8f9",
+        "h4g6",
+        "f9e9",
+        "d6e6",
+        "e9f9",
+        "g6e7",
+        "f9f8",
+        "e7d9",
+        "f8f9",
+        "e6h6",
+        "f9e9",
+        "h6h9",
+        "e9e8",
+        "d9c7",
+        "e8f8",
+        "h9h7",
+        "g1g0",
+        "d0d1",
+        "g0e0",
+        "h7h6",
+        "e0e1",
+        "d1d2",
+        "f8f9",
+        "h6f6",
+        "f9e9",
+        "f6d6",
+        "e1e2",
+        "d2d1",
+        "f1e1",
+        "d1d0",
+        "e9f9",
+        "c7e6",
+        "f9e9",
+        "e6g7"
+      ],
+      "move_tree_nodes": 89,
+      "guide_mainline": true
+    },
+    {
+      "number": 35,
+      "title": "车马对车兵",
+      "file": "035车马对车兵.XQF",
+      "sha256": "2e4bf1ba915c5fdbed9482a2fe5ce48d08a2f662a9395088f07b02534af34a20",
+      "book_result": "red",
+      "initial_fen": "9/5R3/3k5/7r1/9/4N4/9/5K3/3p5/9 w - - 0 1",
+      "mainline": [
+        "f8e8",
+        "h6c6",
+        "f2f1",
+        "d1c1",
+        "e8e9",
+        "d7d8",
+        "e4g5",
+        "d8d7",
+        "g5f7",
+        "c6c3",
+        "e9b9",
+        "d7e7",
+        "f7e5",
+        "e7e8",
+        "b9b8",
+        "e8e7",
+        "e5g6",
+        "e7d7",
+        "b8e8",
+        "c3f3",
+        "f1e1",
+        "f3f6",
+        "e8e5"
+      ],
+      "move_tree_nodes": 55,
+      "guide_mainline": true
+    },
+    {
+      "number": 36,
+      "title": "车马对车兵",
+      "file": "036车马对车兵.XQF",
+      "sha256": "95bc88949fdf7351eb7025fe18c8b00a9caf49928b12df767c093a8475aba7bd",
+      "book_result": "red",
+      "initial_fen": "4k4/9/9/1N7/3R5/9/4r4/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "d5f5",
+        "e3e1",
+        "f1f2",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e9d9",
+        "b6d5",
+        "d9d8",
+        "d5c7",
+        "d8d7",
+        "c7b9",
+        "e2e6",
+        "f5f9",
+        "e6e8",
+        "f9f6",
+        "e8e3",
+        "b9a7",
+        "d7d8",
+        "a7b9",
+        "d8e8",
+        "f6f7",
+        "e3e5",
+        "b9c7"
+      ],
+      "move_tree_nodes": 57,
+      "guide_mainline": true
+    },
+    {
+      "number": 37,
+      "title": "车马对车兵",
+      "file": "037车马对车兵.XQF",
+      "sha256": "936a4c90511347d0471d56c6f9df0654851681803aa8728d4312ea5b791155b1",
+      "book_result": "red",
+      "initial_fen": "3k5/2R6/9/6N2/9/9/9/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "g6h8",
+        "d9e9",
+        "h8f7",
+        "e9f9",
+        "c8c6",
+        "f9f8",
+        "c6f6",
+        "f8e8",
+        "f7d6",
+        "e8d8",
+        "f6f4",
+        "e1e7",
+        "f4d4",
+        "d1c1",
+        "d4d3",
+        "c1b1",
+        "d3d1",
+        "e7i7",
+        "d6b7",
+        "d8e8",
+        "d1e1",
+        "i7e7",
+        "b7c9"
+      ],
+      "move_tree_nodes": 60,
+      "guide_mainline": true
+    },
+    {
+      "number": 38,
+      "title": "车马对车兵",
+      "file": "038车马对车兵.XQF",
+      "sha256": "332e62499d39088cbf98c79397de61513301d1fc7fbf39e1fff63d300a6208e2",
+      "book_result": "red",
+      "initial_fen": "8N/4k4/9/3R5/9/9/9/4r4/4p4/3K5 w - - 0 1",
+      "mainline": [
+        "i9g8",
+        "e8f8",
+        "g8i7",
+        "f8e8",
+        "d6d8",
+        "e8e9",
+        "d8d3",
+        "e9e8",
+        "i7h5",
+        "e2e7",
+        "h5f6",
+        "e8f8",
+        "d3f3",
+        "e7e2",
+        "f6h5",
+        "f8e8",
+        "h5g7",
+        "e8e7",
+        "f3d3",
+        "e7f7",
+        "g7h9",
+        "e2e6",
+        "d3d9",
+        "e6e8",
+        "d9d6",
+        "e8e3",
+        "h9i7",
+        "f7f8",
+        "d6d8",
+        "f8f9",
+        "i7h9",
+        "e3e7",
+        "d8d9",
+        "e7e9",
+        "h9g7"
+      ],
+      "move_tree_nodes": 57,
+      "guide_mainline": true
+    },
+    {
+      "number": 39,
+      "title": "车马对车兵",
+      "file": "039车马对车兵.XQF",
+      "sha256": "cfc7e54b2cbedb1f47d93ee8a3023e797659d743bf1e98cf2c895de8f3681bf0",
+      "book_result": "red",
+      "initial_fen": "9/9/4kNr2/9/5R3/9/9/9/2p2K3/9 w - - 0 1",
+      "mainline": [
+        "f5e5",
+        "e7d7",
+        "f7d6",
+        "c1d1",
+        "e5f5",
+        "g7g9",
+        "d6b7",
+        "d7e7",
+        "f5e5",
+        "e7d7",
+        "b7c5",
+        "d7d8",
+        "c5e6",
+        "d8d7",
+        "e5f5",
+        "d7e7",
+        "f5f7",
+        "e7e8",
+        "e6c7",
+        "e8d8",
+        "f7f6",
+        "d8d7",
+        "c7d9",
+        "d7d8",
+        "d9b8",
+        "d8e8",
+        "f6f8",
+        "e8e9",
+        "b8d7",
+        "e9d9",
+        "f8e8",
+        "g9f9",
+        "d7f8"
+      ],
+      "move_tree_nodes": 75,
+      "guide_mainline": true
+    },
+    {
+      "number": 40,
+      "title": "车马对车兵",
+      "file": "040车马对车兵.XQF",
+      "sha256": "66b4708710ecc91c1df6780b169a3f9644181a6aa4464d25fd3094c2054550a3",
+      "book_result": "red",
+      "initial_fen": "4k4/9/N2r5/9/9/9/6R2/9/2p6/5K3 w - - 0 1",
+      "mainline": [
+        "g3e3",
+        "e9d9",
+        "f0e0",
+        "d7d0",
+        "e0e1",
+        "c1d1",
+        "e1f1",
+        "d0g0",
+        "a7c6",
+        "g0g1",
+        "f1f2",
+        "g1e1",
+        "c6e7",
+        "d9d8",
+        "e7f9",
+        "d8d9",
+        "e3c3",
+        "d9e9",
+        "c3c9",
+        "e9e8",
+        "f9g7",
+        "e8d8",
+        "c9c6",
+        "d8d9",
+        "c6d6",
+        "d9e9",
+        "d6f6",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e9d9",
+        "g7e6",
+        "d9e9",
+        "e6c7"
+      ],
+      "move_tree_nodes": 89,
+      "guide_mainline": true
+    },
+    {
+      "number": 41,
+      "title": "车马对车兵",
+      "file": "041车马对车兵.XQF",
+      "sha256": "2706aac4916042b9683a9d5b186fea379b7c28621ff8e52aff39a5720f604480",
+      "book_result": "red",
+      "initial_fen": "9/4k4/9/1N7/5R3/9/4r4/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "b6a8",
+        "e3e1",
+        "f1f2",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e8d8",
+        "a8c7",
+        "d8d7",
+        "c7b9",
+        "e2e6",
+        "f5f9",
+        "e6e8",
+        "f9f6",
+        "e8e3",
+        "b9a7",
+        "d7d8",
+        "f6f8",
+        "d8d9",
+        "a7b9",
+        "e3e7",
+        "f8f9",
+        "e7e9",
+        "b9c7"
+      ],
+      "move_tree_nodes": 71,
+      "selected_moves": [
+        {
+          "fen": "9/4k4/9/1N7/5R3/9/4r4/9/3p1K3/9 w - - 0 1",
+          "move": "b6a8"
+        },
+        {
+          "fen": "9/N3k4/9/9/5R3/9/4r4/9/3p1K3/9 b - - 1 1",
+          "move": "e3e1"
+        },
+        {
+          "fen": "9/N3k4/9/9/5R3/9/9/9/3prK3/9 w - - 2 2",
+          "move": "f1f2"
+        },
+        {
+          "fen": "9/N3k4/9/9/5R3/9/9/5K3/3pr4/9 b - - 3 2",
+          "move": "e1e2"
+        },
+        {
+          "fen": "9/N3k4/9/9/5R3/9/9/4rK3/3p5/9 w - - 4 3",
+          "move": "f2f1"
+        },
+        {
+          "fen": "9/N3k4/9/9/5R3/9/9/4r4/3p1K3/9 b - - 5 3",
+          "move": "d1e1"
+        },
+        {
+          "fen": "9/N3k4/9/9/5R3/9/9/4r4/4pK3/9 w - - 0 4",
+          "move": "f1f0"
+        },
+        {
+          "fen": "9/N3k4/9/9/5R3/9/9/4r4/4p4/5K3 b - - 1 4",
+          "move": "e8d8"
+        },
+        {
+          "fen": "9/N2k5/9/9/5R3/9/9/4r4/4p4/5K3 w - - 2 5",
+          "move": "a8c7"
+        },
+        {
+          "fen": "9/3k5/2N6/9/5R3/9/9/4r4/4p4/5K3 b - - 3 5",
+          "move": "d8d7"
+        },
+        {
+          "fen": "9/9/2Nk5/9/5R3/9/9/4r4/4p4/5K3 w - - 4 6",
+          "move": "c7b9"
+        },
+        {
+          "fen": "1N7/9/3k5/9/5R3/9/9/4r4/4p4/5K3 b - - 5 6",
+          "move": "e2e6"
+        },
+        {
+          "fen": "1N7/9/3k5/4r4/5R3/9/9/9/4p4/5K3 w - - 6 7",
+          "move": "f5f9"
+        },
+        {
+          "fen": "1N3R3/9/3k5/4r4/9/9/9/9/4p4/5K3 b - - 7 7",
+          "move": "e6e8"
+        },
+        {
+          "fen": "1N3R3/4r4/3k5/9/9/9/9/9/4p4/5K3 w - - 8 8",
+          "move": "f9f6"
+        },
+        {
+          "fen": "1N7/4r4/3k5/5R3/9/9/9/9/4p4/5K3 b - - 9 8",
+          "move": "e8e3"
+        },
+        {
+          "fen": "1N7/9/3k5/5R3/9/9/4r4/9/4p4/5K3 w - - 10 9",
+          "move": "b9a7"
+        },
+        {
+          "fen": "9/9/N2k5/5R3/9/9/4r4/9/4p4/5K3 b - - 11 9",
+          "move": "d7d8"
+        }
+      ]
+    },
+    {
+      "number": 42,
+      "title": "车马对车兵",
+      "file": "042车马对车兵.XQF",
+      "sha256": "2bb5a52adbba94efd67afdb3a6deb43cf0fc1e4bf637d9049075db2c833fb44c",
+      "book_result": "red",
+      "initial_fen": "4k4/9/9/6N2/3R5/9/9/3K5/4rp3/9 w - - 0 1",
+      "mainline": [
+        "g6i7",
+        "e1e2",
+        "d2d1",
+        "f1e1",
+        "d1d0",
+        "e9e8",
+        "i7h5",
+        "e2e7",
+        "h5f6",
+        "e8f8",
+        "d5f5",
+        "e7e2",
+        "f6h5",
+        "f8e8",
+        "h5g7",
+        "e8e7",
+        "f5d5",
+        "e7f7",
+        "g7h9",
+        "e2e6",
+        "d5d9",
+        "e6e8",
+        "d9d6",
+        "e8e3",
+        "h9i7",
+        "f7f8",
+        "d6d8",
+        "f8f9",
+        "i7h9",
+        "e3e7",
+        "d8d9",
+        "e7e9",
+        "h9g7"
+      ],
+      "move_tree_nodes": 107,
+      "guide_mainline": true
+    },
+    {
+      "number": 43,
+      "title": "车马对车兵",
+      "file": "043车马对车兵.XQF",
+      "sha256": "4161b56be48da148c461aaa32c20876e5bb72fe9a21a42cd8611356007ebcbcd",
+      "book_result": "red",
+      "initial_fen": "9/4k4/9/9/9/2N2R3/9/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "c4d6",
+        "e8d8",
+        "d6b7",
+        "d8d9",
+        "f4c4",
+        "d9e9",
+        "c4c9",
+        "e9e8",
+        "b7d6",
+        "e8d8",
+        "d6f7",
+        "d8e8",
+        "f7g9",
+        "e8d8",
+        "c9c3",
+        "d8d7",
+        "c3h3",
+        "e1e4",
+        "h3a3",
+        "e4e6",
+        "a3c3",
+        "e6e1",
+        "c3c7",
+        "d7d8",
+        "g9f7",
+        "d8e8",
+        "f7d6",
+        "e8d8",
+        "c7c4",
+        "e1e7",
+        "c4d4",
+        "d1c1",
+        "f2f1",
+        "c1b1",
+        "d4d2",
+        "e7i7",
+        "d6b7",
+        "d8e8",
+        "d2e2",
+        "i7e7",
+        "b7c9"
+      ],
+      "move_tree_nodes": 135,
+      "selected_moves": [
+        {
+          "fen": "9/4k4/9/9/9/2N2R3/9/5K3/3pr4/9 w - - 0 1",
+          "move": "c4d6"
+        },
+        {
+          "fen": "9/4k4/9/3N5/9/5R3/9/5K3/3pr4/9 b - - 1 1",
+          "move": "e8d8"
+        },
+        {
+          "fen": "9/3k5/9/3N5/9/5R3/9/5K3/3pr4/9 w - - 2 2",
+          "move": "d6b7"
+        },
+        {
+          "fen": "9/3k5/1N7/9/9/5R3/9/5K3/3pr4/9 b - - 3 2",
+          "move": "d8d9"
+        },
+        {
+          "fen": "3k5/9/1N7/9/9/5R3/9/5K3/3pr4/9 w - - 4 3",
+          "move": "f4c4"
+        },
+        {
+          "fen": "3k5/9/1N7/9/9/2R6/9/5K3/3pr4/9 b - - 5 3",
+          "move": "d9e9"
+        },
+        {
+          "fen": "4k4/9/1N7/9/9/2R6/9/5K3/3pr4/9 w - - 6 4",
+          "move": "c4c9"
+        },
+        {
+          "fen": "2R1k4/9/1N7/9/9/9/9/5K3/3pr4/9 b - - 7 4",
+          "move": "e9e8"
+        },
+        {
+          "fen": "2R6/4k4/1N7/9/9/9/9/5K3/3pr4/9 w - - 8 5",
+          "move": "b7d6"
+        },
+        {
+          "fen": "2R6/4k4/9/3N5/9/9/9/5K3/3pr4/9 b - - 9 5",
+          "move": "e8d8"
+        },
+        {
+          "fen": "2R6/3k5/9/3N5/9/9/9/5K3/3pr4/9 w - - 10 6",
+          "move": "d6f7"
+        },
+        {
+          "fen": "2R6/3k5/5N3/9/9/9/9/5K3/3pr4/9 b - - 11 6",
+          "move": "d8e8"
+        },
+        {
+          "fen": "2R6/4k4/5N3/9/9/9/9/5K3/3pr4/9 w - - 12 7",
+          "move": "f7g9"
+        },
+        {
+          "fen": "2R3N2/4k4/9/9/9/9/9/5K3/3pr4/9 b - - 13 7",
+          "move": "e8d8"
+        },
+        {
+          "fen": "2R3N2/3k5/9/9/9/9/9/5K3/3pr4/9 w - - 14 8",
+          "move": "c9c3"
+        },
+        {
+          "fen": "6N2/3k5/9/9/9/9/2R6/5K3/3pr4/9 b - - 15 8",
+          "move": "d8d7"
+        },
+        {
+          "fen": "6N2/9/3k5/9/9/9/2R6/5K3/3pr4/9 w - - 16 9",
+          "move": "c3c7"
+        },
+        {
+          "fen": "6N2/9/2Rk5/9/9/9/9/5K3/3pr4/9 b - - 17 9",
+          "move": "d7d8"
+        },
+        {
+          "fen": "6N2/3k5/2R6/9/9/9/9/5K3/3pr4/9 w - - 18 10",
+          "move": "g9f7"
+        },
+        {
+          "fen": "9/3k5/2R2N3/9/9/9/9/5K3/3pr4/9 b - - 19 10",
+          "move": "d8e8"
+        },
+        {
+          "fen": "9/4k4/2R2N3/9/9/9/9/5K3/3pr4/9 w - - 20 11",
+          "move": "f7d6"
+        },
+        {
+          "fen": "9/4k4/2R6/3N5/9/9/9/5K3/3pr4/9 b - - 21 11",
+          "move": "e8d8"
+        },
+        {
+          "fen": "9/3k5/2R6/3N5/9/9/9/5K3/3pr4/9 w - - 22 12",
+          "move": "c7c4"
+        },
+        {
+          "fen": "9/3k5/9/3N5/9/2R6/9/5K3/3pr4/9 b - - 23 12",
+          "move": "e1e7"
+        },
+        {
+          "fen": "9/3k5/4r4/3N5/9/2R6/9/5K3/3p5/9 w - - 24 13",
+          "move": "c4d4"
+        },
+        {
+          "fen": "9/3k5/4r4/3N5/9/3R5/9/5K3/3p5/9 b - - 25 13",
+          "move": "d1c1"
+        },
+        {
+          "fen": "9/3k5/4r4/3N5/9/3R5/9/5K3/2p6/9 w - - 0 14",
+          "move": "d4d3"
+        },
+        {
+          "fen": "9/3k5/4r4/3N5/9/9/3R5/5K3/2p6/9 b - - 1 14",
+          "move": "c1b1"
+        },
+        {
+          "fen": "9/3k5/4r4/3N5/9/9/3R5/5K3/1p7/9 w - - 0 15",
+          "move": "d3d1"
+        },
+        {
+          "fen": "9/3k5/4r4/3N5/9/9/9/5K3/1p1R5/9 b - - 1 15",
+          "move": "e7i7"
+        },
+        {
+          "fen": "9/3k5/8r/3N5/9/9/9/5K3/1p1R5/9 w - - 2 16",
+          "move": "d6b7"
+        },
+        {
+          "fen": "9/3k5/1N6r/9/9/9/9/5K3/1p1R5/9 b - - 3 16",
+          "move": "d8e8"
+        },
+        {
+          "fen": "9/4k4/1N6r/9/9/9/9/5K3/1p1R5/9 w - - 4 17",
+          "move": "d1e1"
+        },
+        {
+          "fen": "9/4k4/1N6r/9/9/9/9/5K3/1p2R4/9 b - - 5 17",
+          "move": "i7e7"
+        },
+        {
+          "fen": "9/4k4/1N2r4/9/9/9/9/5K3/1p2R4/9 w - - 6 18",
+          "move": "b7c9"
+        }
+      ]
+    },
+    {
+      "number": 44,
+      "title": "车马对车兵",
+      "file": "044车马对车兵.XQF",
+      "sha256": "d0a62465d770c675afa5a6d9afe68e0eb0b83aacd50c1e96ecdbe17744f48a35",
+      "book_result": "red",
+      "initial_fen": "9/4k4/9/9/9/9/5RN2/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "g3f5",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e8e9",
+        "f5h6",
+        "e9d9",
+        "f3d3",
+        "d9e9",
+        "h6f7",
+        "e9e8",
+        "f7d6",
+        "e8e9",
+        "d6c8",
+        "e9e8",
+        "d3f3",
+        "e8d8",
+        "c8a7",
+        "d8e8",
+        "a7b5",
+        "e2e7",
+        "b5d6",
+        "e8d8",
+        "f3d3",
+        "e7e2",
+        "d6b5",
+        "d8e8",
+        "b5c7",
+        "e8e7",
+        "d3f3",
+        "e7d7",
+        "c7b9",
+        "e2e6",
+        "f3f9",
+        "e6e8",
+        "f9f6",
+        "e8e3",
+        "b9a7",
+        "d7d8",
+        "f6f8",
+        "d8d9",
+        "a7b9",
+        "e3e7",
+        "f8f9",
+        "e7e9",
+        "b9c7"
+      ],
+      "move_tree_nodes": 166,
+      "selected_moves": [
+        {
+          "fen": "9/4k4/9/9/9/9/5RN2/5K3/3pr4/9 w - - 0 1",
+          "move": "g3f5"
+        },
+        {
+          "fen": "9/4k4/9/9/5N3/9/5R3/5K3/3pr4/9 b - - 1 1",
+          "move": "e1e2"
+        },
+        {
+          "fen": "9/4k4/9/9/5N3/9/5R3/4rK3/3p5/9 w - - 2 2",
+          "move": "f2f1"
+        },
+        {
+          "fen": "9/4k4/9/9/5N3/9/5R3/4r4/3p1K3/9 b - - 3 2",
+          "move": "d1e1"
+        },
+        {
+          "fen": "9/4k4/9/9/5N3/9/5R3/4r4/4pK3/9 w - - 0 3",
+          "move": "f1f0"
+        },
+        {
+          "fen": "9/4k4/9/9/5N3/9/5R3/4r4/4p4/5K3 b - - 1 3",
+          "move": "e8e9"
+        },
+        {
+          "fen": "4k4/9/9/9/5N3/9/5R3/4r4/4p4/5K3 w - - 2 4",
+          "move": "f5h6"
+        },
+        {
+          "fen": "4k4/9/9/7N1/9/9/5R3/4r4/4p4/5K3 b - - 3 4",
+          "move": "e9d9"
+        },
+        {
+          "fen": "3k5/9/9/7N1/9/9/5R3/4r4/4p4/5K3 w - - 4 5",
+          "move": "f3d3"
+        },
+        {
+          "fen": "3k5/9/9/7N1/9/9/3R5/4r4/4p4/5K3 b - - 5 5",
+          "move": "d9e9"
+        },
+        {
+          "fen": "4k4/9/9/7N1/9/9/3R5/4r4/4p4/5K3 w - - 6 6",
+          "move": "h6f7"
+        },
+        {
+          "fen": "4k4/9/5N3/9/9/9/3R5/4r4/4p4/5K3 b - - 7 6",
+          "move": "e9e8"
+        },
+        {
+          "fen": "9/4k4/5N3/9/9/9/3R5/4r4/4p4/5K3 w - - 8 7",
+          "move": "f7d6"
+        },
+        {
+          "fen": "9/4k4/9/3N5/9/9/3R5/4r4/4p4/5K3 b - - 9 7",
+          "move": "e8e9"
+        },
+        {
+          "fen": "4k4/9/9/3N5/9/9/3R5/4r4/4p4/5K3 w - - 10 8",
+          "move": "d6c8"
+        },
+        {
+          "fen": "4k4/2N6/9/9/9/9/3R5/4r4/4p4/5K3 b - - 11 8",
+          "move": "e9e8"
+        },
+        {
+          "fen": "9/2N1k4/9/9/9/9/3R5/4r4/4p4/5K3 w - - 12 9",
+          "move": "d3f3"
+        },
+        {
+          "fen": "9/2N1k4/9/9/9/9/5R3/4r4/4p4/5K3 b - - 13 9",
+          "move": "e8d8"
+        },
+        {
+          "fen": "9/2Nk5/9/9/9/9/5R3/4r4/4p4/5K3 w - - 14 10",
+          "move": "c8a7"
+        },
+        {
+          "fen": "9/3k5/N8/9/9/9/5R3/4r4/4p4/5K3 b - - 15 10",
+          "move": "d8e8"
+        },
+        {
+          "fen": "9/4k4/N8/9/9/9/5R3/4r4/4p4/5K3 w - - 16 11",
+          "move": "a7b5"
+        },
+        {
+          "fen": "9/4k4/9/9/1N7/9/5R3/4r4/4p4/5K3 b - - 17 11",
+          "move": "e2e7"
+        },
+        {
+          "fen": "9/4k4/4r4/9/1N7/9/5R3/9/4p4/5K3 w - - 18 12",
+          "move": "b5d6"
+        },
+        {
+          "fen": "9/4k4/4r4/3N5/9/9/5R3/9/4p4/5K3 b - - 19 12",
+          "move": "e8d8"
+        },
+        {
+          "fen": "9/3k5/4r4/3N5/9/9/5R3/9/4p4/5K3 w - - 20 13",
+          "move": "f3d3"
+        },
+        {
+          "fen": "9/3k5/4r4/3N5/9/9/3R5/9/4p4/5K3 b - - 21 13",
+          "move": "e7e2"
+        },
+        {
+          "fen": "9/3k5/9/3N5/9/9/3R5/4r4/4p4/5K3 w - - 22 14",
+          "move": "d6b5"
+        },
+        {
+          "fen": "9/3k5/9/9/1N7/9/3R5/4r4/4p4/5K3 b - - 23 14",
+          "move": "d8e8"
+        },
+        {
+          "fen": "9/4k4/9/9/1N7/9/3R5/4r4/4p4/5K3 w - - 24 15",
+          "move": "b5c7"
+        },
+        {
+          "fen": "9/4k4/2N6/9/9/9/3R5/4r4/4p4/5K3 b - - 25 15",
+          "move": "e8e7"
+        },
+        {
+          "fen": "9/9/2N1k4/9/9/9/3R5/4r4/4p4/5K3 w - - 26 16",
+          "move": "d3f3"
+        },
+        {
+          "fen": "9/9/2N1k4/9/9/9/5R3/4r4/4p4/5K3 b - - 27 16",
+          "move": "e7d7"
+        },
+        {
+          "fen": "9/9/2Nk5/9/9/9/5R3/4r4/4p4/5K3 w - - 28 17",
+          "move": "c7b9"
+        },
+        {
+          "fen": "1N7/9/3k5/9/9/9/5R3/4r4/4p4/5K3 b - - 29 17",
+          "move": "e2e6"
+        },
+        {
+          "fen": "1N7/9/3k5/4r4/9/9/5R3/9/4p4/5K3 w - - 30 18",
+          "move": "f3f9"
+        },
+        {
+          "fen": "1N3R3/9/3k5/4r4/9/9/9/9/4p4/5K3 b - - 31 18",
+          "move": "e6e8"
+        },
+        {
+          "fen": "1N3R3/4r4/3k5/9/9/9/9/9/4p4/5K3 w - - 32 19",
+          "move": "f9f6"
+        },
+        {
+          "fen": "1N7/4r4/3k5/5R3/9/9/9/9/4p4/5K3 b - - 33 19",
+          "move": "e8e3"
+        },
+        {
+          "fen": "1N7/9/3k5/5R3/9/9/4r4/9/4p4/5K3 w - - 34 20",
+          "move": "b9a7"
+        },
+        {
+          "fen": "9/9/N2k5/5R3/9/9/4r4/9/4p4/5K3 b - - 35 20",
+          "move": "d7d8"
+        }
+      ]
+    },
+    {
+      "number": 45,
+      "title": "车马对车兵",
+      "file": "046车马对车兵.XQF",
+      "sha256": "6167df6195f6e61dbc4932ed1e947db94a936e11be4fff6a139d175998905df2",
+      "book_result": "red",
+      "initial_fen": "9/5R3/3k5/6r2/9/4N4/9/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "e4f6",
+        "d7e7",
+        "f6d5",
+        "e7d7",
+        "f8f4",
+        "d7d8",
+        "d5f6",
+        "d8d9",
+        "f6d7",
+        "d9d8",
+        "d7f8",
+        "g6g1",
+        "f1f0",
+        "g1e1",
+        "f4a4",
+        "d8e8",
+        "a4a8",
+        "e8e9",
+        "f8d7",
+        "e9d9",
+        "a8a1",
+        "d1c1",
+        "d7f6",
+        "c1d1",
+        "f6d5",
+        "d9e9",
+        "a1a9",
+        "e9e8",
+        "d5c7",
+        "e8e7",
+        "a9e9",
+        "e7d7",
+        "e9d9",
+        "d7e7",
+        "c7e6",
+        "e7e8",
+        "e6g7",
+        "e8e7",
+        "d9e9",
+        "e7d7",
+        "g7e6",
+        "e1h1",
+        "e9c9",
+        "d7e7",
+        "c9c7",
+        "e7e8",
+        "e6g7",
+        "e8d8",
+        "g7f9"
+      ],
+      "move_tree_nodes": 340,
+      "selected_moves": [
+        {
+          "fen": "9/5R3/3k5/6r2/9/4N4/9/9/3p1K3/9 w - - 0 1",
+          "move": "e4f6"
+        },
+        {
+          "fen": "9/5R3/3k5/5Nr2/9/9/9/9/3p1K3/9 b - - 1 1",
+          "move": "d7e7"
+        },
+        {
+          "fen": "9/5R3/4k4/5Nr2/9/9/9/9/3p1K3/9 w - - 2 2",
+          "move": "f6d5"
+        },
+        {
+          "fen": "9/5R3/4k4/6r2/3N5/9/9/9/3p1K3/9 b - - 3 2",
+          "move": "e7d7"
+        },
+        {
+          "fen": "9/5R3/3k5/6r2/3N5/9/9/9/3p1K3/9 w - - 4 3",
+          "move": "f8f4"
+        },
+        {
+          "fen": "9/9/3k5/6r2/3N5/5R3/9/9/3p1K3/9 b - - 5 3",
+          "move": "d7d8"
+        },
+        {
+          "fen": "9/3k5/9/6r2/3N5/5R3/9/9/3p1K3/9 w - - 6 4",
+          "move": "d5f6"
+        },
+        {
+          "fen": "9/3k5/9/5Nr2/9/5R3/9/9/3p1K3/9 b - - 7 4",
+          "move": "d8d9"
+        },
+        {
+          "fen": "3k5/9/9/5Nr2/9/5R3/9/9/3p1K3/9 w - - 8 5",
+          "move": "f6d7"
+        },
+        {
+          "fen": "3k5/9/3N5/6r2/9/5R3/9/9/3p1K3/9 b - - 9 5",
+          "move": "d9d8"
+        },
+        {
+          "fen": "9/3k5/3N5/6r2/9/5R3/9/9/3p1K3/9 w - - 10 6",
+          "move": "d7f8"
+        },
+        {
+          "fen": "9/3k1N3/9/6r2/9/5R3/9/9/3p1K3/9 b - - 11 6",
+          "move": "g6g1"
+        },
+        {
+          "fen": "9/3k1N3/9/9/9/5R3/9/9/3p1Kr2/9 w - - 12 7",
+          "move": "f1f0"
+        },
+        {
+          "fen": "9/3k1N3/9/9/9/5R3/9/9/3p2r2/5K3 b - - 13 7",
+          "move": "g1e1"
+        },
+        {
+          "fen": "9/3k1N3/9/9/9/5R3/9/9/3pr4/5K3 w - - 14 8",
+          "move": "f4a4"
+        },
+        {
+          "fen": "9/3k1N3/9/9/9/R8/9/9/3pr4/5K3 b - - 15 8",
+          "move": "d8e8"
+        },
+        {
+          "fen": "9/4kN3/9/9/9/R8/9/9/3pr4/5K3 w - - 16 9",
+          "move": "a4a8"
+        },
+        {
+          "fen": "9/R3kN3/9/9/9/9/9/9/3pr4/5K3 b - - 17 9",
+          "move": "e8e9"
+        },
+        {
+          "fen": "4k4/R4N3/9/9/9/9/9/9/3pr4/5K3 w - - 18 10",
+          "move": "f8d7"
+        },
+        {
+          "fen": "4k4/R8/3N5/9/9/9/9/9/3pr4/5K3 b - - 19 10",
+          "move": "e9d9"
+        },
+        {
+          "fen": "3k5/R8/3N5/9/9/9/9/9/3pr4/5K3 w - - 20 11",
+          "move": "a8a1"
+        },
+        {
+          "fen": "3k5/9/3N5/9/9/9/9/9/R2pr4/5K3 b - - 21 11",
+          "move": "d1c1"
+        },
+        {
+          "fen": "3k5/9/3N5/9/9/9/9/9/R1p1r4/5K3 w - - 0 12",
+          "move": "d7f6"
+        },
+        {
+          "fen": "3k5/9/9/5N3/9/9/9/9/R1p1r4/5K3 b - - 1 12",
+          "move": "c1d1"
+        },
+        {
+          "fen": "3k5/9/9/5N3/9/9/9/9/R2pr4/5K3 w - - 0 13",
+          "move": "f6d5"
+        },
+        {
+          "fen": "3k5/9/9/9/3N5/9/9/9/R2pr4/5K3 b - - 1 13",
+          "move": "d9e9"
+        },
+        {
+          "fen": "4k4/9/9/9/3N5/9/9/9/R2pr4/5K3 w - - 2 14",
+          "move": "a1a9"
+        },
+        {
+          "fen": "R3k4/9/9/9/3N5/9/9/9/3pr4/5K3 b - - 3 14",
+          "move": "e9e8"
+        },
+        {
+          "fen": "R8/4k4/9/9/3N5/9/9/9/3pr4/5K3 w - - 4 15",
+          "move": "d5c7"
+        },
+        {
+          "fen": "R8/4k4/2N6/9/9/9/9/9/3pr4/5K3 b - - 5 15",
+          "move": "e8e7"
+        },
+        {
+          "fen": "R8/9/2N1k4/9/9/9/9/9/3pr4/5K3 w - - 6 16",
+          "move": "a9e9"
+        },
+        {
+          "fen": "4R4/9/2N1k4/9/9/9/9/9/3pr4/5K3 b - - 7 16",
+          "move": "e7d7"
+        },
+        {
+          "fen": "4R4/9/2Nk5/9/9/9/9/9/3pr4/5K3 w - - 8 17",
+          "move": "e9d9"
+        },
+        {
+          "fen": "3R5/9/2Nk5/9/9/9/9/9/3pr4/5K3 b - - 9 17",
+          "move": "d7e7"
+        },
+        {
+          "fen": "3R5/9/2N1k4/9/9/9/9/9/3pr4/5K3 w - - 10 18",
+          "move": "c7e6"
+        },
+        {
+          "fen": "3R5/9/4k4/4N4/9/9/9/9/3pr4/5K3 b - - 11 18",
+          "move": "e7e8"
+        },
+        {
+          "fen": "3R5/4k4/9/4N4/9/9/9/9/3pr4/5K3 w - - 12 19",
+          "move": "e6g7"
+        },
+        {
+          "fen": "3R5/4k4/6N2/9/9/9/9/9/3pr4/5K3 b - - 13 19",
+          "move": "e8e7"
+        },
+        {
+          "fen": "3R5/9/4k1N2/9/9/9/9/9/3pr4/5K3 w - - 14 20",
+          "move": "d9e9"
+        },
+        {
+          "fen": "4R4/9/4k1N2/9/9/9/9/9/3pr4/5K3 b - - 15 20",
+          "move": "e7d7"
+        },
+        {
+          "fen": "4R4/9/3k2N2/9/9/9/9/9/3pr4/5K3 w - - 16 21",
+          "move": "g7e6"
+        }
+      ]
+    },
+    {
+      "number": 46,
+      "title": "车马对车兵",
+      "file": "047车马对车兵.XQF",
+      "sha256": "51044af64bf1be8e8d11f52bfae889a04e938a0109ce9629dadf60c0af5101ee",
+      "book_result": "red",
+      "initial_fen": "9/5R3/3k5/8r/9/4N4/9/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "e4f6",
+        "d7e7",
+        "f6d5",
+        "e7d7",
+        "f8f3",
+        "d7d8",
+        "d5f6",
+        "d8d9",
+        "f6h7",
+        "i6d6",
+        "h7g9",
+        "d6d7",
+        "g9f7",
+        "d7d5",
+        "f3f4",
+        "d5d7",
+        "f7e5",
+        "d7e7",
+        "e5c6",
+        "e7e1",
+        "f1f2",
+        "d9e9",
+        "c6a7",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e9e8",
+        "a7b5",
+        "e2e7",
+        "b5d6",
+        "e8d8",
+        "f4d4",
+        "e7e2",
+        "d6b5",
+        "d8e8",
+        "b5c7",
+        "e8e7",
+        "d4f4",
+        "e7d7",
+        "c7b9",
+        "e2e6",
+        "f4f9",
+        "e6e8",
+        "f9f6",
+        "e8e3",
+        "b9a7",
+        "d7d8",
+        "f6f8",
+        "d8d9",
+        "a7b9",
+        "e3e7",
+        "f8f9",
+        "e7e9",
+        "b9c7"
+      ],
+      "move_tree_nodes": 392,
+      "selected_moves": [
+        {
+          "fen": "9/5R3/3k5/8r/9/4N4/9/9/3p1K3/9 w - - 0 1",
+          "move": "e4f6"
+        },
+        {
+          "fen": "9/5R3/3k5/5N2r/9/9/9/9/3p1K3/9 b - - 1 1",
+          "move": "d7e7"
+        },
+        {
+          "fen": "9/5R3/4k4/5N2r/9/9/9/9/3p1K3/9 w - - 2 2",
+          "move": "f6d5"
+        },
+        {
+          "fen": "9/5R3/4k4/8r/3N5/9/9/9/3p1K3/9 b - - 3 2",
+          "move": "e7d7"
+        },
+        {
+          "fen": "9/5R3/3k5/8r/3N5/9/9/9/3p1K3/9 w - - 4 3",
+          "move": "f8f3"
+        },
+        {
+          "fen": "9/9/3k5/8r/3N5/9/5R3/9/3p1K3/9 b - - 5 3",
+          "move": "d7d8"
+        },
+        {
+          "fen": "9/3k5/9/8r/3N5/9/5R3/9/3p1K3/9 w - - 6 4",
+          "move": "d5f6"
+        },
+        {
+          "fen": "9/3k5/9/5N2r/9/9/5R3/9/3p1K3/9 b - - 7 4",
+          "move": "d8d9"
+        },
+        {
+          "fen": "3k5/9/9/5N2r/9/9/5R3/9/3p1K3/9 w - - 8 5",
+          "move": "f6h7"
+        },
+        {
+          "fen": "3k5/9/7N1/8r/9/9/5R3/9/3p1K3/9 b - - 9 5",
+          "move": "i6d6"
+        },
+        {
+          "fen": "3k5/9/7N1/3r5/9/9/5R3/9/3p1K3/9 w - - 10 6",
+          "move": "h7g9"
+        },
+        {
+          "fen": "3k2N2/9/9/3r5/9/9/5R3/9/3p1K3/9 b - - 11 6",
+          "move": "d6d7"
+        },
+        {
+          "fen": "3k2N2/9/3r5/9/9/9/5R3/9/3p1K3/9 w - - 12 7",
+          "move": "g9f7"
+        },
+        {
+          "fen": "3k5/9/3r1N3/9/9/9/5R3/9/3p1K3/9 b - - 13 7",
+          "move": "d7d5"
+        },
+        {
+          "fen": "3k5/9/5N3/9/3r5/9/5R3/9/3p1K3/9 w - - 14 8",
+          "move": "f3f4"
+        },
+        {
+          "fen": "3k5/9/5N3/9/3r5/5R3/9/9/3p1K3/9 b - - 15 8",
+          "move": "d5d7"
+        },
+        {
+          "fen": "3k5/9/3r1N3/9/9/5R3/9/9/3p1K3/9 w - - 16 9",
+          "move": "f7e5"
+        },
+        {
+          "fen": "3k5/9/3r5/9/4N4/5R3/9/9/3p1K3/9 b - - 17 9",
+          "move": "d7e7"
+        },
+        {
+          "fen": "3k5/9/4r4/9/4N4/5R3/9/9/3p1K3/9 w - - 18 10",
+          "move": "e5c6"
+        },
+        {
+          "fen": "3k5/9/4r4/2N6/9/5R3/9/9/3p1K3/9 b - - 19 10",
+          "move": "e7e1"
+        },
+        {
+          "fen": "3k5/9/9/2N6/9/5R3/9/9/3prK3/9 w - - 20 11",
+          "move": "f1f2"
+        },
+        {
+          "fen": "3k5/9/9/2N6/9/5R3/9/5K3/3pr4/9 b - - 21 11",
+          "move": "d9e9"
+        },
+        {
+          "fen": "4k4/9/9/2N6/9/5R3/9/5K3/3pr4/9 w - - 22 12",
+          "move": "c6a7"
+        },
+        {
+          "fen": "4k4/9/N8/9/9/5R3/9/5K3/3pr4/9 b - - 23 12",
+          "move": "e1e2"
+        },
+        {
+          "fen": "4k4/9/N8/9/9/5R3/9/4rK3/3p5/9 w - - 24 13",
+          "move": "f2f1"
+        },
+        {
+          "fen": "4k4/9/N8/9/9/5R3/9/4r4/3p1K3/9 b - - 25 13",
+          "move": "d1e1"
+        },
+        {
+          "fen": "4k4/9/N8/9/9/5R3/9/4r4/4pK3/9 w - - 0 14",
+          "move": "f1f0"
+        },
+        {
+          "fen": "4k4/9/N8/9/9/5R3/9/4r4/4p4/5K3 b - - 1 14",
+          "move": "e9e8"
+        },
+        {
+          "fen": "9/4k4/N8/9/9/5R3/9/4r4/4p4/5K3 w - - 2 15",
+          "move": "a7b5"
+        },
+        {
+          "fen": "9/4k4/9/9/1N7/5R3/9/4r4/4p4/5K3 b - - 3 15",
+          "move": "e2e7"
+        },
+        {
+          "fen": "9/4k4/4r4/9/1N7/5R3/9/9/4p4/5K3 w - - 4 16",
+          "move": "b5d6"
+        },
+        {
+          "fen": "9/4k4/4r4/3N5/9/5R3/9/9/4p4/5K3 b - - 5 16",
+          "move": "e8d8"
+        },
+        {
+          "fen": "9/3k5/4r4/3N5/9/5R3/9/9/4p4/5K3 w - - 6 17",
+          "move": "f4d4"
+        },
+        {
+          "fen": "9/3k5/4r4/3N5/9/3R5/9/9/4p4/5K3 b - - 7 17",
+          "move": "e7e2"
+        },
+        {
+          "fen": "9/3k5/9/3N5/9/3R5/9/4r4/4p4/5K3 w - - 8 18",
+          "move": "d6b5"
+        },
+        {
+          "fen": "9/3k5/9/9/1N7/3R5/9/4r4/4p4/5K3 b - - 9 18",
+          "move": "d8e8"
+        },
+        {
+          "fen": "9/4k4/9/9/1N7/3R5/9/4r4/4p4/5K3 w - - 10 19",
+          "move": "b5c7"
+        },
+        {
+          "fen": "9/4k4/2N6/9/9/3R5/9/4r4/4p4/5K3 b - - 11 19",
+          "move": "e8e7"
+        },
+        {
+          "fen": "9/9/2N1k4/9/9/3R5/9/4r4/4p4/5K3 w - - 12 20",
+          "move": "d4f4"
+        },
+        {
+          "fen": "9/9/2N1k4/9/9/5R3/9/4r4/4p4/5K3 b - - 13 20",
+          "move": "e7d7"
+        },
+        {
+          "fen": "9/9/2Nk5/9/9/5R3/9/4r4/4p4/5K3 w - - 14 21",
+          "move": "c7b9"
+        },
+        {
+          "fen": "1N7/9/3k5/9/9/5R3/9/4r4/4p4/5K3 b - - 15 21",
+          "move": "e2e6"
+        },
+        {
+          "fen": "1N7/9/3k5/4r4/9/5R3/9/9/4p4/5K3 w - - 16 22",
+          "move": "f4f9"
+        },
+        {
+          "fen": "1N3R3/9/3k5/4r4/9/9/9/9/4p4/5K3 b - - 17 22",
+          "move": "e6e8"
+        },
+        {
+          "fen": "1N3R3/4r4/3k5/9/9/9/9/9/4p4/5K3 w - - 18 23",
+          "move": "f9f6"
+        },
+        {
+          "fen": "1N7/4r4/3k5/5R3/9/9/9/9/4p4/5K3 b - - 19 23",
+          "move": "e8e3"
+        },
+        {
+          "fen": "1N7/9/3k5/5R3/9/9/4r4/9/4p4/5K3 w - - 20 24",
+          "move": "b9a7"
+        },
+        {
+          "fen": "9/9/N2k5/5R3/9/9/4r4/9/4p4/5K3 b - - 21 24",
+          "move": "d7d8"
+        }
+      ]
+    },
+    {
+      "number": 47,
+      "title": "车马对车双兵",
+      "file": "048车马对车双兵.XQF",
+      "sha256": "77acd519e8fb5174c762759c5e2e67e953f3cfe77950532c2479dcbd084dab28",
+      "book_result": "red",
+      "initial_fen": "9/4k4/9/5R3/2N6/9/6p2/9/2p1r4/5K3 w - - 0 1",
+      "mainline": [
+        "c5b7",
+        "e8e9",
+        "b7d6",
+        "e9d9",
+        "d6f7"
+      ],
+      "move_tree_nodes": 5,
+      "guide_mainline": true
+    },
+    {
+      "number": 48,
+      "title": "车马对车双兵",
+      "file": "049车马对车双兵.XQF",
+      "sha256": "5f117da4bd0ec9bcaf4b97e020f3f137d676b5658c001a918dd9ebf1264452f9",
+      "book_result": "red",
+      "initial_fen": "9/3k5/9/9/2N6/5p3/9/R8/3p4r/5K3 w - - 0 1",
+      "mainline": [
+        "c5e6",
+        "d8e8",
+        "e6g7",
+        "e8f8",
+        "a2a9",
+        "f8f7",
+        "g7f5",
+        "f7f8",
+        "a9a8",
+        "f8f7",
+        "f5d6",
+        "f7e7",
+        "a8a7"
+      ],
+      "move_tree_nodes": 17,
+      "guide_mainline": true
+    },
+    {
+      "number": 49,
+      "title": "车马对车双兵",
+      "file": "050车马对车双兵.XQF",
+      "sha256": "b3dcf94541ba1d6c23740b3f8e8d3cd1a4cbb308ecb08c0de0fa47dbc3935f69",
+      "book_result": "red",
+      "initial_fen": "5R3/9/4k4/9/7N1/9/9/7p1/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "f9e9",
+        "e7d7",
+        "h5f6",
+        "d7d8",
+        "f6e4",
+        "d8d7",
+        "e4c5",
+        "d7d8",
+        "c5b7",
+        "d8d7",
+        "e9f9",
+        "d7e7",
+        "f9f7",
+        "e7e8",
+        "b7c9",
+        "e8d8",
+        "f7d7"
+      ],
+      "move_tree_nodes": 17,
+      "guide_mainline": true
+    },
+    {
+      "number": 50,
+      "title": "车马对车双兵",
+      "file": "051车马对车双兵.XQF",
+      "sha256": "76d3a785caada0aa05ea670ac91e112a0750144945a5ff1179ea8b4823ef526f",
+      "book_result": "red",
+      "initial_fen": "2Nk5/9/9/9/9/5R3/5p3/9/3p3r1/5K3 w - - 0 1",
+      "mainline": [
+        "f4f9",
+        "d9d8",
+        "f9f3",
+        "d8d9",
+        "f3f9",
+        "d9d8",
+        "c9b7",
+        "d8e8",
+        "b7d6",
+        "e8d8",
+        "f9f8",
+        "d8d7",
+        "d6b7",
+        "d7e7",
+        "f8f7",
+        "e7e8",
+        "b7c9",
+        "e8d8",
+        "f7d7"
+      ],
+      "move_tree_nodes": 19,
+      "guide_mainline": true
+    },
+    {
+      "number": 51,
+      "title": "车马对车双兵",
+      "file": "052车马对车双兵.XQF",
+      "sha256": "76653140c9cf2ea9e086685ba2f165a896da4465f993fcf3091d45ff7e5f998e",
+      "book_result": "red",
+      "initial_fen": "8r/N4R3/3k5/9/9/9/7p1/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "a8b6",
+        "d7e7",
+        "b6d5",
+        "e7d7",
+        "f8f6",
+        "d7d8",
+        "d5c7",
+        "d8d7",
+        "c7d9",
+        "d7d8",
+        "d9b8",
+        "d8e8",
+        "f6f8",
+        "e8e9",
+        "b8d7",
+        "e9d9",
+        "f8e8",
+        "i9f9",
+        "d7f8"
+      ],
+      "move_tree_nodes": 19,
+      "guide_mainline": true
+    },
+    {
+      "number": 52,
+      "title": "车马对车双兵",
+      "file": "053车马对车双兵.XQF",
+      "sha256": "2ed776a5e932e15b05ca2edd2522b999cb94905f63f6eff40d857f9a77088038",
+      "book_result": "red",
+      "initial_fen": "9/5k3/9/9/5N3/9/5Rp2/9/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "f3f4",
+        "f8e8",
+        "f5g7",
+        "e8e7",
+        "f4f7",
+        "e7e8",
+        "f7f8",
+        "e8e7",
+        "g7f5",
+        "e7d7",
+        "f8f6",
+        "d7d8",
+        "f5d4",
+        "d8e8",
+        "d4e6",
+        "e8e7",
+        "f6f7",
+        "e7e8",
+        "e6c7",
+        "e8d8",
+        "f7f8",
+        "d8d7",
+        "c7a8",
+        "d7e7",
+        "f8f7",
+        "e7e8",
+        "a8c9"
+      ],
+      "move_tree_nodes": 27,
+      "guide_mainline": true
+    },
+    {
+      "number": 53,
+      "title": "车马对车双兵",
+      "file": "054车马对车双兵.XQF",
+      "sha256": "1cdda2652e3829ae1f2e7870c03ef8cdd3e9ca1212ecf4e081f298a59e46c5e2",
+      "book_result": "red",
+      "initial_fen": "3N5/1R7/3k5/9/9/9/9/7p1/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "b8h8",
+        "e1e6",
+        "h8h4",
+        "d7d8",
+        "h4d4",
+        "d8e8",
+        "d9c7"
+      ],
+      "move_tree_nodes": 9,
+      "guide_mainline": true
+    },
+    {
+      "number": 54,
+      "title": "车马对车双兵",
+      "file": "055车马对车双兵.XQF",
+      "sha256": "e7ba3be8aa82d888400892ba8d5293320b9f14bdd4299bb5f58066dab9b7293a",
+      "book_result": "red",
+      "initial_fen": "2Nk5/9/9/9/9/1R7/6p2/9/2p1r4/5K3 w - - 0 1",
+      "mainline": [
+        "b4b9",
+        "d9d8",
+        "c9b7",
+        "d8e8",
+        "b7d6",
+        "e8d8",
+        "d6f7",
+        "e1e7",
+        "b9b8"
+      ],
+      "move_tree_nodes": 15,
+      "selected_moves": [
+        {
+          "fen": "2Nk5/9/9/9/9/1R7/6p2/9/2p1r4/5K3 w - - 0 1",
+          "move": "b4b9"
+        },
+        {
+          "fen": "1RNk5/9/9/9/9/9/6p2/9/2p1r4/5K3 b - - 1 1",
+          "move": "d9d8"
+        },
+        {
+          "fen": "1RN6/3k5/9/9/9/9/6p2/9/2p1r4/5K3 w - - 2 2",
+          "move": "c9b7"
+        },
+        {
+          "fen": "1R7/3k5/1N7/9/9/9/6p2/9/2p1r4/5K3 b - - 3 2",
+          "move": "d8e8"
+        },
+        {
+          "fen": "1R7/4k4/1N7/9/9/9/6p2/9/2p1r4/5K3 w - - 4 3",
+          "move": "b7d6"
+        },
+        {
+          "fen": "1R7/4k4/9/3N5/9/9/6p2/9/2p1r4/5K3 b - - 5 3",
+          "move": "e8d8"
+        },
+        {
+          "fen": "1R7/3k5/9/3N5/9/9/6p2/9/2p1r4/5K3 w - - 6 4",
+          "move": "d6f7"
+        },
+        {
+          "fen": "1R7/3k5/5N3/9/9/9/6p2/9/2p1r4/5K3 b - - 7 4",
+          "move": "d8e8"
+        },
+        {
+          "fen": "1R7/4k4/5N3/9/9/9/6p2/9/2p1r4/5K3 w - - 8 5",
+          "move": "b9e9"
+        },
+        {
+          "fen": "4R4/4k4/5N3/9/9/9/6p2/9/2p1r4/5K3 b - - 9 5",
+          "move": "e8f8"
+        },
+        {
+          "fen": "4R4/5k3/5N3/9/9/9/6p2/9/2p1r4/5K3 w - - 10 6",
+          "move": "e9e1"
+        },
+        {
+          "fen": "9/5k3/5N3/9/9/9/6p2/9/2p1R4/5K3 b - - 0 6",
+          "move": "c1d1"
+        },
+        {
+          "fen": "9/5k3/5N3/9/9/9/6p2/9/3pR4/5K3 w - - 0 7",
+          "move": "e1d1"
+        },
+        {
+          "fen": "9/5k3/5N3/9/9/9/6p2/9/3R5/5K3 b - - 0 7",
+          "move": "f8e8"
+        },
+        {
+          "fen": "9/4k4/5N3/9/9/9/6p2/9/3R5/5K3 w - - 1 8",
+          "move": "d1d8"
+        },
+        {
+          "fen": "9/3Rk4/5N3/9/9/9/6p2/9/9/5K3 b - - 2 8",
+          "move": "e8e7"
+        },
+        {
+          "fen": "9/3R5/4kN3/9/9/9/6p2/9/9/5K3 w - - 3 9",
+          "move": "f7h8"
+        },
+        {
+          "fen": "9/3R3N1/4k4/9/9/9/6p2/9/9/5K3 b - - 4 9",
+          "move": "g3f3"
+        },
+        {
+          "fen": "9/3R3N1/4k4/9/9/9/5p3/9/9/5K3 w - - 0 10",
+          "move": "h8g6"
+        },
+        {
+          "fen": "9/3R5/4k4/6N2/9/9/5p3/9/9/5K3 b - - 1 10",
+          "move": "e7f7"
+        },
+        {
+          "fen": "9/3R5/5k3/6N2/9/9/5p3/9/9/5K3 w - - 2 11",
+          "move": "d8f8"
+        }
+      ]
+    },
+    {
+      "number": 55,
+      "title": "车马对车双兵",
+      "file": "056车马对车双兵.XQF",
+      "sha256": "a0e6014708ecbc03ca282bf1b7f2df5fc582bfa5c359568a7142f4ef876a90d0",
+      "book_result": "red",
+      "initial_fen": "5R3/9/3k5/7N1/9/9/9/9/3pr2p1/5K3 w - - 0 1",
+      "mainline": [
+        "h6f7",
+        "h1g1",
+        "f9d9",
+        "d7e7",
+        "d9e9",
+        "e7d7",
+        "f7e5",
+        "d7d8",
+        "e5c6",
+        "d8d7",
+        "e9d9"
+      ],
+      "move_tree_nodes": 13,
+      "guide_mainline": true
+    },
+    {
+      "number": 56,
+      "title": "车马对车双兵",
+      "file": "057车马对车双兵.XQF",
+      "sha256": "ecc9aa6abe49f89b92107b8acc0a94e6e5bb71cdd058337881941fbdca2fb519",
+      "book_result": "red",
+      "initial_fen": "9/9/4kN2r/9/9/5R3/6p2/9/2p2K3/9 w - - 0 1",
+      "mainline": [
+        "f7e9",
+        "e7e8",
+        "e9g8",
+        "i7i1",
+        "f1f0",
+        "e8d8",
+        "g8e7",
+        "i1e1",
+        "f4f8",
+        "d8d7",
+        "e7f9",
+        "e1e9",
+        "f8f4"
+      ],
+      "move_tree_nodes": 19,
+      "guide_mainline": true
+    },
+    {
+      "number": 57,
+      "title": "车马对车双兵",
+      "file": "058车马对车双兵.XQF",
+      "sha256": "9eea21438416fc00605b0658797f789f51d7e3b9dfb68f1aa1814414a34fbc20",
+      "book_result": "red",
+      "initial_fen": "8r/N2k5/9/5R3/9/9/6p2/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "a8c7",
+        "d8d7",
+        "f6f7",
+        "d7d8",
+        "f7f4",
+        "d8d7",
+        "f4d4",
+        "d7e7",
+        "c7d5",
+        "e7e8",
+        "d5f6",
+        "e8f8",
+        "d4f4",
+        "i9i1",
+        "f1f0",
+        "i1i0",
+        "f0f1",
+        "g3g2",
+        "f6d7",
+        "f8e8",
+        "d7c9"
+      ],
+      "move_tree_nodes": 33,
+      "guide_mainline": true
+    },
+    {
+      "number": 58,
+      "title": "车马对车双兵",
+      "file": "059车马对车双兵.XQF",
+      "sha256": "5717c97e9a6ee4f83a93492b169f483e0f9eb67a3f6321e43197b308f81485f6",
+      "book_result": "red",
+      "initial_fen": "7r1/3k5/9/5R1N1/9/4p4/9/9/3p1K3/9 w - - 0 1",
+      "mainline": [
+        "h6f7",
+        "d8d7",
+        "f6d6",
+        "d7e7",
+        "d6e6",
+        "e7d7",
+        "f7e5",
+        "d7d8",
+        "e5c6",
+        "d8d9",
+        "c6b8",
+        "d9d8",
+        "e6f6",
+        "d8e8",
+        "f6f8",
+        "e8e9",
+        "b8d7",
+        "e9d9",
+        "f8e8",
+        "h9f9",
+        "d7f8"
+      ],
+      "move_tree_nodes": 35,
+      "guide_mainline": true
+    },
+    {
+      "number": 59,
+      "title": "车马对车双兵",
+      "file": "060车马对车双兵.XQF",
+      "sha256": "5901b76a780d3eb741826ab04e5b492189eb68ddd251f3f184ee561fb986855f",
+      "book_result": "red",
+      "initial_fen": "4k4/9/9/1N7/9/9/3R2pp1/9/4r4/5K3 w - - 0 1",
+      "mainline": [
+        "b6c8",
+        "e9e8",
+        "c8d6",
+        "e8e7",
+        "d3c3",
+        "e7d7",
+        "d6b7",
+        "d7e7",
+        "b7c9"
+      ],
+      "move_tree_nodes": 19,
+      "guide_mainline": true
+    },
+    {
+      "number": 60,
+      "title": "车马对车双兵",
+      "file": "061车马对车双兵.XQF",
+      "sha256": "59fdd13dc402d1f8254217da72a9590a3d02810b56c90d4997c83c321c8659d1",
+      "book_result": "red",
+      "initial_fen": "1R7/9/1N1k5/9/9/5p3/9/9/3p4r/5K3 w - - 0 1",
+      "mainline": [
+        "b9h9",
+        "i1i7",
+        "h9h5",
+        "d1e1",
+        "h5d5",
+        "d7e7",
+        "d5e5",
+        "e7f7",
+        "b7d6",
+        "f7f8",
+        "e5f5"
+      ],
+      "move_tree_nodes": 21,
+      "guide_mainline": true
+    },
+    {
+      "number": 61,
+      "title": "车马对车双兵",
+      "file": "062车马对车双兵.XQF",
+      "sha256": "bc7481d4f89b6eb763432cf40ddea015e4d28813730762e39a852863d5b86cc0",
+      "book_result": "red",
+      "initial_fen": "9/4k1N2/9/7R1/9/5p3/9/9/2p1r4/5K3 w - - 0 1",
+      "mainline": [
+        "h6h8",
+        "e8f8",
+        "g8f6",
+        "f8f7",
+        "h8h7",
+        "f7f8",
+        "f6d7",
+        "f8e8",
+        "d7c9",
+        "e8f8",
+        "h7h6",
+        "f8f7",
+        "h6f6",
+        "f7e7",
+        "f6f5"
+      ],
+      "move_tree_nodes": 17,
+      "selected_moves": [
+        {
+          "fen": "9/4k1N2/9/7R1/9/5p3/9/9/2p1r4/5K3 w - - 0 1",
+          "move": "g8f6"
+        },
+        {
+          "fen": "9/4k4/9/5N1R1/9/5p3/9/9/2p1r4/5K3 b - - 1 1",
+          "move": "e8d8"
+        },
+        {
+          "fen": "9/3k5/9/5N1R1/9/5p3/9/9/2p1r4/5K3 w - - 2 2",
+          "move": "h6h8"
+        },
+        {
+          "fen": "9/3k3R1/9/5N3/9/5p3/9/9/2p1r4/5K3 b - - 3 2",
+          "move": "d8d9"
+        },
+        {
+          "fen": "3k5/7R1/9/5N3/9/5p3/9/9/2p1r4/5K3 w - - 4 3",
+          "move": "f6d5"
+        },
+        {
+          "fen": "3k5/7R1/9/9/3N5/5p3/9/9/2p1r4/5K3 b - - 5 3",
+          "move": "d9e9"
+        },
+        {
+          "fen": "4k4/7R1/9/9/3N5/5p3/9/9/2p1r4/5K3 w - - 6 4",
+          "move": "h8h9"
+        },
+        {
+          "fen": "4k2R1/9/9/9/3N5/5p3/9/9/2p1r4/5K3 b - - 7 4",
+          "move": "e9e8"
+        },
+        {
+          "fen": "7R1/4k4/9/9/3N5/5p3/9/9/2p1r4/5K3 w - - 8 5",
+          "move": "d5c7"
+        },
+        {
+          "fen": "7R1/4k4/2N6/9/9/5p3/9/9/2p1r4/5K3 b - - 9 5",
+          "move": "e8f8"
+        },
+        {
+          "fen": "7R1/5k3/2N6/9/9/5p3/9/9/2p1r4/5K3 w - - 10 6",
+          "move": "h9h6"
+        },
+        {
+          "fen": "9/5k3/2N6/7R1/9/5p3/9/9/2p1r4/5K3 b - - 11 6",
+          "move": "e1e7"
+        },
+        {
+          "fen": "9/5k3/2N1r4/7R1/9/5p3/9/9/2p6/5K3 w - - 12 7",
+          "move": "h6f6"
+        },
+        {
+          "fen": "9/5k3/2N1r4/5R3/9/5p3/9/9/2p6/5K3 b - - 13 7",
+          "move": "e7f7"
+        },
+        {
+          "fen": "9/5k3/2N2r3/5R3/9/5p3/9/9/2p6/5K3 w - - 14 8",
+          "move": "c7e6"
+        },
+        {
+          "fen": "9/5k3/5r3/4NR3/9/5p3/9/9/2p6/5K3 b - - 15 8",
+          "move": "f8e8"
+        },
+        {
+          "fen": "9/4k4/5r3/4NR3/9/5p3/9/9/2p6/5K3 w - - 16 9",
+          "move": "f6f7"
+        },
+        {
+          "fen": "9/4k4/5R3/4N4/9/5p3/9/9/2p6/5K3 b - - 0 9",
+          "move": "c1c0"
+        },
+        {
+          "fen": "9/4k4/5R3/4N4/9/5p3/9/9/9/2p2K3 w - - 0 10",
+          "move": "f7f4"
+        },
+        {
+          "fen": "9/4k4/9/4N4/9/5R3/9/9/9/2p2K3 b - - 0 10",
+          "move": "e8e7"
+        },
+        {
+          "fen": "9/9/4k4/4N4/9/5R3/9/9/9/2p2K3 w - - 1 11",
+          "move": "e6g7"
+        },
+        {
+          "fen": "9/9/4k1N2/9/9/5R3/9/9/9/2p2K3 b - - 2 11",
+          "move": "c0b0"
+        },
+        {
+          "fen": "9/9/4k1N2/9/9/5R3/9/9/9/1p3K3 w - - 0 12",
+          "move": "g7f9"
+        },
+        {
+          "fen": "5N3/9/4k4/9/9/5R3/9/9/9/1p3K3 b - - 1 12",
+          "move": "e7d7"
+        },
+        {
+          "fen": "5N3/9/3k5/9/9/5R3/9/9/9/1p3K3 w - - 2 13",
+          "move": "f4f7"
+        }
+      ]
+    },
+    {
+      "number": 62,
+      "title": "车马对车双兵",
+      "file": "063车马对车双兵.XQF",
+      "sha256": "6fbcc1d0c586dbf4e3385cd973af28219e35b10cf27f09f14702039f7c39825e",
+      "book_result": "red",
+      "initial_fen": "9/2Nk5/9/9/9/6R2/6p2/9/2pr5/5K3 w - - 0 1",
+      "mainline": [
+        "c8a7",
+        "g3f3",
+        "a7b9",
+        "d8e8",
+        "g4e4",
+        "e8f8",
+        "e4f4",
+        "f8e8",
+        "f4f3",
+        "e8e7",
+        "b9a7",
+        "e7e8",
+        "f3e3",
+        "e8d8",
+        "a7c6",
+        "d8d9",
+        "e3e8"
+      ],
+      "move_tree_nodes": 25,
+      "guide_mainline": true
+    },
+    {
+      "number": 63,
+      "title": "车马对车双兵",
+      "file": "064车马对车双兵.XQF",
+      "sha256": "ad34b1137de694c8b3230224e43cc8f843dfd4d4ebd01705ed594728a191d804",
+      "book_result": "red",
+      "initial_fen": "6N2/5R3/3k5/9/9/9/7p1/9/2p2K3/3r5 w - - 0 1",
+      "mainline": [
+        "g9e8",
+        "d7d8",
+        "e8d6",
+        "d8d9",
+        "d6f7",
+        "d0d1",
+        "f1f0",
+        "d9e9",
+        "f8g8",
+        "e9f9",
+        "g8g6",
+        "f9f8",
+        "g6f6",
+        "d1d7",
+        "f7d6",
+        "f8e8",
+        "f6f8",
+        "e8e9",
+        "f8f9",
+        "e9e8",
+        "f9d9"
+      ],
+      "move_tree_nodes": 35,
+      "guide_mainline": true
+    },
+    {
+      "number": 64,
+      "title": "车马对车双兵",
+      "file": "065车马对车双兵.XQF",
+      "sha256": "3b674a7bc03eff465994e9eb429ec8e6f319e703d56033a84397310da3e651ae",
+      "book_result": "red",
+      "initial_fen": "3k5/9/9/9/2N6/5p3/9/1R7/3p3r1/5K3 w - - 0 1",
+      "mainline": [
+        "b2b9",
+        "d9d8",
+        "c5e6",
+        "d8e8",
+        "e6c7",
+        "e8f8",
+        "b9b4",
+        "h1h0",
+        "f0f1",
+        "h0h5",
+        "c7e6",
+        "f8e8",
+        "e6g7",
+        "e8f8",
+        "b4b9",
+        "h5h2",
+        "f1f0",
+        "f8f7",
+        "g7f5",
+        "f7f8",
+        "b9b8",
+        "f8f7",
+        "f5d6",
+        "f7e7",
+        "b8b7"
+      ],
+      "move_tree_nodes": 55,
+      "guide_mainline": true
+    },
+    {
+      "number": 65,
+      "title": "车马对车双兵",
+      "file": "066车马对车双兵.XQF",
+      "sha256": "24d58a26abc0aeb94c01f9c255684d16eb3514d32f79fdd8d88a15a320b7dce3",
+      "book_result": "red",
+      "initial_fen": "7N1/9/5k3/3R5/9/9/9/1p7/4rp3/3K5 w - - 0 1",
+      "mainline": [
+        "d6h6",
+        "f7e7",
+        "h6h7",
+        "e7e8",
+        "h9g7",
+        "e8e7",
+        "g7f9",
+        "e7e8",
+        "h7h8",
+        "e8e9",
+        "h8h9",
+        "e9e8",
+        "f9g7",
+        "e8e7",
+        "h9e9",
+        "e7f7",
+        "e9f9",
+        "f7e7",
+        "g7e6",
+        "e7e8",
+        "e6c7",
+        "e8e7",
+        "f9e9",
+        "e7f7",
+        "c7e6",
+        "b2c2",
+        "e6g5",
+        "f7f8",
+        "g5h7",
+        "f8f7",
+        "e9d9",
+        "f7e7",
+        "d9d7",
+        "e7e8",
+        "h7g9",
+        "e8f8",
+        "d7f7"
+      ],
+      "move_tree_nodes": 55,
+      "guide_mainline": true
+    },
+    {
+      "number": 66,
+      "title": "车马对车双兵",
+      "file": "067车马对车双兵.XQF",
+      "sha256": "156ce13a330fccfac0e00518f69ce8fba5fa6669cb7729545fc3c581eaf88dbf",
+      "book_result": "red",
+      "initial_fen": "2Nk5/9/9/9/9/5R3/5p3/7r1/3p5/5K3 w - - 0 1",
+      "mainline": [
+        "f4f9",
+        "d9d8",
+        "c9b7",
+        "d8e8",
+        "b7d6",
+        "e8d8",
+        "f9f3",
+        "h2h0",
+        "f0f1",
+        "h0h9",
+        "f3d3",
+        "h9h1",
+        "f1f2",
+        "h1e1",
+        "d3d4",
+        "d1c1",
+        "d6f7",
+        "d8e8",
+        "d4d8",
+        "e8e7",
+        "f7h8"
+      ],
+      "move_tree_nodes": 39,
+      "guide_mainline": true
+    },
+    {
+      "number": 67,
+      "title": "车马对车双兵",
+      "file": "068车马对车双兵.XQF",
+      "sha256": "de8e1ec0ad7bc7b84e35091da42dee3d92f3018b819aa8d13f4f0fbb55c53c9c",
+      "book_result": "red",
+      "initial_fen": "9/4R4/5k3/9/5N3/9/9/7p1/3p4r/5K3 w - - 0 1",
+      "mainline": [
+        "e8e6",
+        "i1e1",
+        "e6f6",
+        "f7e7",
+        "f6f9",
+        "e7e8",
+        "f5g7",
+        "e8e7",
+        "f9e9",
+        "e7d7",
+        "g7e6",
+        "h2g2",
+        "e6c5",
+        "d7d8",
+        "c5b7",
+        "d8d7",
+        "e9f9",
+        "d7e7",
+        "f9f7",
+        "e7e8",
+        "b7c9",
+        "e8d8",
+        "f7d7"
+      ],
+      "move_tree_nodes": 51,
+      "guide_mainline": true
+    },
+    {
+      "number": 68,
+      "title": "车马对车双兵",
+      "file": "069车马对车双兵.XQF",
+      "sha256": "aced95f6485c86bb5f783b59fcfc8eab03566af76ee80953eb81dccfdb3a3572",
+      "book_result": "red",
+      "initial_fen": "9/3k5/7N1/R8/9/9/9/7p1/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "h7f6",
+        "d8d9",
+        "f6d5",
+        "d9e9",
+        "a6a9",
+        "e9e8",
+        "d5c7",
+        "e8e7",
+        "a9e9",
+        "e7d7",
+        "e9d9",
+        "d7e7",
+        "c7e6",
+        "e7e8",
+        "e6g7",
+        "e8e7",
+        "d9e9",
+        "e7d7",
+        "g7e6",
+        "h2g2",
+        "e6c5",
+        "d7d8",
+        "c5b7",
+        "d8d7",
+        "e9f9",
+        "d7e7",
+        "f9f7",
+        "e7e8",
+        "b7c9",
+        "e8d8",
+        "f7d7"
+      ],
+      "move_tree_nodes": 53,
+      "guide_mainline": true
+    },
+    {
+      "number": 69,
+      "title": "车马对车双兵",
+      "file": "070车马对车双兵.XQF",
+      "sha256": "5657ed11c4c0686d10d3805e91475e983d72e3d057dfd7496066710350f6984d",
+      "book_result": "red",
+      "initial_fen": "9/4k4/9/9/9/2N2R3/9/7p1/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "c4d6",
+        "e8d8",
+        "d6b7",
+        "d8d9",
+        "f4c4",
+        "d9e9",
+        "c4c9",
+        "e9e8",
+        "b7d6",
+        "e8d8",
+        "d6f7",
+        "d8e8",
+        "f7g9",
+        "e8d8",
+        "c9c2",
+        "d8d7",
+        "c2h2",
+        "d1c1",
+        "h2d2",
+        "d7e7",
+        "d2c2",
+        "e7d7",
+        "g9e8",
+        "d7d8",
+        "c2c8",
+        "d8d9",
+        "e8c7",
+        "e1e7",
+        "c8c9",
+        "d9d8",
+        "c9d9"
+      ],
+      "move_tree_nodes": 57,
+      "guide_mainline": true
+    },
+    {
+      "number": 70,
+      "title": "车马对车双兵",
+      "file": "071车马对车双兵.XQF",
+      "sha256": "c20d7b9a1bd5b6064aa17a00e1a185bd5b291a4075b0a0da9e42643c110f7d82",
+      "book_result": "red",
+      "initial_fen": "2N1k4/9/9/9/9/3R5/6p2/9/2p1r4/5K3 w - - 0 1",
+      "mainline": [
+        "c9d7",
+        "e9e8",
+        "d4f4",
+        "e8d8",
+        "d7b8",
+        "d8e8",
+        "b8d9",
+        "e8d8",
+        "f4d4",
+        "d8e8",
+        "d9c7",
+        "e8e7",
+        "d4d8"
+      ],
+      "move_tree_nodes": 37,
+      "guide_mainline": true
+    },
+    {
+      "number": 71,
+      "title": "车马对车双兵",
+      "file": "072车马对车双兵.XQF",
+      "sha256": "3770d018271775eae4388515268a9a614406def8b1bc6612ead38d28acd735b2",
+      "book_result": "red",
+      "initial_fen": "2Nk5/9/9/9/9/1R7/6p2/9/3p3r1/5K3 w - - 0 1",
+      "mainline": [
+        "b4b9",
+        "d9d8",
+        "c9b7",
+        "d8e8",
+        "b7d6",
+        "e8d8",
+        "d6f7",
+        "d8e8",
+        "f7g9",
+        "e8d8",
+        "b9b4",
+        "d8d7",
+        "g9f7",
+        "d7e7",
+        "b4e4",
+        "e7d7",
+        "e4e8"
+      ],
+      "move_tree_nodes": 46,
+      "guide_mainline": true
+    },
+    {
+      "number": 72,
+      "title": "车马对车双兵",
+      "file": "073车马对车双兵.XQF",
+      "sha256": "bafd59c2e90af3ad8bee996de17ab14dbcc5b94bfb0d386018c0983a91f18056",
+      "book_result": "red",
+      "initial_fen": "9/9/3k5/3N5/9/4R4/6p2/9/3p4r/5K3 w - - 0 1",
+      "mainline": [
+        "d6b7",
+        "i1i0",
+        "f0f1",
+        "i0i9",
+        "b7c5",
+        "d7d8",
+        "c5e6",
+        "d8d7",
+        "e6f8",
+        "d7d8",
+        "e4b4",
+        "i9i1",
+        "f1f2",
+        "d8e8",
+        "b4b8",
+        "e8e9",
+        "f8d7",
+        "e9d9",
+        "b8e8"
+      ],
+      "move_tree_nodes": 53,
+      "selected_moves": [
+        {
+          "fen": "9/9/3k5/3N5/9/4R4/6p2/9/3p4r/5K3 w - - 0 1",
+          "move": "d6b7"
+        },
+        {
+          "fen": "9/9/1N1k5/9/9/4R4/6p2/9/3p4r/5K3 b - - 1 1",
+          "move": "i1i0"
+        },
+        {
+          "fen": "9/9/1N1k5/9/9/4R4/6p2/9/3p5/5K2r w - - 2 2",
+          "move": "f0f1"
+        },
+        {
+          "fen": "9/9/1N1k5/9/9/4R4/6p2/9/3p1K3/8r b - - 3 2",
+          "move": "i0i9"
+        },
+        {
+          "fen": "8r/9/1N1k5/9/9/4R4/6p2/9/3p1K3/9 w - - 4 3",
+          "move": "b7c5"
+        },
+        {
+          "fen": "8r/9/3k5/9/2N6/4R4/6p2/9/3p1K3/9 b - - 5 3",
+          "move": "d7d8"
+        },
+        {
+          "fen": "8r/3k5/9/9/2N6/4R4/6p2/9/3p1K3/9 w - - 6 4",
+          "move": "c5e6"
+        },
+        {
+          "fen": "8r/3k5/9/4N4/9/4R4/6p2/9/3p1K3/9 b - - 7 4",
+          "move": "d8d7"
+        },
+        {
+          "fen": "8r/9/3k5/4N4/9/4R4/6p2/9/3p1K3/9 w - - 8 5",
+          "move": "e6f8"
+        },
+        {
+          "fen": "8r/5N3/3k5/9/9/4R4/6p2/9/3p1K3/9 b - - 9 5",
+          "move": "d7d8"
+        },
+        {
+          "fen": "8r/3k1N3/9/9/9/4R4/6p2/9/3p1K3/9 w - - 10 6",
+          "move": "e4b4"
+        },
+        {
+          "fen": "8r/3k1N3/9/9/9/1R7/6p2/9/3p1K3/9 b - - 11 6",
+          "move": "d8e8"
+        },
+        {
+          "fen": "8r/4kN3/9/9/9/1R7/6p2/9/3p1K3/9 w - - 12 7",
+          "move": "b4b8"
+        },
+        {
+          "fen": "8r/1R2kN3/9/9/9/9/6p2/9/3p1K3/9 b - - 13 7",
+          "move": "e8e7"
+        },
+        {
+          "fen": "8r/1R3N3/4k4/9/9/9/6p2/9/3p1K3/9 w - - 14 8",
+          "move": "f8g6"
+        },
+        {
+          "fen": "8r/1R7/4k4/6N2/9/9/6p2/9/3p1K3/9 b - - 15 8",
+          "move": "e7d7"
+        },
+        {
+          "fen": "8r/1R7/3k5/6N2/9/9/6p2/9/3p1K3/9 w - - 16 9",
+          "move": "g6e5"
+        },
+        {
+          "fen": "8r/1R7/3k5/9/4N4/9/6p2/9/3p1K3/9 b - - 17 9",
+          "move": "d7e7"
+        },
+        {
+          "fen": "8r/1R7/4k4/9/4N4/9/6p2/9/3p1K3/9 w - - 18 10",
+          "move": "e5c6"
+        },
+        {
+          "fen": "8r/1R7/4k4/2N6/9/9/6p2/9/3p1K3/9 b - - 19 10",
+          "move": "e7d7"
+        },
+        {
+          "fen": "8r/1R7/3k5/2N6/9/9/6p2/9/3p1K3/9 w - - 20 11",
+          "move": "b8b7"
+        }
+      ]
+    },
+    {
+      "number": 73,
+      "title": "车马对车双兵",
+      "file": "074车马对车双兵.XQF",
+      "sha256": "193bdf411fdf87c71ad83b09bd69da4c68d8455c779c21b946a445a68c1f8973",
+      "book_result": "red",
+      "initial_fen": "9/3k5/N5R2/9/9/9/5p3/9/2pr5/5K3 w - - 0 1",
+      "mainline": [
+        "a7c6",
+        "d8e8",
+        "g7e7",
+        "e8f8",
+        "f0e0",
+        "c1c0",
+        "e7e8",
+        "f8f9",
+        "c6d8",
+        "c0d0",
+        "e0f0",
+        "f3f2",
+        "e8e2",
+        "f9f8",
+        "d8e6",
+        "f8e8",
+        "e6c7",
+        "e8d8",
+        "e2f2",
+        "d8d7",
+        "f2f7",
+        "d7d8",
+        "f7f9"
+      ],
+      "move_tree_nodes": 53,
+      "guide_mainline": true
+    },
+    {
+      "number": 74,
+      "title": "车马对车双兵",
+      "file": "075车马对车双兵.XQF",
+      "sha256": "66ac0db3d084272592f5ec3e6d5e7a0dcdfa067847c626b532d9c904e4583ee2",
+      "book_result": "red",
+      "initial_fen": "4k4/9/9/3R1N3/9/9/6p2/9/2p1r4/5K3 w - - 0 1",
+      "mainline": [
+        "f6d7",
+        "e9d9",
+        "d7b6",
+        "d9e9",
+        "d6f6",
+        "e1d1",
+        "b6a8",
+        "g3g2",
+        "f6f9",
+        "e9e8",
+        "a8c7",
+        "d1d7",
+        "f9f7"
+      ],
+      "move_tree_nodes": 47,
+      "guide_mainline": true
+    },
+    {
+      "number": 75,
+      "title": "车马对车双兵",
+      "file": "076车马对车双兵.XQF",
+      "sha256": "8b45d9b94e0aff6c1c6dab4d95a006ce94dce3bf4d3140f798418bd2fc0e13eb",
+      "book_result": "red",
+      "initial_fen": "4k4/9/9/5N3/9/9/3R2pp1/9/4r4/5K3 w - - 0 1",
+      "mainline": [
+        "f6g8",
+        "e9e8",
+        "d3b3",
+        "e8d8",
+        "b3b8",
+        "d8d9",
+        "b8b4",
+        "d9d8",
+        "b4d4",
+        "d8e8",
+        "g8f6",
+        "e8e9",
+        "d4h4",
+        "e9d9",
+        "f6d5",
+        "d9d8",
+        "d5c7",
+        "d8d7",
+        "h4d4",
+        "d7e7",
+        "d4d8"
+      ],
+      "move_tree_nodes": 55,
+      "guide_mainline": true
+    },
+    {
+      "number": 76,
+      "title": "车马对车双兵",
+      "file": "077车马对车双兵.XQF",
+      "sha256": "582efc333ce55fbf2431fdf8f7164b417b8af19fc4f7b10464c35fc2b5a843ca",
+      "book_result": "red",
+      "initial_fen": "9/9/2Nk5/9/9/5R3/9/8p/3pr4/5K3 w - - 0 1",
+      "mainline": [
+        "f4f9",
+        "i2h2",
+        "f9d9",
+        "d7e7",
+        "c7e6",
+        "e7e8",
+        "e6g7",
+        "e8e7",
+        "d9e9",
+        "e7d7",
+        "g7e6",
+        "h2g2",
+        "e6c5",
+        "d7d8",
+        "c5b7",
+        "d8d7",
+        "e9f9",
+        "d7e7",
+        "f9f7",
+        "e7e8",
+        "b7c9",
+        "e8d8",
+        "f7d7"
+      ],
+      "move_tree_nodes": 67,
+      "guide_mainline": true
+    },
+    {
+      "number": 77,
+      "title": "车马对车双兵",
+      "file": "078车马对车双兵.XQF",
+      "sha256": "d4b6e0fa274f597acf4b087411013e9fe9fde83a2a8c405c67646040b6d08f17",
+      "book_result": "red",
+      "initial_fen": "3k5/9/9/4RN3/9/9/6p2/9/2p4r1/5K3 w - - 0 1",
+      "mainline": [
+        "e6d6",
+        "d9e9",
+        "f6d7",
+        "e9e8",
+        "d6f6",
+        "h1h0",
+        "f0f1",
+        "h0h9",
+        "f6f4",
+        "e8d8",
+        "d7b8",
+        "d8e8",
+        "f4e4",
+        "e8d8",
+        "b8c6",
+        "d8d9",
+        "e4e8"
+      ],
+      "move_tree_nodes": 59,
+      "guide_mainline": true
+    },
+    {
+      "number": 78,
+      "title": "车马对车双兵",
+      "file": "079车马对车双兵.XQF",
+      "sha256": "79a8a35ff8956f270287a616ade5c0118bc50f1d8c76c93ed0fdfbd86e54afa4",
+      "book_result": "red",
+      "initial_fen": "9/4k1N2/9/3R5/9/9/9/7p1/2p1r4/5K3 w - - 0 1",
+      "mainline": [
+        "g8f6",
+        "e8f8",
+        "d6d4",
+        "f8f7",
+        "d4f4",
+        "e1e6",
+        "f6h7",
+        "f7e7",
+        "f4f7",
+        "e7e8",
+        "h7g9",
+        "e8d8",
+        "f7f4",
+        "d8d7",
+        "g9e8",
+        "d7d8",
+        "e8g7",
+        "e6d6",
+        "g7f9",
+        "d8d9",
+        "f9e7",
+        "d9d8",
+        "f4f8",
+        "d8d7",
+        "e7f9"
+      ],
+      "move_tree_nodes": 79,
+      "guide_mainline": true
+    },
+    {
+      "number": 79,
+      "title": "车马对车双兵",
+      "file": "080车马对车双兵.XQF",
+      "sha256": "559e5b1605d9125b04b03d10e6afdc4ce7a5446f81af62d9a9641a8a8223831f",
+      "book_result": "red",
+      "initial_fen": "9/4R4/5k3/9/5N3/9/6p2/9/3p4r/5K3 w - - 0 1",
+      "mainline": [
+        "e8e6",
+        "i1e1",
+        "e6f6",
+        "f7e7",
+        "f6f9",
+        "e7e8",
+        "f5g7",
+        "e8e7",
+        "f9f7",
+        "e7e8",
+        "f7f3",
+        "e8e7",
+        "g7f5",
+        "e7e8",
+        "f5d6",
+        "e8d8",
+        "f3g3",
+        "e1e7",
+        "g3d3",
+        "d1c1",
+        "d3d2",
+        "c1b1",
+        "d2d1",
+        "e7i7",
+        "d6b7",
+        "d8e8",
+        "d1e1",
+        "i7e7",
+        "b7c9"
+      ],
+      "move_tree_nodes": 77,
+      "selected_moves": [
+        {
+          "fen": "9/4R4/5k3/9/5N3/9/6p2/9/3p4r/5K3 w - - 0 1",
+          "move": "e8e6"
+        },
+        {
+          "fen": "9/9/5k3/4R4/5N3/9/6p2/9/3p4r/5K3 b - - 1 1",
+          "move": "i1e1"
+        },
+        {
+          "fen": "9/9/5k3/4R4/5N3/9/6p2/9/3pr4/5K3 w - - 2 2",
+          "move": "e6f6"
+        },
+        {
+          "fen": "9/9/5k3/5R3/5N3/9/6p2/9/3pr4/5K3 b - - 3 2",
+          "move": "f7e7"
+        },
+        {
+          "fen": "9/9/4k4/5R3/5N3/9/6p2/9/3pr4/5K3 w - - 4 3",
+          "move": "f6f9"
+        },
+        {
+          "fen": "5R3/9/4k4/9/5N3/9/6p2/9/3pr4/5K3 b - - 5 3",
+          "move": "e7e8"
+        },
+        {
+          "fen": "5R3/4k4/9/9/5N3/9/6p2/9/3pr4/5K3 w - - 6 4",
+          "move": "f5g7"
+        },
+        {
+          "fen": "5R3/4k4/6N2/9/9/9/6p2/9/3pr4/5K3 b - - 7 4",
+          "move": "e8e7"
+        },
+        {
+          "fen": "5R3/9/4k1N2/9/9/9/6p2/9/3pr4/5K3 w - - 8 5",
+          "move": "f9f7"
+        },
+        {
+          "fen": "9/9/4kRN2/9/9/9/6p2/9/3pr4/5K3 b - - 9 5",
+          "move": "e7e8"
+        }
+      ]
+    },
+    {
+      "number": 80,
+      "title": "车马对车双兵",
+      "file": "081车马对车双兵.XQF",
+      "sha256": "8a4ea47e5eebbc71644f38d63932d6d90c94f43f0b62aef02172a0f1fb408ab5",
+      "book_result": "red",
+      "initial_fen": "9/4k4/N8/9/9/6R2/9/6p2/2pr5/5K3 w - - 0 1",
+      "mainline": [
+        "g4e4",
+        "e8d8",
+        "a7b9",
+        "d8d7",
+        "e4g4",
+        "d1d0",
+        "f0f1",
+        "g2g1",
+        "f1e1",
+        "c1d1",
+        "e1e2",
+        "d0e0",
+        "e2f2",
+        "e0e1",
+        "g4g7",
+        "e1e7",
+        "g7g1",
+        "e7e1",
+        "g1g7",
+        "e1e7",
+        "g7g6",
+        "e7i7",
+        "g6a6",
+        "i7i2",
+        "f2f1",
+        "d7e7",
+        "a6a7",
+        "e7e8",
+        "b9c7",
+        "e8e7",
+        "c7e6",
+        "e7e8",
+        "e6g7",
+        "e8d8",
+        "g7f9",
+        "d8e8",
+        "a7e7"
+      ],
+      "move_tree_nodes": 91,
+      "guide_mainline": true
+    },
+    {
+      "number": 81,
+      "title": "车马对车双兵",
+      "file": "082车马对车双兵.XQF",
+      "sha256": "64c09e35980f3f012b834140d2a9f1e34a70014698020d507e0fb86f41919eca",
+      "book_result": "red",
+      "initial_fen": "9/9/5k3/3R5/7N1/9/4r4/1p2p4/3K5/9 w - - 0 1",
+      "mainline": [
+        "h5i7",
+        "e2e1",
+        "d1d0",
+        "e3g3",
+        "d6f6",
+        "f7e7",
+        "f6e6",
+        "e7f7",
+        "e6e1",
+        "g3g0",
+        "d0d1",
+        "g0g7",
+        "i7h9",
+        "g7g9",
+        "e1h1",
+        "f7e7",
+        "h1h7",
+        "e7e8",
+        "h9g7",
+        "e8e9",
+        "g7e6",
+        "e9e8",
+        "e6c7",
+        "e8f8",
+        "h7h6",
+        "f8f9",
+        "d1e1",
+        "g9g1",
+        "e1e2",
+        "g1f1",
+        "c7d9"
+      ],
+      "move_tree_nodes": 79,
+      "guide_mainline": true
+    },
+    {
+      "number": 82,
+      "title": "车马对车双兵",
+      "file": "083车马对车双兵.XQF",
+      "sha256": "d19fcff5e64b3fbf808a878fd02b5d66351eb0c731096ae3748c924e585e2db3",
+      "book_result": "red",
+      "initial_fen": "4k4/9/9/9/2p2N3/9/5R3/5K3/3pr4/9 w - - 0 1",
+      "mainline": [
+        "f5h6",
+        "e1e2",
+        "f2f1",
+        "d1e1",
+        "f1f0",
+        "e9d9",
+        "f3d3",
+        "d9e9",
+        "h6g4",
+        "e9e8",
+        "g4f6",
+        "e8e9",
+        "f6d7",
+        "e9e8",
+        "d3f3",
+        "e8d8",
+        "d7b8",
+        "d8e8",
+        "b8d9",
+        "e8d8",
+        "f3d3",
+        "d8e8",
+        "d9c7",
+        "e8e7",
+        "d3f3",
+        "e7d7",
+        "c7b9",
+        "c5c4",
+        "f3f9",
+        "e2e8",
+        "f9f6",
+        "e8e3",
+        "b9a7",
+        "d7d8",
+        "f6f8",
+        "d8d9",
+        "a7b9",
+        "e3e7",
+        "f8f9",
+        "e7e9",
+        "b9c7"
+      ],
+      "move_tree_nodes": 169,
+      "guide_mainline": true
+    },
+    {
+      "number": 83,
+      "title": "车马对车双兵",
+      "file": "084车马对车双兵.XQF",
+      "sha256": "2468812a8588f40443b5b71609871c438eb01f4395c21b60d5fa5494b8159d31",
+      "book_result": "red",
+      "initial_fen": "9/2Nk5/6R2/9/9/9/6p2/9/2pr5/5K3 w - - 0 1",
+      "mainline": [
+        "g7g8",
+        "d8d9",
+        "c8e7",
+        "d9e9",
+        "g8g3",
+        "d1d0",
+        "f0f1",
+        "d0d7",
+        "g3e3",
+        "e9e8",
+        "e7g6",
+        "e8d8",
+        "g6e5",
+        "d7c7",
+        "f1f0",
+        "c7h7",
+        "e3f3",
+        "d8e8",
+        "e5f7",
+        "e8e7",
+        "f3e3",
+        "e7d7",
+        "f7d6",
+        "d7d8",
+        "e3d3",
+        "h7e7",
+        "d3d2",
+        "c1b1",
+        "d2d1",
+        "e7i7",
+        "d6b7",
+        "d8e8",
+        "d1e1",
+        "i7e7",
+        "b7c9"
+      ],
+      "move_tree_nodes": 217,
+      "guide_mainline": true
+    },
+    {
+      "number": 84,
+      "title": "车马对车双兵",
+      "file": "085车马对车双兵.XQF",
+      "sha256": "e10c267ae63baa8775d0a34587c5fa352194ed3d4daa214ec4123c43f3773afa",
+      "book_result": "red",
+      "initial_fen": "9/4k1N2/9/3R5/9/9/6p2/9/2p1r4/5K3 w - - 0 1",
+      "mainline": [
+        "d6b6",
+        "e8d8",
+        "b6b8",
+        "d8d9",
+        "b8b3",
+        "e1d1",
+        "g8e7",
+        "d9e9",
+        "b3g3",
+        "d1d0",
+        "f0f1",
+        "d0d7",
+        "g3e3",
+        "e9e8",
+        "e7g6",
+        "e8d8",
+        "g6e5",
+        "d7c7",
+        "f1f0",
+        "c7h7",
+        "e3f3",
+        "d8e8",
+        "e5f7",
+        "e8e7",
+        "f3e3",
+        "e7d7",
+        "f7d6",
+        "d7d8",
+        "e3d3",
+        "h7e7",
+        "d3d2",
+        "c1b1",
+        "d2d1",
+        "e7i7",
+        "d6b7",
+        "d8e8",
+        "d1e1",
+        "i7e7",
+        "b7c9"
+      ],
+      "move_tree_nodes": 257,
+      "guide_mainline": true
+    },
+    {
+      "number": 85,
+      "title": "车马对车双兵",
+      "file": "086车马对车双兵.XQF",
+      "sha256": "37235d714641965829d5773d69e11b89dc91febf7ef994e31f78b541fb793d5f",
+      "book_result": "draw",
+      "initial_fen": "4k4/9/9/6N2/1R7/5p3/9/9/3p3r1/5K3 w - - 0 1",
+      "mainline": [
+        "b5e5",
+        "e9f9",
+        "g6e7",
+        "f9f8",
+        "e7d9",
+        "f8f9",
+        "e5i5",
+        "h1h0",
+        "f0f1",
+        "h0h9",
+        "d9e7",
+        "f9f8",
+        "i5i8",
+        "f8f7",
+        "e7f5",
+        "f4g4",
+        "i8i6",
+        "f7f8",
+        "i6f6",
+        "f8e8",
+        "f5d6",
+        "e8d8",
+        "f6f8",
+        "d8d7",
+        "f8f5",
+        "d7d8",
+        "f5f3",
+        "h9i9",
+        "f3d3",
+        "i9i1",
+        "f1f2",
+        "i1e1",
+        "d6f5",
+        "d8e8",
+        "d3e3",
+        "e8d8",
+        "e3e1",
+        "d1e1",
+        "f2e2",
+        "e1d1",
+        "f5d4",
+        "d8d9",
+        "d4e6",
+        "d9e9",
+        "e2d2",
+        "d1e1",
+        "e6d4",
+        "g4f4",
+        "d4e6",
+        "f4e4",
+        "e6g5",
+        "e4e3",
+        "g5e6",
+        "e9e8",
+        "e6f4",
+        "e8e7",
+        "f4e6",
+        "e7e8",
+        "e6f4"
+      ],
+      "move_tree_nodes": 595,
+      "guide_mainline": true
+    }
+  ],
+  "partial_source": true
+}
