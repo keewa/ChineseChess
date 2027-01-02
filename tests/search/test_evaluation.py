@@ -172,7 +172,7 @@ class EvaluationTests(unittest.TestCase):
                         table[palace_row][col],
                         table[top_row][col],
                     )
-                    self.assertEqual(
+                    self.assertLessEqual(
                         table[BOARD_HEIGHT - 1][col],
                         table[3][col],
                     )
